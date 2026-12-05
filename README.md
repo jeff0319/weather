@@ -53,7 +53,7 @@ python3 server.py
 
 后端为 Nominatim 设置应用标识、24 小时内存缓存和全局单进程每秒最多一次请求。可用 `.env` 中的 `NOMINATIM_URL` 切换自建或其他兼容服务；修改后执行 `docker compose up -d`。地址数据署名见页脚 OpenStreetMap 链接。
 
-空气质量使用 Open-Meteo / CAMS：顶部显示 US AQI、PM2.5、PM10；图表增加 US AQI 和 PM2.5 / PM10 两组小时曲线，参与时间定位、详情浮层与详细模式。AQI 明确采用美国标准，并非中国 AQI；颗粒物单位为 µg/m³。模型数据覆盖不完整的时段留空，接口失败时天气仍可用。服务器另外需能访问 `air-quality-api.open-meteo.com` 和 `nominatim.openstreetmap.org`。
+空气质量使用 Open-Meteo / CAMS：顶部显示 CN AQI、PM2.5、PM10；图表增加 CN AQI 和 PM2.5 / PM10 两组小时曲线，参与时间定位、详情浮层与详细模式。AQI 按 HJ 633—2026 实时报/逐时预报方法计算，标注为模型估算，非官方站点实测；颗粒物单位为 µg/m³。模型数据覆盖不完整的时段留空，接口失败时天气仍可用。服务器另外需能访问 `air-quality-api.open-meteo.com` 和 `nominatim.openstreetmap.org`。
 
 ## 图表
 
@@ -83,3 +83,5 @@ node --check public/app.js
 顶部显示当前天气状态、气温/体感、风速、降水、湿度和云量。未来 24 小时趋势提示按模型小时数据判断：雷暴代码 ≥95、降水 ≥5 mm/h、阵风 ≥17.2 m/s、气温 ≥35°C 或 ≤0°C；展示首个达到条件的时刻，不是官方预警。默认南京；已有城市选择仍会被记住。
 
 图表交互回归检查：`node tests/chart-interaction.cjs`（悬停不打开浮层、打开后移动更新、再次点击关闭）。
+
+中国 AQI：使用六项污染物（PM2.5、PM10、SO₂、NO₂、CO、O₃）的小时模型浓度，按 [HJ 633—2026](https://www.mee.gov.cn/ywgz/fgbz/bz/bzwb/jcffbz/202602/t20260225_1144441.shtml) 表 3 计算分指数并向上取整，再取最大值。PM 使用现行日均浓度分段处理小时值；CO 从 µg/m³ 换算为 mg/m³；浓度按 GB/T 8170 采用半偶修约。SO₂ 小时分指数最高按 200 计。缺少污染物且其他分指数最大值不超过 100 时返回暂无数据。数值为模型估算，可能与官方监测站发布值不同。

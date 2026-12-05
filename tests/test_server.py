@@ -8,7 +8,7 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(urlsplit(url).hostname, 'air-quality-api.open-meteo.com')
         query = parse_qs(urlsplit(url).query)
         self.assertEqual(query['past_days'], ['3'])
-        self.assertEqual(query['hourly'], ['us_aqi,pm10,pm2_5'])
+        self.assertEqual(set(query['hourly'][0].split(',')), {'pm2_5', 'pm10', 'sulphur_dioxide', 'nitrogen_dioxide', 'carbon_monoxide', 'ozone'})
 
     def test_reverse_contract(self):
         url = upstream_url('/api/reverse', {'lat': ['32.06167'], 'lon': ['118.77778']})
