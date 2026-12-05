@@ -1,6 +1,19 @@
 services:
   weather:
     build: .
+    volumes:
+      - type: bind
+        source: ./public
+        target: /app/public
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./server.py
+        target: /app/server.py
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "8080:8080"
     restart: unless-stopped

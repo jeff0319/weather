@@ -8,6 +8,30 @@
 docker compose up -d --build
 ```
 
+首次启动需要构建镜像。默认以只读方式挂载 `public/` 和 `server.py`，容器直接读取当前仓库源码，后续前端更新不需要重新构建。
+
+已有部署切换到这个配置时，执行一次：
+
+```sh
+git pull
+docker compose up -d
+```
+
+之后仅修改页面、颜色、样式或图表 JavaScript：
+
+```sh
+git pull
+```
+
+刷新网页即可生效；若浏览器仍显示旧内容，强制刷新。修改 Python 后端时执行：
+
+```sh
+git pull
+docker compose restart weather
+```
+
+仅修改 Dockerfile、基础镜像或镜像内依赖时，才需要 `docker compose up -d --build`。请保留仓库中的 `public/` 和 `server.py`，挂载路径相对于 `compose.yaml` 所在目录解析。
+
 打开 http://localhost:8080 。手机与电脑在同一网络时，访问 `http://电脑局域网IP:8080`。修改 `compose.yaml` 左侧端口可调整对外端口。
 
 ```sh
