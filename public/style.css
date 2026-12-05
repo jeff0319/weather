@@ -16,3 +16,5 @@
 
 /* Native two-axis scrolling by default; while inspecting, horizontal drags select hours and vertical drags remain native. */
 .chart-scroll.scrubbing .plot-svg{touch-action:pan-y pinch-zoom}.plot-svg{user-select:none;-webkit-user-select:none}
+
+.chart-row[data-metric="temperature_2m"] .hour-cell b{color:#ffbc7c}.chart-row[data-metric="temperature_2m"] .hour-cell small{color:#b7a2ff}
