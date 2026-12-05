@@ -30,3 +30,30 @@ for (const [rect,side] of [[{top:50,bottom:215},'below'],[{top:560,bottom:725},'
   else assert.ok(pos.top>=rect.bottom+10);
 }
 console.log('Popup stays above or below the active chart');
+
+// Mobile gestures: native vertical scrolling, horizontal inspection, no click after drag.
+const listeners = {};
+let updates = 0;
+const gestureContext = vm.createContext({detailOpen:false,trackHour(){updates++;},hideCursor(){},$:()=>({classList:{toggle(){}}})});
+vm.runInContext(source.slice(source.indexOf('function bindChartGestures('), source.indexOf('function hideCursor()')),gestureContext);
+gestureContext.bindChartGestures({addEventListener:(event,handler)=>listeners[event]=handler});
+const touch=(x,y)=>({pointerType:'touch',pointerId:1,clientX:x,clientY:y});
+listeners.pointerdown(touch(100,100));
+listeners.pointermove(touch(130,100));
+assert.equal(updates,0,'closed detail must allow native horizontal scrolling');
+listeners.pointerup();
+listeners.click(touch(130,100));
+assert.equal(vm.runInContext('detailOpen',gestureContext),false,'drag must not open detail');
+listeners.pointerdown(touch(100,100));listeners.pointerup();listeners.click(touch(100,100));
+assert.equal(vm.runInContext('detailOpen',gestureContext),true);
+updates=0;
+listeners.pointerdown(touch(100,100));listeners.pointermove(touch(100,140));
+assert.equal(updates,0,'vertical drag must not scrub');
+listeners.pointercancel();
+listeners.pointerdown(touch(100,100));listeners.pointermove(touch(150,105));
+assert.equal(updates,1,'horizontal drag must update open detail');
+listeners.pointerup();listeners.click(touch(150,105));
+assert.equal(vm.runInContext('detailOpen',gestureContext),true,'ending a drag must keep detail open');
+listeners.pointerdown(touch(150,105));listeners.pointerup();listeners.click(touch(150,105));
+assert.equal(vm.runInContext('detailOpen',gestureContext),false,'tap must close detail');
+console.log('Mobile scrolling, scrubbing, and tap checks passed');

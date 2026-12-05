@@ -44,7 +44,7 @@ const headers=d.time.map((day,i)=>{const count=indices.filter(j=>data.hourly.tim
 const vals=key=>indices.map(i=>data.hourly[key]?.[i]);const temp=[...vals('temperature_2m'),...vals('apparent_temperature')].filter(Number.isFinite);let min=Math.floor(Math.min(...temp)-1),max=Math.ceil(Math.max(...temp)+1);
 $('charts').style.width=`${W}px`;
 $('charts').innerHTML=`<div class="timeline-days" style="padding-left:${L}px;padding-right:${R}px">${headers}</div>`+chart('气温与体感',[{key:'temperature_2m',name:'气温',color:'#ffbc7c'},{key:'apparent_temperature',name:'体感',color:'#eacba7',dash:true}],min,max,'°C')+chart('降水量与概率',[{key:'precipitation',name:'降水量 · mm',color:'#78b9fb',bar:true},{key:'precipitation_probability',name:'概率 · %',color:'#b6a6f8',right:true}],0,barMax(vals('precipitation'),0.1),'mm')+chart('日照与云量',[{key:'sunshine_duration',name:'日照 · 分钟/小时',color:'#f6ce7d',bar:true,convert:v=>v/60},{key:'cloud_cover',name:'云量 · %',color:'#a1b4cb',right:true}],0,barMax(vals('sunshine_duration').map(v=>Number.isFinite(v)?v/60:null),1),'min')+chart('风速与阵风',[{key:'wind_speed_10m',name:'风速',color:'#8ddbc5',bar:true,convert:v=>v*windFactor()},{key:'wind_gusts_10m',name:'阵风',color:'#d5efb0',dash:true,convert:v=>v*windFactor()}],0,barMax(vals('wind_gusts_10m').map(v=>Number.isFinite(v)?v*windFactor():null),0.5),windUnit)+chart('海平面气压',[{key:'pressure_msl',name:'气压',color:'#e8a8d4'}],...bounds(vals('pressure_msl'),0.5,1000,1030),'hPa')+chart('相对湿度',[{key:'relative_humidity_2m',name:'相对湿度',color:'#75c9ed'}],...bounds(vals('relative_humidity_2m'),1,0,100,0,100),'%');
-$('charts').querySelectorAll('.plot-svg').forEach(svg=>{svg.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')trackHour(svg,e);});svg.addEventListener('pointerleave',()=>{if(!detailOpen)hideCursor();});svg.addEventListener('click',e=>{detailOpen=!detailOpen;trackHour(svg,e);});});closeDetail();}
+$('charts').querySelectorAll('.plot-svg').forEach(bindChartGestures);closeDetail();}
 
 function x(i){return L+(i+.5)*hourWidth();}
 function bounds(values,padding,fallbackMin,fallbackMax,limitMin=-Infinity,limitMax=Infinity){const valid=values.filter(Number.isFinite);if(!valid.length)return [fallbackMin,fallbackMax];return [Math.max(limitMin,Math.floor(Math.min(...valid)-padding)),Math.min(limitMax,Math.ceil(Math.max(...valid)+padding))];}
@@ -80,6 +80,13 @@ content+=`<div class="hour-cell ${dayClass(h.time[i].slice(0,10))}" style="width
 const labels={temperature_2m:'天气 / 气温 / 体感',precipitation:'降水 mm / 概率',sunshine_duration:'日照分钟 / 云量',wind_speed_10m:`风向 / 风速 / 阵风 · ${windUnit}`,pressure_msl:'气压 · hPa',relative_humidity_2m:'相对湿度'};
 return `<div class="strip-label">每 3 小时 · ${labels[key]}</div><div class="hour-strip" style="padding-left:${L}px;padding-right:${R}px">${content}</div>`;}
 function fixedAxis(min,max,unit,bottom,height){let html=`<div class="fixed-axis" style="height:${height}px;margin-bottom:-${height}px" aria-label="纵轴 ${unit}"><span class="axis-unit">${unit}</span>`;for(let i=0;i<3;i++){const v=min+(max-min)*i/2;html+=`<span class="axis-tick" style="top:${bottom-i*(bottom-TOP)/2}px">${num(v,v%1?1:0)}</span>`;}return html+'</div>';}
+function bindChartGestures(svg){let gesture=null,suppressClick=false;
+svg.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse')return;gesture={id:e.pointerId,x:e.clientX,y:e.clientY,axis:null,moved:false};suppressClick=false;});
+svg.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'){trackHour(svg,e);return;}if(!gesture||gesture.id!==e.pointerId)return;const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;if(!gesture.axis&&Math.max(Math.abs(dx),Math.abs(dy))>8){gesture.axis=Math.abs(dx)>Math.abs(dy)?'x':'y';gesture.moved=true;suppressClick=true;}if(detailOpen&&gesture.axis==='x')trackHour(svg,e);});
+svg.addEventListener('pointerup',()=>{gesture=null;});
+svg.addEventListener('pointercancel',()=>{gesture=null;suppressClick=true;});
+svg.addEventListener('pointerleave',()=>{if(!detailOpen)hideCursor();});
+svg.addEventListener('click',e=>{if(suppressClick){suppressClick=false;return;}detailOpen=!detailOpen;$('chart-scroll').classList.toggle('scrubbing',detailOpen);trackHour(svg,e);});}
 function hideCursor(){$('charts').querySelectorAll('.cursor').forEach(line=>line.setAttribute('visibility','hidden'));}
 function trackHour(svg,e){const rect=svg.getBoundingClientRect();const px=(e.clientX-rect.left)/rect.width*W;selectedHour=Math.max(0,Math.min(indices.length-1,Math.floor((px-L)/hourWidth())));const i=indices[selectedHour],h=data.hourly;
 $('charts').querySelectorAll('.cursor').forEach(line=>{line.setAttribute('x1',x(selectedHour));line.setAttribute('x2',x(selectedHour));line.setAttribute('visibility','visible');});
@@ -93,7 +100,7 @@ popup.dataset.side=position.side;popup.style.left=`${position.left}px`;popup.sty
 }
 function detailPosition(rect,pointerX,width,height,viewportWidth,viewportHeight){const margin=12,gap=10;const above=Math.max(0,rect.top-gap-margin),below=Math.max(0,viewportHeight-margin-rect.bottom-gap);const side=above>=height&&below>=height?(above>=below?'above':'below'):above>=height?'above':below>=height?'below':above>=below?'above':'below';const available=side==='above'?above:below;const shown=Math.min(height,available);return {side,available,left:Math.max(margin,Math.min(viewportWidth-width-margin,pointerX-width/2)),top:side==='above'?Math.max(margin,rect.top-gap-shown):rect.bottom+gap};}
 
-function closeDetail(){detailOpen=false;selectedHour=null;$('hour-detail').hidden=true;hideCursor();}
+function closeDetail(){detailOpen=false;$('chart-scroll').classList.remove('scrubbing');selectedHour=null;$('hour-detail').hidden=true;hideCursor();}
 document.addEventListener('click',e=>{if(!e.target.closest('.plot-svg'))closeDetail();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDetail();});
 document.addEventListener('scroll',()=>{if(!detailOpen)hideCursor();$('hour-detail').hidden=true;},true);
