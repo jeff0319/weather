@@ -31,32 +31,40 @@ for (const [rect,side] of [[{top:50,bottom:215},'below'],[{top:560,bottom:725},'
 }
 console.log('Popup stays above or below the active chart');
 
-// Mobile gestures: native vertical scrolling, horizontal inspection, no click after drag.
-const listeners = {};
-let updates = 0;
-const gestureContext = vm.createContext({detailOpen:false,trackHour(){updates++;},hideCursor(){},$:()=>({classList:{toggle(){}}})});
+// Mobile touch events retain their original target even when Pointer Events are cancelled.
+const listeners = {}, options = {};
+let updates = 0, prevented = 0;
+const gestureContext = vm.createContext({detailOpen:false,trackHour(){updates++;},hideCursor(){}});
 vm.runInContext(source.slice(source.indexOf('function bindChartGestures('), source.indexOf('function hideCursor()')),gestureContext);
-gestureContext.bindChartGestures({addEventListener:(event,handler)=>listeners[event]=handler});
-const touch=(x,y)=>({pointerType:'touch',pointerId:1,clientX:x,clientY:y});
-listeners.pointerdown(touch(100,100));
-listeners.pointermove(touch(130,100));
+gestureContext.bindChartGestures({addEventListener:(event,handler,opts)=>{listeners[event]=handler;options[event]=opts;}});
+const touch=(x,y)=>({identifier:1,clientX:x,clientY:y});
+const event=(x,y)=>({touches:[touch(x,y)],cancelable:true,preventDefault(){prevented++;}});
+assert.equal(options.touchmove.passive,false,'horizontal inspection needs a cancellable touchmove');
+listeners.touchstart(event(100,100));listeners.touchmove(event(130,100));
 assert.equal(updates,0,'closed detail must allow native horizontal scrolling');
-listeners.pointerup();
-listeners.click(touch(130,100));
+assert.equal(prevented,0);
+listeners.touchend();listeners.click({clientX:130,clientY:100});
 assert.equal(vm.runInContext('detailOpen',gestureContext),false,'drag must not open detail');
-listeners.pointerdown(touch(100,100));listeners.pointerup();listeners.click(touch(100,100));
+listeners.touchstart(event(100,100));listeners.touchend();listeners.click({clientX:100,clientY:100});
 assert.equal(vm.runInContext('detailOpen',gestureContext),true);
 updates=0;
-listeners.pointerdown(touch(100,100));listeners.pointermove(touch(100,140));
+listeners.touchstart(event(100,100));listeners.touchmove(event(100,140));
 assert.equal(updates,0,'vertical drag must not scrub');
-listeners.pointercancel();
-listeners.pointerdown(touch(100,100));listeners.pointermove(touch(150,105));
-assert.equal(updates,1,'horizontal drag must update open detail');
-listeners.pointerup();listeners.click(touch(150,105));
+assert.equal(prevented,0,'vertical drag must remain native');
+listeners.touchcancel();
+listeners.touchstart(event(100,100));
+for(let i=1;i<=50;i++)listeners.touchmove(event(100+i*5,100+i));
+assert.equal(updates,50,'diagonal drift must not freeze horizontal scrubbing');
+assert.equal(prevented,50,'every horizontal inspection move must prevent native takeover');
+listeners.touchend();listeners.click({clientX:350,clientY:150});
 assert.equal(vm.runInContext('detailOpen',gestureContext),true,'ending a drag must keep detail open');
-listeners.pointerdown(touch(150,105));listeners.pointerup();listeners.click(touch(150,105));
+listeners.touchstart(event(150,105));listeners.touchend();listeners.click({clientX:150,clientY:105});
 assert.equal(vm.runInContext('detailOpen',gestureContext),false,'tap must close detail');
-console.log('Mobile scrolling, scrubbing, and tap checks passed');
+const beforeMultiTouch=updates;
+listeners.touchstart({touches:[touch(100,100),{identifier:2,clientX:200,clientY:100}]});
+listeners.touchmove(event(150,100));
+assert.equal(updates,beforeMultiTouch,'multi-touch must not inspect an arbitrary finger');
+console.log('Mobile scrolling, 50-move scrubbing, native takeover prevention, and tap checks passed');
 
 const airContext=vm.createContext({});
 vm.runInContext(source.slice(source.indexOf('function mergeAir('),source.indexOf('async function load(')),airContext);

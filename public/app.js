@@ -90,17 +90,20 @@ content+=`<div class="hour-cell ${dayClass(h.time[i].slice(0,10))}" style="width
 const labels={temperature_2m:'天气 / 气温 / 体感',precipitation:'降水 mm / 概率',sunshine_duration:'日照分钟 / 云量',wind_speed_10m:`风向 / 风速 / 阵风 · ${windUnit}`,pressure_msl:'气压 · hPa',relative_humidity_2m:'相对湿度',cn_aqi:'CN AQI',pm2_5:'PM2.5 / PM10 · µg/m³'};
 return `<div class="strip-label">每 3 小时 · ${labels[key]}</div><div class="hour-strip" style="padding-left:${L}px;padding-right:${R}px">${content}</div>`;}
 function fixedAxis(min,max,unit,bottom,height){let html=`<div class="fixed-axis" style="height:${height}px;margin-bottom:-${height}px" aria-label="纵轴 ${unit}"><span class="axis-unit">${unit}</span>`;for(let i=0;i<3;i++){const v=min+(max-min)*i/2;html+=`<span class="axis-tick" style="top:${bottom-i*(bottom-TOP)/2}px">${num(v,v%1?1:0)}</span>`;}return html+'</div>';}
-function bindChartGestures(svg){let gesture=null,suppressClick=false;
-svg.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse')return;gesture={id:e.pointerId,x:e.clientX,y:e.clientY,axis:null,moved:false};suppressClick=false;});
-svg.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'){trackHour(svg,e);return;}if(!gesture||gesture.id!==e.pointerId)return;const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;if(!gesture.axis&&Math.max(Math.abs(dx),Math.abs(dy))>8){gesture.axis=Math.abs(dx)>Math.abs(dy)?'x':'y';gesture.moved=true;suppressClick=true;}if(detailOpen&&gesture.axis==='x')trackHour(svg,e);});
-svg.addEventListener('pointerup',()=>{gesture=null;});
-svg.addEventListener('pointercancel',()=>{gesture=null;suppressClick=true;});
-svg.addEventListener('pointerleave',()=>{if(!detailOpen)hideCursor();});
-svg.addEventListener('click',e=>{if(suppressClick){suppressClick=false;return;}detailOpen=!detailOpen;$('chart-scroll').classList.toggle('scrubbing',detailOpen);trackHour(svg,e);});}
+function bindChartGestures(svg){let touchGesture=null,suppressClick=false;
+// Touch events keep the original touch target through a drag. Cancel only horizontal
+// inspection moves; leave vertical gestures and closed-detail panning to the browser.
+svg.addEventListener('touchstart',e=>{if(e.touches.length!==1){touchGesture=null;suppressClick=true;return;}const t=e.touches[0];touchGesture={id:t.identifier,x:t.clientX,y:t.clientY,axis:null};suppressClick=false;},{passive:true});
+svg.addEventListener('touchmove',e=>{if(!touchGesture||e.touches.length!==1)return;const t=Array.from(e.touches).find(t=>t.identifier===touchGesture.id);if(!t)return;const dx=t.clientX-touchGesture.x,dy=t.clientY-touchGesture.y;if(!touchGesture.axis&&Math.max(Math.abs(dx),Math.abs(dy))>4){touchGesture.axis=Math.abs(dx)>Math.abs(dy)?'x':'y';suppressClick=true;}if(detailOpen&&touchGesture.axis==='x'){if(e.cancelable)e.preventDefault();trackHour(svg,t);}},{passive:false});
+svg.addEventListener('touchend',()=>{touchGesture=null;},{passive:true});
+svg.addEventListener('touchcancel',()=>{touchGesture=null;suppressClick=true;},{passive:true});
+svg.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||e.pointerType==='pen')trackHour(svg,e);});
+svg.addEventListener('pointerleave',e=>{if(e.pointerType!=='touch'&&!detailOpen)hideCursor();});
+svg.addEventListener('click',e=>{if(suppressClick){suppressClick=false;return;}detailOpen=!detailOpen;trackHour(svg,e);});}
 function hideCursor(){$('charts').querySelectorAll('.cursor').forEach(line=>line.setAttribute('visibility','hidden'));}
-function trackHour(svg,e){const rect=svg.getBoundingClientRect();const px=(e.clientX-rect.left)/rect.width*W;selectedHour=Math.max(0,Math.min(indices.length-1,Math.floor((px-L)/hourWidth())));const i=indices[selectedHour],h=data.hourly;
+function trackHour(svg,e){const previousHour=selectedHour;const rect=svg.getBoundingClientRect();const px=(e.clientX-rect.left)/rect.width*W;selectedHour=Math.max(0,Math.min(indices.length-1,Math.floor((px-L)/hourWidth())));const i=indices[selectedHour],h=data.hourly;
 $('charts').querySelectorAll('.cursor').forEach(line=>{line.setAttribute('x1',x(selectedHour));line.setAttribute('x2',x(selectedHour));line.setAttribute('visibility','visible');});
-const popup=$('hour-detail');popup.hidden=!detailOpen;if(!detailOpen)return;
+const popup=$('hour-detail'),wasHidden=popup.hidden;popup.hidden=!detailOpen;if(!detailOpen)return;const chartKey=svg.closest?.('.chart-row')?.dataset.metric||'';if(!wasHidden&&previousHour===selectedHour&&popup.dataset.chart===chartKey)return;popup.dataset.chart=chartKey;
 const rows=[['气温',`${num(h.temperature_2m[i],1)}°`],['体感',`${num(h.apparent_temperature[i],1)}°`],['降水',`${num(h.precipitation[i],1)} mm · ${num(h.precipitation_probability[i])}%`],['风速',`${num(h.wind_speed_10m[i]*windFactor(),1)} ${windUnit}`],['阵风',`${num(h.wind_gusts_10m[i]*windFactor(),1)} ${windUnit}`],['日照',`${num(h.sunshine_duration[i]/60)} 分钟`],['云量',`${num(h.cloud_cover[i])}%`],['气压',`${num(h.pressure_msl?.[i],1)} hPa`],['湿度',`${num(h.relative_humidity_2m?.[i])}%`],['CN AQI',num(h.cn_aqi?.[i])],['PM2.5',`${num(h.pm2_5?.[i],1)} µg/m³`],['PM10',`${num(h.pm10?.[i],1)} µg/m³`]];
 $('hour-content').innerHTML=`<strong>${h.time[i].slice(5).replace('T',' ')} <small>${weather(h.weather_code[i])[1]}</small></strong><div class="popup-values">${rows.map(([label,value])=>`<div><span>${label}</span><b>${value}</b></div>`).join('')}</div>`;
 const width=Math.min(360,innerWidth-24);popup.style.width=`${width}px`;popup.style.maxHeight='';
