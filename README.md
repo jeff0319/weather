@@ -49,11 +49,26 @@ python3 server.py
 
 默认南京，支持中文/英文城市搜索、浏览器定位、保存上次选择城市。定位需要 localhost 或 HTTPS；局域网 HTTP 可使用城市搜索。部署公网建议使用 Caddy / Nginx 配置 HTTPS。服务器需能访问 `api.open-meteo.com` 和 `geocoding-api.open-meteo.com`。字体加载失败时使用系统字体。
 
-自动定位使用 Nominatim / OpenStreetMap 解析城市、区和街道：城市前显示定位标记，旁边小字显示区街道，省份国家下显示经纬度。详细程度取决于 OSM 地址覆盖和设备定位精度，无法解析时保留坐标并提示。只在用户点击定位或恢复尚未解析的定位时查询，不做连续位置跟踪。定位坐标会发送到天气、空气质量和地址解析服务；本地浏览器会保存上次选择的位置。
+自动定位使用高德逆地理编码解析城市、区、街道和门牌：城市前显示定位标记，旁边小字显示区街道，省份国家下显示原始 GPS 经纬度。后端先调用高德坐标转换，将浏览器 WGS-84 / GPS 坐标转为高德坐标后再解析地址；天气与空气质量仍使用原始 GPS 坐标。无法解析时保留天气、已有地址及原始坐标，并提示原因。只在用户点击定位或升级旧地址时查询，不做连续位置跟踪。位置会发送到天气、空气质量和高德地址服务；本地浏览器保存上次选择的位置。
 
-后端为 Nominatim 设置应用标识、24 小时内存缓存和全局单进程每秒最多一次请求。可用 `.env` 中的 `NOMINATIM_URL` 切换自建或其他兼容服务；修改后执行 `docker compose up -d`。地址数据署名见页脚 OpenStreetMap 链接。
+### 配置高德 Key
 
-空气质量使用 Open-Meteo / CAMS：顶部显示 CN AQI、PM2.5、PM10；图表增加 CN AQI 和 PM2.5 / PM10 两组小时曲线，参与时间定位、详情浮层与详细模式。AQI 按 HJ 633—2026 实时报/逐时预报方法计算，标注为模型估算，非官方站点实测；颗粒物单位为 µg/m³。模型数据覆盖不完整的时段留空，接口失败时天气仍可用。服务器另外需能访问 `air-quality-api.open-meteo.com` 和 `nominatim.openstreetmap.org`。
+1. 在 [高德开放平台](https://console.amap.com/dev/key/app) 创建应用，申请 **Web 服务** 类型的 API Key。
+2. 在服务器项目目录把 `.env.example` 复制为 `.env`，填写 `AMAP_KEY=你的Key`。
+3. 执行 `docker compose up -d`，让新的环境变量进入容器；无需 build。
+
+```sh
+cp .env.example .env
+# 用编辑器填写 .env 中的 AMAP_KEY
+# 已有 .env 时直接编辑，不要覆盖它。
+docker compose up -d
+```
+
+Key 仅由服务器读取，不会传到浏览器、返回在接口响应中或写入仓库；`.env` 已被 Git 与 Docker 构建上下文忽略。本地直接运行 Python 时，需要先在运行环境设置 `AMAP_KEY`。未配置或 Key 无效时，界面会给出具体提示。地址请求缓存 24 小时，减少配额消耗。
+
+高德对个人认证开发者的个人研究学习用途提供一定免费额度，具体配额、超额计费及其他用途的许可要求以 [官方说明](https://lbs.amap.com/faq/advisory/authorization/43168) 与账号控制台为准。每次未命中缓存的定位通常包含坐标转换和逆地理编码两次调用。地址服务需能访问 `restapi.amap.com`。高德主要适用于国内地址，覆盖与详细程度以服务返回为准。
+
+空气质量使用 Open-Meteo / CAMS：顶部显示 CN AQI、PM2.5、PM10；图表增加 CN AQI 和 PM2.5 / PM10 两组小时曲线，参与时间定位、详情浮层与详细模式。AQI 按 HJ 633—2026 实时报/逐时预报方法计算，标注为模型估算，非官方站点实测；颗粒物单位为 µg/m³。模型数据覆盖不完整的时段留空，接口失败时天气仍可用。服务器另外需能访问 `air-quality-api.open-meteo.com` 和 `restapi.amap.com`。
 
 ## 图表
 

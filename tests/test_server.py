@@ -1,6 +1,7 @@
 import unittest
+from unittest.mock import patch
 from urllib.parse import urlsplit, parse_qs
-from server import upstream_url, address_fields
+from server import upstream_url, address_fields, amap_reverse, AddressServiceError
 
 class ProxyTests(unittest.TestCase):
     def test_air_contract(self):
@@ -11,22 +12,38 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(set(query['hourly'][0].split(',')), {'pm2_5', 'pm10', 'sulphur_dioxide', 'nitrogen_dioxide', 'carbon_monoxide', 'ozone'})
 
     def test_reverse_contract(self):
-        url = upstream_url('/api/reverse', {'lat': ['32.06167'], 'lon': ['118.77778']})
-        self.assertEqual(urlsplit(url).hostname, 'nominatim.openstreetmap.org')
-        self.assertEqual(parse_qs(urlsplit(url).query)['addressdetails'], ['1'])
+        with patch.dict('os.environ', {'AMAP_KEY': 'test-key'}):
+            url = upstream_url('/api/reverse', {'lat': ['32.06167'], 'lon': ['118.77778']})
+        self.assertEqual(urlsplit(url).hostname, 'restapi.amap.com')
+        query = parse_qs(urlsplit(url).query)
+        self.assertEqual(query['coordsys'], ['gps'])
+        self.assertEqual(query['locations'], ['118.777780,32.061670'])
+
+    def test_missing_amap_key(self):
+        with patch.dict('os.environ', {'AMAP_KEY': ''}), self.assertRaises(AddressServiceError):
+            upstream_url('/api/reverse', {'lat': ['32'], 'lon': ['118']})
 
     def test_address_fields(self):
-        result = address_fields({'address': {'city': '南京市', 'state': '江苏省', 'country': '中国', 'district': '玄武区', 'road': '北京东路'}})
+        result = address_fields({'regeocode': {'addressComponent': {'city': '南京市', 'province': '江苏省', 'country': '中国', 'district': '玄武区', 'streetNumber': {'street': '北京东路', 'number': '1号'}}}})
         self.assertEqual(result['name'], '南京市')
         self.assertEqual(result['district'], '玄武区')
-        self.assertEqual(result['street'], '北京东路')
+        self.assertEqual(result['street'], '北京东路1号')
         self.assertEqual(address_fields({})['name'], '我的位置')
 
-    def test_china_admin_levels(self):
-        result = address_fields({'features': [{'properties': {'geocoding': {'country_code': 'cn', 'city': '南京市', 'district': '湖南路街道', 'state': '江苏省', 'country': '中国', 'type': 'street', 'name': '中山北路', 'admin': {'level5': '南京市', 'level6': '鼓楼区', 'level8': '湖南路街道'}}}}]})
-        self.assertEqual(result['name'], '南京市')
-        self.assertEqual(result['district'], '鼓楼区')
-        self.assertEqual(result['street'], '湖南路街道 · 中山北路')
+    def test_municipality_and_empty_arrays(self):
+        result = address_fields({'regeocode': {'addressComponent': {'city': [], 'province': '北京市', 'district': '海淀区', 'township': [], 'streetNumber': {'street': [], 'number': []}}}})
+        self.assertEqual(result['name'], '北京市')
+        self.assertEqual(result['district'], '海淀区')
+        self.assertEqual(result['street'], '')
+
+    def test_reverse_uses_converted_coordinates(self):
+        with patch.dict('os.environ', {'AMAP_KEY': 'test-key'}), patch('server.cached_fetch', return_value={'regeocode': {'addressComponent': {'city': '南京市'}}}) as fetch:
+            result = amap_reverse({'locations': '118.783,32.06'})
+        url = fetch.call_args.args[0]
+        self.assertEqual(parse_qs(urlsplit(url).query)['location'], ['118.783000,32.060000'])
+        self.assertEqual(result['addressProvider'], 'amap')
+        with self.assertRaises(AddressServiceError):
+            amap_reverse({'locations': 'invalid'})
 
     def test_reject_invalid_coordinates(self):
         for lat, lon in [('nan', '0'), ('0', 'inf'), ('91', '0'), ('0', '-181'), ('', '0')]:
