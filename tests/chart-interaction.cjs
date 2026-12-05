@@ -57,3 +57,13 @@ assert.equal(vm.runInContext('detailOpen',gestureContext),true,'ending a drag mu
 listeners.pointerdown(touch(150,105));listeners.pointerup();listeners.click(touch(150,105));
 assert.equal(vm.runInContext('detailOpen',gestureContext),false,'tap must close detail');
 console.log('Mobile scrolling, scrubbing, and tap checks passed');
+
+const airContext=vm.createContext({});
+vm.runInContext(source.slice(source.indexOf('function mergeAir('),source.indexOf('async function load(')),airContext);
+const forecast={hourly:{time:['a','b','c']}};
+airContext.mergeAir(forecast,{hourly:{time:['b','c'],us_aqi:[10,null],pm10:[20,30],pm2_5:[5,7]},current:{us_aqi:10}});
+assert.deepEqual(Array.from(forecast.hourly.us_aqi),[null,10,null]);
+assert.deepEqual(Array.from(forecast.hourly.pm10),[null,20,30]);
+airContext.mergeAir(forecast,null);
+assert.deepEqual(Array.from(forecast.hourly.pm2_5),[null,null,null]);
+console.log('Air quality timestamp alignment and unavailable-data checks passed');

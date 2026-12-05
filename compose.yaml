@@ -1,6 +1,8 @@
 services:
   weather:
     build: .
+    environment:
+      NOMINATIM_URL: ${NOMINATIM_URL:-https://nominatim.openstreetmap.org/reverse}
     volumes:
       - type: bind
         source: ./public
