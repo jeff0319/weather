@@ -67,3 +67,9 @@ assert.deepEqual(Array.from(forecast.hourly.pm10),[null,20,30]);
 airContext.mergeAir(forecast,null);
 assert.deepEqual(Array.from(forecast.hourly.pm2_5),[null,null,null]);
 console.log('Air quality timestamp alignment and unavailable-data checks passed');
+
+const nowContext=vm.createContext({});
+vm.runInContext(source.slice(source.indexOf('function currentHourPosition('),source.indexOf('const iconStat')),nowContext);
+assert.equal(nowContext.currentHourPosition(['2026-12-05T17:00','2026-12-05T18:00'],'2026-12-05T18:30'),1.5);
+assert.equal(nowContext.currentHourPosition(['2026-12-05T18:00'],'2026-12-06T18:30'),null);
+console.log('Current-hour timeline position checks passed');
