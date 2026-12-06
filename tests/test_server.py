@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlsplit, parse_qs
-from server import upstream_url, address_fields, amap_reverse, AddressServiceError
+from server import upstream_url, address_fields, amap_reverse, AddressServiceError, search_fields, gcj_to_wgs
 
 class ProxyTests(unittest.TestCase):
     def test_air_contract(self):
@@ -62,10 +62,35 @@ class ProxyTests(unittest.TestCase):
         self.assertTrue({'sunshine_duration', 'uv_index_max', 'wind_direction_10m_dominant'}.issubset(query['daily'][0].split(',')))
 
     def test_search_is_encoded(self):
-        url = upstream_url('/api/search', {'name': ['上海&count=999']})
+        with patch.dict('os.environ', {'AMAP_KEY': 'test-key'}):
+            url = upstream_url('/api/search', {'name': ['上海&count=999']})
         query = parse_qs(urlsplit(url).query)
-        self.assertEqual(query['count'], ['8'])
-        self.assertEqual(query['name'], ['上海&count=999'])
+        self.assertEqual(urlsplit(url).hostname, 'restapi.amap.com')
+        self.assertEqual(urlsplit(url).path, '/v3/geocode/geo')
+        self.assertEqual(query['address'], ['上海&count=999'])
+
+    def test_search_results_normalized_and_deduplicated(self):
+        item = {'location': '118.783,32.06', 'city': '南京市', 'province': '江苏省', 'district': '鼓楼区', 'street': [], 'country': '中国', 'adcode': '320106', 'formatted_address': '江苏省南京市鼓楼区'}
+        data = search_fields({'geocodes': [item, item, {'location': []}, {'location': 'nan,32'}]})
+        self.assertEqual(len(data['results']), 1)
+        result = data['results'][0]
+        self.assertEqual(result['name'], '南京市')
+        self.assertEqual(result['label'], '江苏省南京市鼓楼区')
+        self.assertEqual(result['street'], '')
+        self.assertNotEqual(result['longitude'], 118.783)
+        self.assertNotIn('key', result)
+        self.assertEqual(search_fields({}), {'results': []})
+
+    def test_search_municipality_and_province_administered_county(self):
+        for province, district, expected in [('北京市', '海淀区', '北京市'), ('湖北省', '天门市', '天门市')]:
+            data = search_fields({'geocodes': [{'location': '116.404,39.915', 'city': [], 'province': province, 'district': district}]})
+            self.assertEqual(data['results'][0]['name'], expected)
+
+    def test_weather_coordinate_conversion(self):
+        lon, lat = gcj_to_wgs(116.404, 39.915)
+        self.assertAlmostEqual(lon, 116.3977555, places=6)
+        self.assertAlmostEqual(lat, 39.9135957, places=6)
+        self.assertEqual(gcj_to_wgs(-0.12, 51.5), (-0.12, 51.5))
 
     def test_unknown_route(self):
         with self.assertRaises(ValueError):

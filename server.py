@@ -82,7 +82,7 @@ def upstream_url(path, query):
         name = query.get('name', [''])[0].strip()
         if not 2 <= len(name) <= 100:
             raise ValueError('请输入至少两个字符的城市名')
-        return 'https://geocoding-api.open-meteo.com/v1/search?' + urlencode(dict(name=name, count=8, language='zh', format='json'))
+        return 'https://restapi.amap.com/v3/geocode/geo?' + urlencode(dict(key=amap_key(), address=name, output='JSON'))
     if path not in ('/api/weather', '/api/air', '/api/reverse'):
         raise ValueError('未知接口')
     lat, lon = float(query.get('lat', [''])[0]), float(query.get('lon', [''])[0])
@@ -157,6 +157,69 @@ def amap_reverse(converted):
     return address_fields(data)
 
 
+def gcj_to_wgs(lon, lat):
+    """Approximate inverse for weather-grid queries; adapted from wandergis/coordtransform.
+
+    The MIT License (MIT). Copyright (c) 2015 记忆的残骸.
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE. Source: https://github.com/wandergis/coordtransform
+    """
+    if not (73.66 < lon < 135.05 and 3.86 < lat < 53.55):
+        return lon, lat
+    x, y, pi = lon - 105, lat - 35, math.pi
+    common = (20 * math.sin(6 * x * pi) + 20 * math.sin(2 * x * pi)) * 2 / 3
+    dlat = -100 + 2*x + 3*y + .2*y*y + .1*x*y + .2*math.sqrt(abs(x)) + common
+    dlat += (20*math.sin(y*pi) + 40*math.sin(y*pi/3))*2/3
+    dlat += (160*math.sin(y*pi/12) + 320*math.sin(y*pi/30))*2/3
+    dlon = 300 + x + 2*y + .1*x*x + .1*x*y + .1*math.sqrt(abs(x)) + common
+    dlon += (20*math.sin(x*pi) + 40*math.sin(x*pi/3))*2/3
+    dlon += (150*math.sin(x*pi/12) + 300*math.sin(x*pi/30))*2/3
+    rad = lat*pi/180
+    magic = 1 - .00669342162296594323 * math.sin(rad)**2
+    dlat = dlat*180/((6378245*(1-.00669342162296594323))/(magic*math.sqrt(magic))*pi)
+    dlon = dlon*180/(6378245/math.sqrt(magic)*math.cos(rad)*pi)
+    return lon-dlon, lat-dlat
+
+
+def search_fields(data):
+    results, seen = [], set()
+    for item in data.get('geocodes', []):
+        location = item.get('location')
+        try:
+            lon, lat = map(float, location.split(','))
+            if not math.isfinite(lon) or not math.isfinite(lat) or not (-180 <= lon <= 180 and -90 <= lat <= 90):
+                continue
+        except (ValueError, AttributeError):
+            continue
+        def text(key):
+            return item.get(key) if isinstance(item.get(key), str) else ''
+        province, district = text('province'), text('district')
+        name = text('city') or (province if province in ('北京市', '上海市', '天津市', '重庆市') else district) or province
+        label = text('formatted_address') or ' · '.join(filter(None, [text('province'), name, text('district')]))
+        identity = (text('adcode'), location, label)
+        if not name or identity in seen:
+            continue
+        seen.add(identity)
+        lon, lat = gcj_to_wgs(lon, lat)
+        results.append(dict(name=name, admin1=text('province'), country=text('country') or '中国', district=text('district'), street=text('street'), label=label, latitude=lat, longitude=lon, adcode=text('adcode'), source='amap'))
+        if len(results) >= 8:
+            break
+    return {'results': results}
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=ROOT, **kwargs)
@@ -175,6 +238,8 @@ class Handler(SimpleHTTPRequestHandler):
             data = cached_fetch(url, reverse=parsed.path == '/api/reverse')
             if parsed.path == '/api/air':
                 data = add_cn_aqi(data)
+            if parsed.path == '/api/search':
+                data = search_fields(data)
             self.respond(200, amap_reverse(data) if parsed.path == '/api/reverse' else data)
         except AddressServiceError as error:
             self.respond(503, {'error': str(error)})
