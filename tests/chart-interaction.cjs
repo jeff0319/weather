@@ -83,17 +83,17 @@ assert.equal(nowContext.currentHourPosition(['2026-12-05T17:00','2026-12-05T18:0
 assert.equal(nowContext.currentHourPosition(['2026-12-05T18:00'],'2026-12-06T18:30'),null);
 console.log('Current-hour timeline position checks passed');
 
-// Cumulative bars occupy [t - 1 hour, t], while instantaneous wind bars stay centered.
+// Bars are centered on their timestamp; cumulative values retain explicit period labels.
 const intervalContext=vm.createContext({L:44,hourWidth:()=>15});
 vm.runInContext(source.slice(source.indexOf('function x('),source.indexOf('function bounds(')),intervalContext);
 for(const key of ['precipitation','sunshine_duration']){
  const bar=intervalContext.barGeometry(14,key);
- assert.equal(bar.left,intervalContext.x(13));
- assert.equal(bar.left+bar.width,intervalContext.x(14));
- assert.equal(intervalContext.hourAtPosition((intervalContext.x(13)+intervalContext.x(14))/2,key,24),14);
+ assert.equal(bar.left+bar.width/2,intervalContext.x(14));
+ assert.equal(bar.width,9);
+ assert.equal(intervalContext.hourAtPosition(intervalContext.x(14),key,24),14);
 }
 const windBar=intervalContext.barGeometry(14,'wind_speed_10m');
 assert.equal(windBar.left+windBar.width/2,intervalContext.x(14));
 assert.equal(intervalContext.precedingHour('2026-12-06T14:00'),'13:00–14:00');
 assert.equal(intervalContext.precedingHour('2026-12-06T00:00'),'12-05 23:00–12-06 00:00');
-console.log('Accumulation intervals, hit testing, and midnight labels verified');
+console.log('Centered bars, hit testing, and accumulation period labels verified');
