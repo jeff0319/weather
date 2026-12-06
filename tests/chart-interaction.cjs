@@ -6,6 +6,7 @@ const nodes = {'hour-detail':{hidden:true,dataset:{},style:{},getBoundingClientR
 const h={time:['2026-12-05T00:00','2026-12-05T01:00']};
 for(const key of ['temperature_2m','apparent_temperature','precipitation','precipitation_probability','wind_speed_10m','wind_gusts_10m','sunshine_duration','cloud_cover','pressure_msl','relative_humidity_2m','weather_code'])h[key]=[1,2];
 const context=vm.createContext({$:id=>nodes[id],data:{hourly:h},W:100,L:0,indices:[0,1],hourWidth:()=>50,x:i=>i*50,detailOpen:false,selectedHour:null,innerWidth:1000,innerHeight:800,num:v=>String(v),windFactor:()=>1,windUnit:'m/s',weather:()=>['','晴']});
+vm.runInContext(source.slice(source.indexOf('function x('),source.indexOf('function bounds(')),context);
 const start=source.indexOf('function hideCursor()');
 const end=source.indexOf("document.addEventListener('click'",start);
 vm.runInContext(source.slice(start,end),context);
@@ -81,3 +82,18 @@ vm.runInContext(source.slice(source.indexOf('function currentHourPosition('),sou
 assert.equal(nowContext.currentHourPosition(['2026-12-05T17:00','2026-12-05T18:00'],'2026-12-05T18:30'),1.5);
 assert.equal(nowContext.currentHourPosition(['2026-12-05T18:00'],'2026-12-06T18:30'),null);
 console.log('Current-hour timeline position checks passed');
+
+// Cumulative bars occupy [t - 1 hour, t], while instantaneous wind bars stay centered.
+const intervalContext=vm.createContext({L:44,hourWidth:()=>15});
+vm.runInContext(source.slice(source.indexOf('function x('),source.indexOf('function bounds(')),intervalContext);
+for(const key of ['precipitation','sunshine_duration']){
+ const bar=intervalContext.barGeometry(14,key);
+ assert.equal(bar.left,intervalContext.x(13));
+ assert.equal(bar.left+bar.width,intervalContext.x(14));
+ assert.equal(intervalContext.hourAtPosition((intervalContext.x(13)+intervalContext.x(14))/2,key,24),14);
+}
+const windBar=intervalContext.barGeometry(14,'wind_speed_10m');
+assert.equal(windBar.left+windBar.width/2,intervalContext.x(14));
+assert.equal(intervalContext.precedingHour('2026-12-06T14:00'),'13:00–14:00');
+assert.equal(intervalContext.precedingHour('2026-12-06T00:00'),'12-05 23:00–12-06 00:00');
+console.log('Accumulation intervals, hit testing, and midnight labels verified');
