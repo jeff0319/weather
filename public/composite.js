@@ -332,7 +332,7 @@ function renderComposite(forecast){
   }, {passive:true});
   range.addEventListener('input',()=>go(Number(range.value)));
   root.querySelectorAll('[data-hours]').forEach(button=>button.onclick=()=>{span=Math.min(Number(button.dataset.hours),n);root.querySelectorAll('[data-hours]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));draw();});
-  root.querySelector('[data-now]').onclick=()=>go(now-span*.15);
+  root.querySelector('[data-now]').onclick=()=>{ clearCursor(); go(now-span*.15); };
   function clearCursor() { selectedHour = null; paintCursor(); }
   const inspect=e=>{const rect=scroll.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.floor((e.clientX-rect.left+scroll.scrollLeft)/scroll.scrollWidth*n)));selectedHour = i;
     paintCursor();

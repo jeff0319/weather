@@ -133,5 +133,5 @@ for (const [id,mode] of [['view-overview','overview'],['view-detail','detail']])
   try{localStorage.setItem('weather-view',mode);}catch{}
   if(data){renderDay();scroll.scrollLeft=anchorHour*hourWidth()+(anchorHour>0?L:0);}
 };
-$('back-today').onclick=()=>{if(data){scrollToNow();selectedHour=null;$('charts').querySelectorAll('.cursor').forEach(line=>line.setAttribute('visibility','hidden'));closeDetail();}};
+$('back-today').onclick=()=>{if(data){$('composite').querySelector('[data-now]')?.click();scrollToNow();selectedHour=null;$('charts').querySelectorAll('.cursor').forEach(line=>line.setAttribute('visibility','hidden'));closeDetail();}};
 load();
