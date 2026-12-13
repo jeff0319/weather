@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0c1525"><title>晴间 · Weather Canvas</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0c1525"><title>晴间 · Weather Canvas</title><link rel="stylesheet" href="/style.css"><script defer src="/composite.js"></script><script defer src="/app.js"></script></head>
 <body>
 <main>
   <header><a class="brand" href="/">✳ <span>晴间<small>WEATHER CANVAS</small></span></a><span class="header-note">把天气，放进时间里。</span><button id="refresh" class="quiet" aria-label="刷新天气">↻ 刷新</button></header>
@@ -9,6 +9,7 @@
   <section id="weather" hidden>
     <section class="hero"><div><div class="eyebrow">此刻天气 <span id="local-time"></span></div><div class="city-title"><h1 id="city"></h1><span id="address-detail"></span></div><p id="region"></p><p id="coordinates" hidden></p><div class="current"><span id="temperature"></span><span id="condition"></span></div><p id="feels"></p></div><div class="hero-art" aria-hidden="true"><div class="sun"></div><div class="orbit"></div><span id="hero-icon">☀</span></div><div class="today-stats" id="today-stats"></div></section>
     <section id="outlook" class="outlook" aria-label="未来天气提示"></section><section class="forecast" hidden><div class="section-title"><h2>一周天气</h2><span>选择一天，展开小时预报</span></div><div id="days" class="days" aria-label="预报日期"></div></section>
+    <section id="composite" class="composite" aria-label="天气综合趋势"></section>
     <section class="detail"><div class="section-title detail-title"><div><div class="eyebrow">HOURLY FORECAST</div><h2 id="selected-date"></h2></div><div class="chart-options"><div class="unit-toggle" role="group" aria-label="图表密度"><button id="view-overview" type="button" aria-pressed="false">概览</button><button id="view-detail" type="button" aria-pressed="true">详细</button></div><div class="unit-toggle" role="group" aria-label="风速单位"><button id="unit-ms" type="button" aria-pressed="true">m/s</button><button id="unit-kmh" type="button" aria-pressed="false">km/h</button></div></div></div><p id="timezone" class="location-clock"></p><div id="chart-scroll" class="chart-scroll"><div id="charts"></div></div></section>
   </section>
   <footer><span>晴间 / 每一小时，都心中有数</span><span>天气数据 <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a> · 空气质量 <a href="https://atmosphere.copernicus.eu/" target="_blank" rel="noreferrer">CAMS</a> · 地址 <a href="https://lbs.amap.com/" target="_blank" rel="noreferrer">高德地图</a><span id="updated"></span></span></footer>
