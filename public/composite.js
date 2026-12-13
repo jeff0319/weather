@@ -91,7 +91,15 @@ function rainOutlook(h, now) {
   return `<section class="rain-outlook"><strong>未来 ${hours.length} 小时降水</strong><p>${summary}</p></section>`;
 }
 
-function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h.time.length){
+const uvBands = [
+  {max:3, color:'#85dfa2', label:'低'},
+  {max:6, color:'#ffe052', label:'中等'},
+  {max:8, color:'#ffab55', label:'高'},
+  {max:11, color:'#ff6767', label:'很高'},
+  {max:Infinity, color:'#d4a0ff', label:'极高'},
+];
+
+function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h.time.length,daily=null){
   const n=h.time.length,step=width/n,height=mini?144:418,base=mini?109:294,top=mini?42:106;
   const start = Math.max(0, Math.floor(startHour));
   const end = Math.min(n, Math.ceil(startHour + visibleHours));
@@ -109,9 +117,29 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   let lastDateX = -Infinity, lastHourX = -Infinity;
   const rainMax=Math.max(1,...h.time.map((_,i)=>compositeRain(h,i)).filter(Number.isFinite));
   const snowMax=Math.max(.1,...(h.snowfall||[]).filter(Number.isFinite));
-  const id=mini?'mini':'main';let s=`<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${mini?'全部日期缩略图':'云量、日照、气温、雨雪与风向趋势'}"><defs><linearGradient id="${id}-temp" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffe36f"/><stop offset="1" stop-color="#90f0d0"/></linearGradient><linearGradient id="${id}-fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f6dc694d"/><stop offset="1" stop-color="#82dec908"/></linearGradient></defs>`;
+  const id=mini?'mini':'main';let s=`<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="none" role="img" aria-label="${mini?'全部日期缩略图':'云量、日照、气温、雨雪与风向趋势'}"><defs><linearGradient id="${id}-temp" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffe36f"/><stop offset="1" stop-color="#90f0d0"/></linearGradient><linearGradient id="${id}-fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f6dc694d"/><stop offset="1" stop-color="#82dec908"/></linearGradient></defs>`;
+  // Draw one daylight interval per date using local timestamps from the API.
+  const timeIndices = new Map(h.time.map((time, i) => [time, i]));
+  function daylightX(time) {
+    if (!time) return null;
+    const index = timeIndices.get(time.slice(0,13) + ':00');
+    return index === undefined ? null : (index + Number(time.slice(14,16)) / 60 + 0.5) * step;
+  }
+  s += `<rect width="${width}" height="${base}" fill="#0a1934" opacity=".25"/>`;
+  (daily?.time || []).forEach((_, i) => {
+    const left = daylightX(daily.sunrise?.[i]);
+    const right = daylightX(daily.sunset?.[i]);
+    if (left === null || right === null || right <= left) return;
+    const length = right - left;
+    const fade = Math.min(0.45, 1.25 * step / length);
+    s += `<defs><linearGradient id="${id}-day-${i}">
+      <stop stop-color="#92c1ed" stop-opacity="0"/>
+      <stop offset="${fade}" stop-color="#92c1ed" stop-opacity=".15"/>
+      <stop offset="${1-fade}" stop-color="#92c1ed" stop-opacity=".15"/>
+      <stop offset="1" stop-color="#92c1ed" stop-opacity="0"/>
+    </linearGradient></defs><rect x="${left}" width="${length}" height="${base}" fill="url(#${id}-day-${i})"/>`;
+  });
   h.time.forEach((t,i)=>{
-    if(h.is_day?.[i]===0)s+=`<rect x="${i*step}" width="${step+.3}" height="${base}" fill="#0a1934" opacity=".25"/>`;
     if (i === 0 || t.slice(0,10) !== h.time[i-1].slice(0,10)) {
       const x = i * step;
       s += `<path d="M${x} 0V${height}" stroke="#cee4ff" opacity=".22"/>`;
@@ -178,8 +206,17 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
       const wet = rain > 0 || snow > 0;
       const bar = uvHeight * uv / uvScale * (wet ? 0.25 : 1);
       const uvX = wet ? tx(i) + step * 0.46 : tx(i);
-      const stroke = Math.min(step * (wet ? 0.08 : 0.45), mini ? 1 : 2);
-      s += `<line x1="${uvX}" x2="${uvX}" y1="${uvBase}" y2="${uvBase-bar}" stroke="#85dfa2" stroke-width="${stroke}"><title>紫外线指数 ${uv.toFixed(1)}</title></line>`;
+      const stroke = Math.min(step * (wet ? 0.06 : 0.32), mini ? 0.72 : 1.35);
+      const band = uvBands.find(band => uv < band.max);
+      s += `<g><title>紫外线指数 ${uv.toFixed(1)} · ${band.label}</title>`;
+      let lower = 0;
+      for (const {max, color} of uvBands) {
+        const upper = Math.min(max, uv);
+        s += `<line x1="${uvX}" x2="${uvX}" y1="${uvBase-bar*lower/uv}" y2="${uvBase-bar*upper/uv}" stroke="${color}" stroke-width="${stroke}"/>`;
+        if (upper === uv) break;
+        lower = upper;
+      }
+      s += '</g>';
     }
     const mixed = rain > 0 && snow > 0;
     const barWidth = step * (mixed ? 0.36 : 0.78);
@@ -192,13 +229,17 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     addBar(rain, rainMax, mixed ? -step * 0.21 : 0, '#26c9f5');
     addBar(snow, snowMax, mixed ? step * 0.21 : 0, '#fff');
     const type = (rain > 0 ? 'rain' : '') + (snow > 0 ? 'snow' : '');
-    const scale = mini ? 0.67 : 1;
-    const offset = mixed ? 5.3 * scale : 0;
+    const baseScale = mini ? 0.67 : 1;
+    const size = (amount, max) => amount > 0 ? baseScale * (0.55 + 0.7 * Math.sqrt(amount / max)) : 0;
+    const rainScale = size(rain, rainMax);
+    const snowScale = size(snow, snowMax);
+    const offset = mixed ? (4 * rainScale + 5 * snowScale + 2 * baseScale) / 2 : 0;
+    const scale = Math.max(rainScale, snowScale);
     const left = tx(i) - offset - 5 * scale;
     if (type && (type !== previousType || left >= lastIconRight + 2 * scale)) {
       const y = cloudCenter + cloudRadius * (h.cloud_cover?.[i] || 0) / 100 + 7 * scale;
-      if (rain > 0) s += `<path transform="translate(${tx(i)-offset} ${y}) scale(${scale})" d="M0 -5C-1 -3 -3.7 .2 -3.7 2A3.7 3.7 0 0 0 3.7 2C3.7 .2 1 -3 0 -5Z" fill="#43cafa"/>`;
-      if (snow > 0) s += `<use href="#${id}-flake" transform="translate(${tx(i)+offset} ${y}) scale(${scale})"/>`;
+      if (rain > 0) s += `<path transform="translate(${tx(i)-offset} ${y}) scale(${rainScale})" d="M0 -5C-1 -3 -3.7 .2 -3.7 2A3.7 3.7 0 0 0 3.7 2C3.7 .2 1 -3 0 -5Z" fill="#43cafa"/>`;
+      if (snow > 0) s += `<use href="#${id}-flake" transform="translate(${tx(i)+offset} ${y}) scale(${snowScale})"/>`;
       lastIconRight = tx(i) + offset + 5 * scale;
     }
     previousType = type;
@@ -226,6 +267,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     }
   }
   if(nowTime){const i=h.time.findIndex(t=>t.slice(0,13)===nowTime.slice(0,13));if(i>=0){const xx=tx(i);s+=`<path d="M${xx} 0V${base+5}" stroke="#c2f4e5" stroke-dasharray="4 5"/><text x="${xx+5}" y="88" fill="#c2f4e5" font-size="11">现在</text>`;}}
+  if (!mini) s += `<line data-hour-cursor visibility="hidden" y1="0" y2="${height}" stroke="#fff" stroke-opacity=".65" stroke-width="1" stroke-dasharray="3 5" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
   return {svg:s+'</svg>',rainMax,snowMax};
 }
 function upcomingWeather(h, now) {
@@ -242,7 +284,7 @@ function upcomingWeather(h, now) {
 }
 function renderComposite(forecast){
   const root=document.getElementById('composite'),h=forecast.hourly,n=h.time.length;
-  root.innerHTML=`<div class="composite-heading"><div><div class="eyebrow">WEATHER TIMELINE</div><h2>天气，一眼看见变化</h2></div><div class="composite-tools" role="group" aria-label="综合图时间范围">${[24,48,96,168].map(v=>`<button type="button" data-hours="${v}" aria-pressed="${v===48}">${v/24} 天</button>`).join('')}<button type="button" data-now>现在</button><button type="button" data-zoom="in" aria-label="放大时间轴">＋</button><button type="button" data-zoom="out" aria-label="缩小时间轴">−</button><button type="button" data-expand aria-pressed="false">展开</button></div></div><div class="composite-legend"><span>☁ 云量轮廓</span><span class="sun-key">━ 日照时长</span><span class="temp-key">━ 气温 °C</span><span class="rain-key">▥ 雨 mm</span><span class="snow-key">▥ 雪 cm</span><span><i style="color:#70ebf3">···</i> 体感 °C</span><span style="color:#85dfa2">▥ 紫外线指数 UV</span><span>💧 雨 · ❄ 雪</span><span style="color:#ffaca2">↗ 风速趋势 / 箭头指向去向</span></div><div class="composite-readout" aria-live="polite">沿时间轴查看天气，点击图表查看小时数值</div><div class="composite-scroll"></div><p class="composite-note"></p><div class="composite-mini" aria-label="拖动选区浏览全部日期"><div class="composite-window"><button type="button" data-edge="left" aria-label="调整开始时间"></button><button type="button" data-edge="right" aria-label="调整结束时间"></button></div></div><label class="composite-range">浏览日期<input type="range" min="0" step="1" value="0" aria-label="综合图起始小时"></label><div class="day-actions"><a href="#selected-date">小时详情 ↗</a><details><summary>未来七天</summary><div class="day-list"></div></details></div>`;
+  root.innerHTML=`<div class="composite-heading"><div><div class="eyebrow">WEATHER TIMELINE</div><h2>天气，一眼看见变化</h2></div><div class="composite-tools" role="group" aria-label="综合图时间范围">${[24,48,96,168].map(v=>`<button type="button" data-hours="${v}" aria-pressed="${v===48}">${v/24} 天</button>`).join('')}<button type="button" data-now>现在</button><button type="button" data-zoom="in" aria-label="放大时间轴">＋</button><button type="button" data-zoom="out" aria-label="缩小时间轴">−</button><button type="button" data-expand aria-pressed="false">展开</button></div></div><div class="composite-legend"><span>☁ 云量轮廓</span><span class="sun-key">━ 日照时长</span><span class="temp-key">━ 气温 °C</span><span class="rain-key">▥ 雨 mm</span><span class="snow-key">▥ 雪 cm</span><span><i style="color:#70ebf3">···</i> 体感 °C</span><span>紫外线 UV</span><span>💧 雨 · ❄ 雪</span><span style="color:#ffaca2">↗ 风速趋势 / 箭头指向去向</span></div><div class="composite-readout" aria-live="polite">沿时间轴查看天气，点击图表查看小时数值</div><div class="composite-scroll"></div><div class="composite-mini" aria-label="拖动选区浏览全部日期"><div class="composite-window"><button type="button" data-edge="left" aria-label="调整开始时间"></button><button type="button" data-edge="right" aria-label="调整结束时间"></button></div></div><label class="composite-range">浏览日期<input type="range" min="0" step="1" value="0" aria-label="综合图起始小时"></label><p class="composite-note"></p><div class="day-actions"><a href="#selected-date">小时详情 ↗</a><details><summary>未来七天</summary><div class="day-list"></div></details></div>`;
   const scroll=root.querySelector('.composite-scroll'),mini=root.querySelector('.composite-mini'),windowBox=root.querySelector('.composite-window'),range=root.querySelector('input');let span=Math.min(48,n),position=0,drag=null;
   const now=Math.max(0,h.time.findIndex(t=>t.slice(0,13)===forecast.current.time.slice(0,13)));
   root.querySelector('.composite-legend').insertAdjacentHTML('beforebegin', upcomingWeather(h, now) + rainOutlook(h, now));
@@ -259,16 +301,28 @@ function renderComposite(forecast){
   };
   const sync=()=>{position=scroll.scrollLeft/Math.max(1,scroll.scrollWidth-scroll.clientWidth)*(n-span);range.value=String(Math.round(position));windowBox.style.left=`${position/n*100}%`;windowBox.style.width=`${span/n*100}%`;};
   const go=i=>{position=Math.max(0,Math.min(n-span,i));scroll.scrollLeft=position/n*scroll.scrollWidth;sync();root.querySelector('.composite-readout').textContent=`${h.time[Math.round(position)].replace('T',' ')} — ${h.time[Math.min(n-1,Math.round(position)+span-1)].replace('T',' ')} · 点击图表查看小时数值`;};
-  let temperatureFrame = 0, renderedWindow = '';
+  let temperatureFrame = 0, renderedWindow = '', selectedHour = null;
+  function paintCursor() {
+    const svg = scroll.querySelector('svg');
+    const line = svg?.querySelector('[data-hour-cursor]');
+    if (!line) return;
+    line.setAttribute('visibility', selectedHour === null ? 'hidden' : 'visible');
+    if (selectedHour !== null) {
+      const x = (selectedHour + 0.5) * Number(svg.getAttribute('width')) / n;
+      line.setAttribute('x1', x);
+      line.setAttribute('x2', x);
+    }
+  }
   function drawMain() {
     const viewport = scroll.clientWidth || root.clientWidth || 700;
     const width = Math.max(viewport, viewport * n / span);
     const key = [Math.floor(position), Math.ceil(position + span), width].join('/');
     if (key === renderedWindow) return;
     renderedWindow = key;
-    scroll.innerHTML = compositeSvg(h, width, false, forecast.current.time, position, span).svg;
+    scroll.innerHTML = compositeSvg(h, width, false, forecast.current.time, position, span, daily).svg;
+    paintCursor();
   }
-  const draw=(updateMini=true)=>{const viewport=scroll.clientWidth||700;drawMain();range.max=String(n-span);if(updateMini){const small=compositeSvg(h,mini.clientWidth||viewport,true);mini.querySelector('svg')?.remove();mini.insertAdjacentHTML('afterbegin',small.svg);range.max=String(n-span);root.querySelector('.composite-note').textContent=`柱高分别缩放：雨 0–${small.rainMax.toFixed(1)} mm；雪 0–${small.snowMax.toFixed(1)} cm。雨、雪与日照均为此前一小时累计；绿柱表示 UV 趋势，雨雪时段缩短显示，点击可查看指数。`;}go(position);};
+  const draw=(updateMini=true)=>{const viewport=scroll.clientWidth||700;drawMain();range.max=String(n-span);if(updateMini){const small=compositeSvg(h,mini.clientWidth||viewport,true,null,0,n,daily);mini.querySelector('svg')?.remove();mini.insertAdjacentHTML('afterbegin',small.svg);range.max=String(n-span);root.querySelector('.composite-note').textContent=`柱高分别缩放：雨 0–${small.rainMax.toFixed(1)} mm；雪 0–${small.snowMax.toFixed(1)} cm。雨、雪与日照均为此前一小时累计；彩色细柱表示 UV 趋势，雨雪时段缩短显示，点击可查看指数。`;}go(position);};
   scroll.addEventListener('scroll', () => {
     sync();
     if (!temperatureFrame) temperatureFrame = requestAnimationFrame(() => {
@@ -279,8 +333,52 @@ function renderComposite(forecast){
   range.addEventListener('input',()=>go(Number(range.value)));
   root.querySelectorAll('[data-hours]').forEach(button=>button.onclick=()=>{span=Math.min(Number(button.dataset.hours),n);root.querySelectorAll('[data-hours]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));draw();});
   root.querySelector('[data-now]').onclick=()=>go(now-span*.15);
-  const inspect=e=>{const rect=scroll.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.floor((e.clientX-rect.left+scroll.scrollLeft)/scroll.scrollWidth*n)));const fmt=(v,d=0)=>Number.isFinite(v)?v.toFixed(d):'—';root.querySelector('.composite-readout').textContent=`${h.time[i].replace('T',' ')} · ${fmt(h.temperature_2m[i])}° · 体感 ${fmt(h.apparent_temperature?.[i])}° · 云量 ${fmt(h.cloud_cover?.[i])}% · UV ${fmt(h.uv_index?.[i],1)} · 日照 ${fmt(h.sunshine_duration?.[i]/60)} 分钟 · 雨 ${fmt(compositeRain(h,i),1)} mm · 雪 ${fmt(h.snowfall?.[i],1)} cm · 风速 ${fmt(Number.isFinite(h.wind_speed_10m?.[i])?h.wind_speed_10m[i]*windFactor():null,1)} ${windUnit}`;};
-  scroll.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')inspect(e);});scroll.addEventListener('click',inspect);
+  function clearCursor() { selectedHour = null; paintCursor(); }
+  const inspect=e=>{const rect=scroll.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.floor((e.clientX-rect.left+scroll.scrollLeft)/scroll.scrollWidth*n)));selectedHour = i;
+    paintCursor();
+    const fmt=(v,d=0)=>Number.isFinite(v)?v.toFixed(d):'—';root.querySelector('.composite-readout').textContent=`${h.time[i].replace('T',' ')} · ${fmt(h.temperature_2m[i])}° · 体感 ${fmt(h.apparent_temperature?.[i])}° · 云量 ${fmt(h.cloud_cover?.[i])}% · UV ${fmt(h.uv_index?.[i],1)} · 日照 ${fmt(h.sunshine_duration?.[i]/60)} 分钟 · 雨 ${fmt(compositeRain(h,i),1)} mm · 雪 ${fmt(h.snowfall?.[i],1)} cm · 风速 ${fmt(Number.isFinite(h.wind_speed_10m?.[i])?h.wind_speed_10m[i]*windFactor():null,1)} ${windUnit}`;};
+  let touchReading = false;
+  let touchGesture = null;
+  const readout = root.querySelector('.composite-readout');
+  const touchHint = document.createElement('p');
+  touchHint.className = 'composite-touch-hint';
+  touchHint.textContent = '轻点主图查看小时天气';
+  readout.before(touchHint);
+  scroll.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'touch') inspect(e);
+  });
+  scroll.addEventListener('touchstart', e => {
+    const finger = e.touches[0];
+    touchGesture = e.touches.length === 1 ? {x:finger.clientX, y:finger.clientY, axis:null} : null;
+  }, {passive:true});
+  scroll.addEventListener('touchmove', e => {
+    if (e.touches.length !== 1) {
+      touchGesture = null;
+      return;
+    }
+    if (!touchGesture) return;
+    const finger = e.touches[0];
+    const dx = Math.abs(finger.clientX - touchGesture.x);
+    const dy = Math.abs(finger.clientY - touchGesture.y);
+    if (!touchGesture.axis && Math.max(dx,dy) > 6) touchGesture.axis = dx > dy ? 'x' : 'y';
+    if (touchReading && touchGesture.axis === 'x' && e.cancelable) {
+      e.preventDefault();
+      inspect(finger);
+    }
+  }, {passive:false});
+  scroll.addEventListener('touchend', e => {
+    const tap = touchGesture && !touchGesture.axis && !e.touches.length;
+    touchGesture = null;
+    if (!tap) return;
+    if (e.cancelable) e.preventDefault();
+    touchReading = !touchReading;
+    touchHint.textContent = touchReading ? '左右拖动查看小时天气，再轻点退出' : '轻点主图查看小时天气';
+    if (touchReading) inspect(e.changedTouches[0]);
+    else clearCursor();
+  }, {passive:false});
+  scroll.addEventListener('touchcancel', () => {touchGesture = null;});
+  scroll.addEventListener('click', inspect);
+  scroll.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') clearCursor(); });
   function setWindow(start, end) {
     position = start;
     span = end - start;
