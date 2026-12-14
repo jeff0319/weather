@@ -284,24 +284,183 @@ function upcomingWeather(h, now) {
   }).join('');
   return `<p class="weather-change">${summary}</p><div class="weather-hours" aria-label="未来逐小时天气">${cells}</div>`;
 }
+function hourMetrics(h) {
+  const metrics = {
+    temperature_2m: ['气温', '°', 0],
+    apparent_temperature: ['体感', '°', 0],
+    precipitation_probability: ['降水概率', '%', 0],
+    rain: ['雨量', ' mm', 1],
+    snowfall: ['雪量', ' cm', 1],
+    wind_speed_10m: ['风速', ' ' + windUnit, 1],
+    relative_humidity_2m: ['湿度', '%', 0],
+    uv_index: ['紫外线', '', 1],
+  };
+  const format = (value, key) => Number.isFinite(value) ?
+    value.toFixed(metrics[key][2]) + metrics[key][1] : '—';
+  const valueAt = (i, key) => key === 'rain' ? compositeRain(h,i) :
+    key === 'wind_speed_10m' && Number.isFinite(h[key]?.[i]) ?
+      h[key][i] * windFactor() : h[key]?.[i];
+  return {metrics,format,valueAt};
+}
+
+function hourlyWeather(h,i) {
+  const code = h.weather_code?.[i];
+  const [, condition] = weather(code);
+  if (code === 0) return [h.is_day?.[i] ? '晴' : '晴夜', h.is_day?.[i] ? '#edc759' : '#858dd0'];
+  if (code === 1) return ['晴间多云','#cfac68'];
+  if (code === 2) return ['多云','#91a9c2'];
+  if (code === 3) return ['阴','#60788e'];
+  if (code >= 51 && code <= 57) return ['毛毛雨','#4798b4'];
+  if (h.snowfall?.[i] > 0) return [h.rain?.[i] > 0 ? '雨雪' : condition,'#e6f1ff'];
+  if (compositeRain(h,i) > 0) return [condition,'#38bfe9'];
+  return [condition,'#6a88a6'];
+}
+
+const hourMetricColors = {
+    temperature_2m:'#f5d581', apparent_temperature:'#70ebf3',
+    precipitation_probability:'#b7a9f1', rain:'#38bfe9', snowfall:'#e6f1ff',
+    wind_speed_10m:'#ff9290', relative_humidity_2m:'#81cde9', uv_index:'#a8dd91',
+  };
+
+function hourlyRows(h, ids, current = null) {
+  let previousDay = '', previousCondition = '';
+  return ids.map(i => {
+    const time = h.time[i], day = time.slice(0,10);
+    const [condition,color] = hourlyWeather(h,i);
+    const newDay = day !== previousDay;
+    const description = newDay || condition !== previousCondition ? condition : '';
+    previousDay = day;
+    previousCondition = condition;
+    return `<div class="hourly-timeline-slot" style="--hour-color:${color}">
+      ${current !== null && newDay ? `<h4>周${shortWeekday(day)} <small>${day.slice(5).replace('-','/')}</small></h4>` : ''}
+      <div class="hourly-timeline-row">
+        <time datetime="${time}">${i === current ? '当前' : time.slice(11,16)}</time>
+        <span class="hourly-timeline-condition">${description}</span>
+        <div class="hourly-timeline-track"><b></b></div>
+      </div></div>`;
+  }).join('');
+}
+
+function updateHourlyValues(rows, values, key, format, count, metrics) {
+  const valid = values.slice(0,count).filter(Number.isFinite);
+  const temperature = key === 'temperature_2m' || key === 'apparent_temperature';
+  const low = temperature && valid.length ? Math.min(...valid) : 0;
+  const high = key === 'precipitation_probability' || key === 'relative_humidity_2m' ? 100 : Math.max(low,...valid);
+  rows.style.setProperty('--hour-metric-color',hourMetricColors[key]);
+  rows.querySelectorAll('.hourly-timeline-track b').forEach((value,index) => {
+    const reading = values[index];
+    const ratio = Number.isFinite(reading) ? (high > low ? (reading-low)/(high-low) : (temperature ? .5 : 0)) : 0;
+    value.parentElement.style.setProperty('--value-position', `${18 + Math.max(0,Math.min(1,ratio))*82}%`);
+    value.textContent = format(reading,key);
+  });
+  return valid.length ? `${metrics[key][0]} · ${format(low,key)} 至 ${format(high,key)}` : '此时段暂无数据';
+}
+
+function renderHourlyTimeline(panel, h, now) {
+  const {metrics,format,valueAt} = hourMetrics(h);
+  const ids = h.time.map((_,i) => i).slice(now,now+72);
+  if (!ids.length) return;
+  const available = [...new Set([24,48,72].map(count => Math.min(count,ids.length)))];
+  panel.innerHTML = `<div class="hourly-timeline-controls">
+    <label>指标 <select aria-label="未来逐小时显示指标">${Object.entries(metrics).map(([key,[label]]) =>
+      `<option value="${key}">${label}</option>`).join('')}</select></label>
+    <div class="hourly-timeline-ranges" role="group" aria-label="逐小时预报范围">${available.map(count =>
+      `<button type="button" data-count="${count}" aria-pressed="${count===available[0]}">${count} 小时</button>`).join('')}</div>
+    </div><p class="hourly-timeline-scale"></p><div class="hourly-timeline-rows"></div>`;
+  const select = panel.querySelector('select');
+  let count = available[0];
+  const rows = panel.querySelector('.hourly-timeline-rows');
+  rows.innerHTML = hourlyRows(h,ids,now);
+  const slots = [...rows.children];
+  const scale = panel.querySelector('.hourly-timeline-scale');
+  function update() {
+    slots.forEach((slot,index) => {slot.hidden = index >= count;});
+    scale.textContent = updateHourlyValues(rows,ids.map(i => valueAt(i,select.value)),select.value,format,count,metrics);
+  }
+  select.onchange = update;
+  panel.querySelectorAll('[data-count]').forEach(button => button.onclick = () => {
+    count = Number(button.dataset.count);
+    panel.querySelectorAll('[data-count]').forEach(option => option.setAttribute('aria-pressed',String(option===button)));
+    update();
+  });
+  update();
+}
+
+function renderWeekList(list, forecast, today, onJump) {
+  const h = forecast.hourly, daily = forecast.daily;
+  const {metrics,format,valueAt} = hourMetrics(h);
+  const storageKey = 'weather-week-metric';
+  let initial = 'temperature_2m';
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (Object.hasOwn(metrics,saved)) initial = saved;
+  } catch {}
+  const days = daily.time.flatMap((day,i) => day < today ? [] : [{day,i}]);
+  list.innerHTML = `<label class="week-metric">显示指标 <select aria-label="七天预报显示指标">${Object.entries(metrics).map(([key,[label]]) =>
+    `<option value="${key}">${label}</option>`).join('')}</select></label>` +
+    days.map(({day,i}) => {
+      const [icon, condition] = weather(daily.weather_code[i]);
+      return `<details class="week-day"><summary><time datetime="${day}">${day === today ? '今天' : '周' + shortWeekday(day)} <small>${day.slice(5).replace('-','/')}</small></time><span>${icon} ${condition}</span><b class="week-value"></b></summary>
+        <div class="week-hours"></div><button type="button" class="quiet week-jump">在主图查看</button></details>`;
+    }).join('');
+  const select = list.querySelector('select');
+  select.value = initial;
+  const sections = [...list.querySelectorAll('.week-day')];
+  function showMetric() {
+    const key = select.value;
+    sections.forEach((section,index) => {
+      const {day,i} = days[index];
+      const ids = h.time.flatMap((time,j) => time.startsWith(day) ? [j] : []);
+      const values = ids.map(j => valueAt(j,key));
+      const valid = values.filter(Number.isFinite);
+      let summary = '—';
+      if (key === 'temperature_2m' && Number.isFinite(daily.temperature_2m_min[i]) && Number.isFinite(daily.temperature_2m_max[i])) {
+        summary = `${format(daily.temperature_2m_min[i],key)}–${format(daily.temperature_2m_max[i],key)}`;
+      } else if (key === 'rain' || key === 'snowfall') {
+        if (valid.length && valid.length === values.length) summary = format(valid.reduce((total,value) => total+value,0),key);
+      } else if (valid.length) {
+        const peak = format(Math.max(...valid),key);
+        summary = ['apparent_temperature','relative_humidity_2m'].includes(key) ? `${format(Math.min(...valid),key)}–${peak}` : peak;
+      }
+      section.querySelector('.week-value').textContent = summary;
+      if (!section.open) return;
+      const rows = section.querySelector('.week-hours');
+      if (!rows.hasChildNodes()) rows.innerHTML = hourlyRows(h,ids);
+      updateHourlyValues(rows,values,key,format,values.length,metrics);
+    });
+  }
+  sections.forEach((section,index) => {
+    section.addEventListener('toggle', () => { if (section.open) showMetric(); });
+    section.querySelector('button').onclick = () => onJump(days[index].day);
+  });
+  select.onchange = () => {
+    try { localStorage.setItem(storageKey,select.value); } catch {}
+    showMetric();
+  };
+  showMetric();
+}
+
 function renderComposite(forecast){
   const root=document.getElementById('composite'),h=forecast.hourly,n=h.time.length;
-  root.innerHTML=`<div class="composite-heading"><div><div class="eyebrow">WEATHER TIMELINE</div><h2>天气，一眼看见变化</h2></div><div class="composite-tools" role="group" aria-label="综合图时间范围">${[24,48,96,168].map(v=>`<button type="button" data-hours="${v}" aria-pressed="${v===48}">${v/24} 天</button>`).join('')}<button type="button" data-now>现在</button><button type="button" data-zoom="in" aria-label="放大时间轴">＋</button><button type="button" data-zoom="out" aria-label="缩小时间轴">−</button></div></div><div class="composite-legend"><span>☁ 云量轮廓</span><span class="sun-key">━ 日照时长</span><span class="temp-key">━ 气温 °C</span><span class="rain-key">▥ 雨 mm</span><span class="snow-key">▥ 雪 cm</span><span><i class="feels-key" aria-hidden="true"></i>体感 °C</span><span>紫外线 UV</span><span>💧 雨 · ❄ 雪</span><span style="color:#ffaca2">↗ 风速 / 风向</span></div><div class="composite-readout" aria-live="polite">沿时间轴查看天气，点击图表查看小时数值</div><div class="composite-scroll"></div><div class="composite-mini" aria-label="拖动选区浏览全部日期"><div class="composite-window"><button type="button" data-edge="left" aria-label="调整开始时间"></button><button type="button" data-edge="right" aria-label="调整结束时间"></button></div></div><div class="day-actions"><button type="button" class="quiet" data-expand aria-controls="weather-details" aria-expanded="false">展开详细图表</button><details><summary>未来七天</summary><div class="day-list"></div></details></div>`;
+  root.innerHTML=`<div class="composite-heading"><div><div class="eyebrow">WEATHER TIMELINE</div><h2>天气，一眼看见变化</h2></div><div class="composite-tools" role="group" aria-label="综合图时间范围">${[24,48,96,168].map(v=>`<button type="button" data-hours="${v}" aria-pressed="${v===48}">${v/24} 天</button>`).join('')}<button type="button" data-now>现在</button><button type="button" data-zoom="in" aria-label="放大时间轴">＋</button><button type="button" data-zoom="out" aria-label="缩小时间轴">−</button></div></div><div class="composite-legend"><span>☁ 云量轮廓</span><span class="sun-key">━ 日照时长</span><span class="temp-key">━ 气温 °C</span><span class="rain-key">▥ 雨 mm</span><span class="snow-key">▥ 雪 cm</span><span><i class="feels-key" aria-hidden="true"></i>体感 °C</span><span>紫外线 UV</span><span>💧 雨 · ❄ 雪</span><span style="color:#ffaca2">↗ 风速 / 风向</span></div><div class="composite-readout" aria-live="polite">沿时间轴查看天气，点击图表查看小时数值</div><div class="composite-scroll"></div><div class="composite-mini" aria-label="拖动选区浏览全部日期"><div class="composite-window"><button type="button" data-edge="left" aria-label="调整开始时间"></button><button type="button" data-edge="right" aria-label="调整结束时间"></button></div></div><div class="day-actions"><details><summary>未来逐小时</summary><div class="hourly-timeline"></div></details><details><summary>未来七天</summary><div class="day-list"></div></details></div>`;
   const scroll=root.querySelector('.composite-scroll'),mini=root.querySelector('.composite-mini'),windowBox=root.querySelector('.composite-window');let span=Math.min(48,n),position=0,drag=null;
   const now=Math.max(0,h.time.findIndex(t=>t.slice(0,13)===forecast.current.time.slice(0,13)));
   root.querySelector('.composite-legend').insertAdjacentHTML('beforebegin', upcomingWeather(h, now) + rainOutlook(h, now));
   const daily = forecast.daily;
   const today = forecast.current.time.slice(0,10);
-  root.querySelector('.day-list').innerHTML = daily.time.flatMap((day,i) => day < today ? [] : [
-    `<button type="button" data-day="${day}"><b>${shortWeekday(day)} ${day.slice(5)}</b><span>${weather(daily.weather_code[i]).join(' ')}</span><span>${num(daily.temperature_2m_min[i])}° ～ ${num(daily.temperature_2m_max[i])}°</span><span>${num(daily.precipitation_sum[i],1)} mm</span></button>`
-  ]).join('');
-  const expand = root.querySelector('[data-expand]');
+  renderHourlyTimeline(root.querySelector('.hourly-timeline'), h, now);
+  renderWeekList(root.querySelector('.day-list'), forecast, today, day => {
+    const start = h.time.findIndex(time => time.startsWith(day));
+    if (start >= 0) setWindow(start, Math.min(n, start + 24));
+    root.scrollIntoView({block:'start'});
+  });
+  const expand = document.getElementById('toggle-weather-details');
   const details = document.getElementById('weather-details');
   expand.setAttribute('aria-expanded', String(!details.hidden));
-  expand.textContent = details.hidden ? '展开详细图表' : '收起详细图表';
+  expand.querySelector('span').textContent = details.hidden ? '展开详细图表' : '收起详细图表';
   expand.onclick = () => {
     details.hidden = !details.hidden;
-    expand.textContent = details.hidden ? '展开详细图表' : '收起详细图表';
+    expand.querySelector('span').textContent = details.hidden ? '展开详细图表' : '收起详细图表';
     expand.setAttribute('aria-expanded', String(!details.hidden));
     if (!details.hidden) scrollToNow();
   };
@@ -330,6 +489,7 @@ function renderComposite(forecast){
   }
   const draw=(updateMini=true)=>{const viewport=scroll.clientWidth||700;drawMain();if(updateMini){const small=compositeSvg(h,mini.clientWidth||viewport,true,null,0,n,daily);mini.querySelector('svg')?.remove();mini.insertAdjacentHTML('afterbegin',small.svg);}go(position);};
   scroll.addEventListener('scroll', () => {
+    if (pinch) return;
     sync();
     if (!temperatureFrame) temperatureFrame = requestAnimationFrame(() => {
       temperatureFrame = 0;
@@ -403,7 +563,8 @@ function renderComposite(forecast){
   scroll.addEventListener('touchstart', e => {
     if (e.touches.length === 2) {
       const {distance,fraction} = pinchGeometry(e.touches);
-      pinch = {distance:Math.max(1,distance), span, hour:position+fraction*span};
+      pinch = {distance:Math.max(1,distance), span, hour:position+fraction*span,
+        start:position, next:span, svg:scroll.querySelector('svg')};
       touchGesture = null;
       clearCursor();
       if (e.cancelable) e.preventDefault();
@@ -416,9 +577,16 @@ function renderComposite(forecast){
     if (pinch && e.touches.length === 2) {
       if (e.cancelable) e.preventDefault();
       const {distance,fraction} = pinchGeometry(e.touches);
-      const next = Math.max(Math.min(12,n),Math.min(n,Math.round(pinch.span*pinch.distance/Math.max(1,distance))));
-      const start = Math.max(0,Math.min(n-next,Math.round(pinch.hour-fraction*next)));
-      if (next !== span || start !== Math.round(position)) setWindow(start,start+next);
+      pinch.next = Math.max(Math.min(12,n),Math.min(n,pinch.span*pinch.distance/Math.max(1,distance)));
+      pinch.start = Math.max(0,Math.min(n-pinch.next,pinch.hour-fraction*pinch.next));
+      if (pinch.svg) {
+        const scale = pinch.span/pinch.next;
+        const shift = scroll.scrollLeft - pinch.start*scroll.clientWidth/pinch.next;
+        pinch.svg.style.transformOrigin = '0 0';
+        pinch.svg.style.transform = `translateX(${shift}px) scaleX(${scale})`;
+      }
+      windowBox.style.left = `${pinch.start/n*100}%`;
+      windowBox.style.width = `${pinch.next/n*100}%`;
       return;
     }
     if (e.touches.length !== 1) {
@@ -437,7 +605,7 @@ function renderComposite(forecast){
   }, {passive:false});
   scroll.addEventListener('touchend', e => {
     if (pinch) {
-      if (!e.touches.length) pinch = null;
+      if (e.touches.length < 2) finishPinch();
       return;
     }
     const tap = touchGesture && !touchGesture.axis && !e.touches.length;
@@ -449,7 +617,16 @@ function renderComposite(forecast){
     if (detailsOpen) inspect(e.changedTouches[0]);
     else clearCursor();
   }, {passive:false});
-  scroll.addEventListener('touchcancel', () => {touchGesture = null; pinch = null;});
+  function finishPinch() {
+    if (!pinch) return;
+    const {svg,start,next} = pinch;
+    pinch = null;
+    if (svg) svg.style.transform = '';
+    const count = Math.round(next);
+    const left = Math.min(n-count,Math.round(start));
+    setWindow(left,left+count);
+  }
+  scroll.addEventListener('touchcancel', () => {touchGesture = null; finishPinch();});
   scroll.addEventListener('click', e => {
     if (e.pointerType === 'touch' || e.sourceCapabilities?.firesTouchEvents) return;
     detailsOpen = !detailsOpen;
@@ -469,11 +646,6 @@ function renderComposite(forecast){
     const next = Math.min(n, Math.max(Math.min(12,n), Math.round(span * (button.dataset.zoom === 'in' ? 0.5 : 2))));
     const start = Math.min(n-next, Math.max(0, Math.round(position + (span-next)/2)));
     setWindow(start, start + next);
-  });
-  root.querySelectorAll('[data-day]').forEach(button => button.onclick = () => {
-    const start = h.time.findIndex(time => time.startsWith(button.dataset.day));
-    if (start >= 0) setWindow(start, Math.min(n, start + 24));
-    root.scrollIntoView({block:'start'});
   });
   const hourAt = e => {
     const rect = mini.getBoundingClientRect();
