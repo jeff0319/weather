@@ -224,3 +224,9 @@
 .current-reading-meta::before{content:'';position:absolute;top:0;left:0;width:42px;border-top:1px solid #a4c7e448}
 .current-reading-meta>span{color:#ddeaf6;font-weight:600}
 .current-reading-meta #local-time{color:#9fb8ce;font-size:11px}
+.short-rain-profile{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;max-width:420px;gap:3px;margin-top:4px}
+.short-rain-hour{text-align:center;min-width:0;font-variant-numeric:tabular-nums}
+.short-rain-bars{display:flex;justify-content:center;align-items:end;gap:3px;height:32px;border-bottom:1px solid #a0c8e266}
+.short-rain-bars i{display:block;width:4px;border-radius:3px 3px 0 0;background:#38bfe9}
+.short-rain-bars [data-kind=snow]{background:#eef7ff}.short-rain-bars [data-kind=total]{background:#a2b9cd}
+.short-rain-hour time,.short-rain-reading{display:block;color:#c5daed;font-size:10px;line-height:1.4}

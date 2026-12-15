@@ -71,24 +71,28 @@ function dottedSeries(values, x, y, color, dash, thickness) {
 }
 
 function rainOutlook(h, now) {
-  // The precipitation value timestamped 17:00 covers 16:00–17:00.
+  // Each hourly amount is accumulated over the hour ending at its timestamp.
   const hours = h.time.slice(now + 1, now + 7).map((end, offset) => {
     const i = now + 1 + offset;
-    const amount = h.precipitation?.[i];
-    const code = h.weather_code?.[i];
-    const types = {61:'小雨',63:'中雨',65:'大雨',71:'小雪',73:'中雪',75:'大雪'};
-    const label = !Number.isFinite(amount) ? '暂无数据' : amount === 0 ? '无降水' :
-      (types[code] || (Number.isFinite(code) && code >= 51 ? weather(code)[1] : '降水'));
-    return {start:h.time[i-1],end,amount,label};
+    return {start:h.time[i-1], end, rain:compositeRain(h,i), snow:h.snowfall?.[i],
+      total:h.precipitation?.[i]};
   });
-  if (!hours.length) return '';
-  const first = hours[0];
-  const changed = hours.findIndex(hour => hour.label !== first.label);
-  const length = changed < 0 ? hours.length : changed;
-  const intensity = first.amount > 0 ? `，小时平均 ${first.amount.toFixed(1)} mm/h` : '';
-  const summary = `${first.start.slice(11,16)} 起约 ${length} 小时${first.label}${intensity}` +
-    (changed < 0 ? '' : `，${hours[changed].start.slice(11,16)} 起${hours[changed].label}`);
-  return `<section class="rain-outlook"><strong>未来 ${hours.length} 小时降水</strong><p>${summary}</p></section>`;
+  const first = hours.find(hour => hour.rain > 0 || hour.snow > 0 || hour.total > 0);
+  if (!first) return '';
+  const peakRain = Math.max(.1,...hours.map(hour => Number.isFinite(hour.rain) ? hour.rain : 0));
+  const peakSnow = Math.max(.1,...hours.map(hour => Number.isFinite(hour.snow) ? hour.snow : 0));
+  const peakTotal = Math.max(.1,...hours.map(hour => Number.isFinite(hour.total) ? hour.total : 0));
+  const kind = first.rain > 0 && first.snow > 0 ? '雨雪' : first.snow > 0 ? '有雪' : first.rain > 0 ? '有雨' : '有降水';
+  const cells = hours.map(hour => {
+    const totalOnly = !(hour.rain > 0 || hour.snow > 0) && hour.total > 0;
+    const readings = [[hour.rain,peakRain,'雨','mm','rain'],[hour.snow,peakSnow,'雪','cm','snow']];
+    if (totalOnly) readings.push([hour.total,peakTotal,'总降水','mm','total']);
+    const bars = readings.filter(([value]) => value > 0);
+    const title = `${hour.start.slice(11,16)}–${hour.end.slice(11,16)} · ${bars.length ? bars.map(([value,,label,unit]) => `${label} ${value.toFixed(2)} ${unit}`).join(' · ') : Number.isFinite(hour.total) ? '无降水' : '暂无数据'}`;
+    return `<div class="short-rain-hour" title="${title}"><div class="short-rain-bars" aria-hidden="true">${bars.map(([value,peak,,,kind]) =>
+      `<i data-kind="${kind}" style="height:${Math.max(2, value / peak * 31)}px"></i>`).join('')}</div><time>${hour.start.slice(11,16)}</time><span class="short-rain-reading">${bars.map(([value,,,unit]) => `${value.toFixed(1)} ${unit}`).join(' / ') || (Number.isFinite(hour.total) ? '' : '—')}</span></div>`;
+  }).join('');
+  return `<section class="rain-outlook"><p>${first.start.slice(11,16)} 起预计${kind}</p><div class="short-rain-profile" aria-label="未来逐小时雨雪量">${cells}</div></section>`;
 }
 
 const uvBands = [
