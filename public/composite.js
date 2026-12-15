@@ -67,7 +67,7 @@ function dottedSeries(values, x, y, color, dash, thickness) {
     if (Number.isFinite(value)) path += `${connected ? 'L' : 'M'}${x(i)},${y(value)} `;
     connected = Number.isFinite(value);
   });
-  return `<path d="${path}" fill="none" stroke="${color}" stroke-width="${thickness}" stroke-linecap="round" stroke-dasharray="${dash}"/>`;
+  return `<path d="${path}" fill="none" stroke="${color}" stroke-width="${thickness}" stroke-linecap="round" ${dash ? `stroke-dasharray="${dash}"` : ''}/>`;
 }
 
 function rainOutlook(h, now) {
@@ -122,7 +122,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   let lastDateX = -Infinity, lastHourX = -Infinity;
   const rainMax=Math.max(1,...h.time.map((_,i)=>compositeRain(h,i)).filter(Number.isFinite));
   const snowMax=Math.max(.1,...(h.snowfall||[]).filter(Number.isFinite));
-  const id=mini?'mini':'main';let s=`<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="none" role="img" aria-label="${mini?'全部日期缩略图':'云量、日照、气温、雨雪与风向趋势'}"><defs><linearGradient id="${id}-temp" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffe36f"/><stop offset="1" stop-color="#90f0d0"/></linearGradient><linearGradient id="${id}-fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f6dc694d"/><stop offset="1" stop-color="#82dec908"/></linearGradient></defs>`;
+  const id=mini?'mini':'main';let s=`<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="none" role="img" aria-label="${mini?'全部日期缩略图':'云量、日照、气温、雨雪与风向趋势'}"><defs><linearGradient id="${id}-temp" gradientUnits="userSpaceOnUse" x1="0" y1="${ty(hi)}" x2="0" y2="${ty(lo)}"><stop stop-color="#ffe36f"/><stop offset="1" stop-color="#90f0d0"/></linearGradient><linearGradient id="${id}-fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f6dc694d"/><stop offset="1" stop-color="#82dec908"/></linearGradient></defs>`;
   // Draw one daylight interval per date using local timestamps from the API.
   const timeIndices = new Map(h.time.map((time, i) => [time, i]));
   function daylightX(time) {
@@ -188,13 +188,29 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   s += `<defs><clipPath id="${temperatureClip}"><rect x="0" y="${top-2}" width="${width}" height="${base-top+2}"/></clipPath></defs><g clip-path="url(#${temperatureClip})">`;
   let segment=[];const flushTemp=()=>{if(!segment.length)return;const d=segment.map(i=>`${tx(i)},${ty(h.temperature_2m[i])}`).join('L');s+=`<path d="M${tx(segment[0])},${base}L${d}L${tx(segment[segment.length-1])},${base}Z" fill="url(#${id}-fill)"/><path d="M${d}" fill="none" stroke="url(#${id}-temp)" stroke-width="${mini?2:3.5}" stroke-linejoin="round"/>`;segment=[];};
   h.time.forEach((_,i)=>{if(Number.isFinite(h.temperature_2m[i]))segment.push(i);else flushTemp();});flushTemp();
-  s += dottedSeries(h.apparent_temperature || [], tx, ty, '#70ebf3', '0.5 5', mini ? 1.3 : 2) + '</g>';
+  s += dottedSeries(h.apparent_temperature || [], tx, ty, `url(#${id}-temp)`, '3 4', mini ? .8 : 1.25) + '</g>';
+  const humidityY = value => top + (base-top) * (.88 - .78 * Math.max(0,Math.min(100,value))/100);
+  s += dottedSeries(h.relative_humidity_2m || [], tx, humidityY, '#70afff', '3 4', mini ? .85 : 1.3);
   const speeds = h.wind_speed_10m || [];
   const validSpeeds = speeds.filter(Number.isFinite);
   const windMin = validSpeeds.length ? Math.min(...validSpeeds) : 0;
   const windRange = Math.max(1, Math.max(windMin, ...validSpeeds) - windMin);
-  const windY = speed => (base - (mini ? 6 : 14)) - (speed - windMin) / windRange * (mini ? 23 : 66);
-  let windLayer = dottedSeries(speeds, tx, windY, '#ff7773', mini ? '2 2' : '5 4', mini ? 1 : 1.5);
+  const windY = speed => (base - (mini ? 9 : 18)) - (speed - windMin) / windRange * (mini ? 31 : 90);
+  const arrowInterval = Math.max(mini ? 12 : 3, Math.ceil((mini ? 34 : 49) / step));
+  let windPath = '', windArrows = '', windGaps = '', connectedWind = false, lastWindArrow = -Infinity;
+  speeds.forEach((speed,i) => {
+    if (!Number.isFinite(speed)) { connectedWind = false; return; }
+    if (connectedWind && i % arrowInterval !== 0 && Number.isFinite(speeds[i+1])) return;
+    const x = tx(i), y = windY(speed);
+    windPath += `${connectedWind ? 'L' : 'M'}${x},${y} `;
+    connectedWind = true;
+    const direction = h.wind_direction_10m?.[i];
+    if (!Number.isFinite(direction) || x-lastWindArrow < (mini ? 27 : 40)) return;
+    lastWindArrow = x;
+    const scale = (mini ? .8 : 1.15) * (.65 + .68 * (speed - windMin) / windRange);
+    windGaps += `<circle cx="${x}" cy="${y}" r="${6 * scale + 1.5}" fill="black"/>`;
+    windArrows += `<path d="M0 -6L3.5 4L0 2L-3.5 4Z" transform="translate(${x} ${y}) rotate(${direction+180}) scale(${scale})" fill="#ff9a8d"><title>风速 ${(speed*windFactor()).toFixed(1)} ${windUnit}，风从 ${direction}° 来</title></path>`;
+  });
   const uvBase = base;
   const uvHeight = mini ? 19 : 41;
   const uvScale = Math.max(3, ...(h.uv_index || []).filter(Number.isFinite));
@@ -247,24 +263,26 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
       lastIconRight = tx(i) + offset + 5 * scale;
     }
     previousType = type;
-    const arrowInterval = Math.max(mini ? 12 : 3, Math.ceil((mini ? 22 : 33) / step));
-    if(i % arrowInterval === 0 && Number.isFinite(h.wind_direction_10m?.[i]) && Number.isFinite(speeds[i])) {
-      windLayer += `<path d="M0 -6L3.5 4L0 2L-3.5 4Z" transform="translate(${tx(i)} ${windY(speeds[i]) - (mini ? 5 : 8)}) rotate(${h.wind_direction_10m[i]+180})" fill="#ff9a8d"><title>风速 ${(speeds[i]*windFactor()).toFixed(1)} ${windUnit}，风从 ${h.wind_direction_10m[i]}° 来</title></path>`;
-    }
-
   });
-  s += windLayer;
+  s += `<defs><mask id="${id}-wind-gaps" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="white"/>${windGaps}</mask></defs><path d="${windPath}" mask="url(#${id}-wind-gaps)" fill="none" stroke="#fc555a" stroke-width="${mini ? .9 : 1.4}" stroke-linejoin="round"/>` + windArrows;
   if (!mini) {
-    const visible = h.temperature_2m.slice(start, end).filter(Number.isFinite);
-    if (visible.length) {
-      const high = Math.max(...visible);
-      const low = Math.min(...visible);
-      const extrema = [{value: high, offset: -11, color: '#fff0ab'}];
-      if (low !== high) extrema.push({value: low, offset: 12, color: '#b9e7ef'});
-      for (const {value, offset, color} of extrema) {
-        const i = h.temperature_2m.indexOf(value, start);
-        const x = Math.max(startHour * step + 18, Math.min((startHour + visibleHours) * step - 18, tx(i)));
-        s += `<text x="${x}" y="${ty(value)+offset}" text-anchor="middle" fill="${color}" font-size="14">${value.toFixed(1)}°</text>`;
+    for (const [series,feels] of [[h.temperature_2m,false],[h.apparent_temperature || [],true]]) {
+      const days = new Map();
+      series.forEach((value,i) => {
+        if (!Number.isFinite(value)) return;
+        const day = h.time[i].slice(0,10);
+        const extremes = days.get(day) || {high:i, low:i};
+        if (value > series[extremes.high]) extremes.high = i;
+        if (value < series[extremes.low]) extremes.low = i;
+        days.set(day,extremes);
+      });
+      for (const {high,low} of days.values()) {
+        const labels = high === low ? [[high, feels ? 14 : -9,'#fff0ab']] : [[high,feels ? 14 : -9,'#fff0ab'],[low,feels ? -10 : 12,'#b9e7ef']];
+        for (const [i,offset,color] of labels) {
+          const value = series[i];
+          if (i < start || i >= end || value < lo || value > hi) continue;
+          s += `<text x="${tx(i)}" y="${ty(value)+offset}" text-anchor="middle" fill="${color}" font-size="${feels ? 10 : 12}">${value.toFixed(1)}°</text>`;
+        }
       }
     }
   }
@@ -335,8 +353,10 @@ function hourlyRows(h, ids, current = null) {
       ${current !== null && newDay ? `<h4>周${shortWeekday(day)} <small>${day.slice(5).replace('-','/')}</small></h4>` : ''}
       <div class="hourly-timeline-row">
         <time datetime="${time}">${i === current ? '当前' : time.slice(11,16)}</time>
-        <span class="hourly-timeline-condition">${description}</span>
-        <div class="hourly-timeline-track"><b></b></div>
+        <div class="hourly-timeline-reading">
+          <span class="hourly-timeline-condition">${description}</span>
+          <div class="hourly-timeline-track"><b></b></div>
+        </div>
       </div></div>`;
   }).join('');
 }
@@ -351,6 +371,9 @@ function updateHourlyValues(rows, values, key, format, count, metrics) {
     const reading = values[index];
     const ratio = Number.isFinite(reading) ? (high > low ? (reading-low)/(high-low) : (temperature ? .5 : 0)) : 0;
     value.parentElement.style.setProperty('--value-position', `${18 + Math.max(0,Math.min(1,ratio))*82}%`);
+    value.style.setProperty('--reading-color', temperature && Number.isFinite(reading)
+      ? `color-mix(in srgb, #ffe36f ${Math.max(0,Math.min(1,ratio))*100}%, #90f0d0)`
+      : 'var(--hour-metric-color)');
     value.textContent = format(reading,key);
   });
   return valid.length ? `${metrics[key][0]} · ${format(low,key)} 至 ${format(high,key)}` : '此时段暂无数据';
@@ -442,7 +465,7 @@ function renderWeekList(list, forecast, today, onJump) {
 
 function renderComposite(forecast){
   const root=document.getElementById('composite'),h=forecast.hourly,n=h.time.length;
-  root.innerHTML=`<div class="composite-heading"><div><div class="eyebrow">WEATHER TIMELINE</div><h2>天气，一眼看见变化</h2></div><div class="composite-tools" role="group" aria-label="综合图时间范围">${[24,48,96,168].map(v=>`<button type="button" data-hours="${v}" aria-pressed="${v===48}">${v/24} 天</button>`).join('')}<button type="button" data-now>现在</button><button type="button" data-zoom="in" aria-label="放大时间轴">＋</button><button type="button" data-zoom="out" aria-label="缩小时间轴">−</button></div></div><div class="composite-legend"><span>☁ 云量轮廓</span><span class="sun-key">━ 日照时长</span><span class="temp-key">━ 气温 °C</span><span class="rain-key">▥ 雨 mm</span><span class="snow-key">▥ 雪 cm</span><span><i class="feels-key" aria-hidden="true"></i>体感 °C</span><span>紫外线 UV</span><span>💧 雨 · ❄ 雪</span><span style="color:#ffaca2">↗ 风速 / 风向</span></div><div class="composite-readout" aria-live="polite">沿时间轴查看天气，点击图表查看小时数值</div><div class="composite-scroll"></div><div class="composite-mini" aria-label="拖动选区浏览全部日期"><div class="composite-window"><button type="button" data-edge="left" aria-label="调整开始时间"></button><button type="button" data-edge="right" aria-label="调整结束时间"></button></div></div><div class="day-actions"><details><summary>未来逐小时</summary><div class="hourly-timeline"></div></details><details><summary>未来七天</summary><div class="day-list"></div></details></div>`;
+  root.innerHTML=`<div class="composite-heading"><div><div class="eyebrow">WEATHER TIMELINE</div><h2>天气，一眼看见变化</h2></div><div class="composite-tools" role="group" aria-label="综合图时间范围">${[24,48,96,168].map(v=>`<button type="button" data-hours="${v}" aria-pressed="${v===48}">${v/24} 天</button>`).join('')}<button type="button" data-now>现在</button><button type="button" data-zoom="in" aria-label="放大时间轴">＋</button><button type="button" data-zoom="out" aria-label="缩小时间轴">−</button></div></div><div class="composite-legend"><span>☁ 云量轮廓</span><span class="sun-key">━ 日照时长</span><span class="temp-key">━ 气温 °C</span><span class="rain-key">▥ 雨 mm</span><span class="snow-key">▥ 雪 cm</span><span><i class="feels-key" aria-hidden="true"></i>体感 °C</span><span style="color:#70afff">╌ 湿度</span><span>紫外线 UV</span><span>💧 雨 · ❄ 雪</span><span style="color:#ffaca2">↗ 风速 / 风向</span></div><div class="composite-readout" aria-live="polite">沿时间轴查看天气，点击图表查看小时数值</div><div class="composite-scroll"></div><div class="composite-mini" aria-label="拖动选区浏览全部日期"><div class="composite-window"><button type="button" data-edge="left" aria-label="调整开始时间"></button><button type="button" data-edge="right" aria-label="调整结束时间"></button></div></div><div class="day-actions"><details><summary>未来逐小时</summary><div class="hourly-timeline"></div></details><details><summary>未来七天</summary><div class="day-list"></div></details></div>`;
   const scroll=root.querySelector('.composite-scroll'),mini=root.querySelector('.composite-mini'),windowBox=root.querySelector('.composite-window');let span=Math.min(48,n),position=0,drag=null;
   const now=Math.max(0,h.time.findIndex(t=>t.slice(0,13)===forecast.current.time.slice(0,13)));
   root.querySelector('.composite-legend').insertAdjacentHTML('beforebegin', upcomingWeather(h, now) + rainOutlook(h, now));
@@ -657,13 +680,12 @@ function renderComposite(forecast){
     else setWindow(start, Math.min(n, Math.max(start + minimum, hour)));
   }
   mini.addEventListener('pointerdown', e => {
-    if (drag || e.button !== 0) return;
+    if (drag || e.button !== 0 || !windowBox.contains(e.target)) return;
     const hour = hourAt(e);
     const edge = e.target.closest('[data-edge]')?.dataset.edge;
     drag = {id:e.pointerId, edge, hour, start:Math.round(position), end:Math.round(position)+span,
-      offset:windowBox.contains(e.target) ? hour-position : span/2};
+      offset:hour-position};
     mini.setPointerCapture(e.pointerId);
-    if (!edge) go(hour - drag.offset);
   });
   mini.addEventListener('pointermove', e => {
     if (!drag || drag.id !== e.pointerId) return;
