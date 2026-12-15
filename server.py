@@ -92,7 +92,7 @@ def upstream_url(path, query):
         return 'https://air-quality-api.open-meteo.com/v1/air-quality?' + urlencode(dict(latitude=round(lat, 4), longitude=round(lon, 4), timezone='auto', past_days=3, forecast_days=7, hourly=','.join(AIR_POLLUTANTS), current=','.join(AIR_POLLUTANTS)))
     if path == '/api/reverse':
         return 'https://restapi.amap.com/v3/assistant/coordinate/convert?' + urlencode(dict(key=amap_key(), locations=f'{lon:.6f},{lat:.6f}', coordsys='gps', output='JSON'))
-    return 'https://api.open-meteo.com/v1/forecast?' + urlencode(dict(latitude=round(lat, 4), longitude=round(lon, 4), timezone='auto', forecast_days=7, past_days=3, wind_speed_unit='ms', hourly=HOURLY, current='temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m,precipitation,cloud_cover', daily='temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum,precipitation_probability_max,sunrise,sunset,sunshine_duration,uv_index_max,wind_direction_10m_dominant'))
+    return 'https://api.open-meteo.com/v1/forecast?' + urlencode(dict(latitude=round(lat, 4), longitude=round(lon, 4), timezone='auto', forecast_days=7, past_days=3, wind_speed_unit='ms', hourly=HOURLY, current='temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m,precipitation,rain,showers,snowfall,cloud_cover', daily='temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum,precipitation_probability_max,sunrise,sunset,sunshine_duration,uv_index_max,wind_direction_10m_dominant'))
 
 
 def cached_fetch(url, reverse=False):
