@@ -216,3 +216,11 @@
 .hero{grid-template-columns:minmax(0,1fr)}
 .hero .current .hero-art{height:auto;min-width:0;display:inline-grid;padding:4px 8px;flex:none}
 .hero .current #hero-icon{font-size:clamp(32px,6vw,58px);line-height:1.1}
+.hero .hero-location{margin:5px 0 0}
+.hero .hero-location p{margin:0;line-height:1.45}
+.hero-location #address-detail{max-width:none}
+.hero-location #address-detail:empty,.hero-location #region:empty{display:none}
+.current-reading-meta{position:relative;margin-top:10px;padding-top:8px}
+.current-reading-meta::before{content:'';position:absolute;top:0;left:0;width:42px;border-top:1px solid #a4c7e448}
+.current-reading-meta>span{color:#ddeaf6;font-weight:600}
+.current-reading-meta #local-time{color:#9fb8ce;font-size:11px}

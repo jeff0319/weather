@@ -711,6 +711,14 @@ function renderComposite(forecast){
     if (!detailsOpen) hourCard.hidden = true;
     inspect(e);
   });
+  root._hourCardEvents?.abort();
+  root._hourCardEvents = new AbortController();
+  document.addEventListener('click', e => {
+    if (detailsOpen && !e.composedPath().includes(chartFrame)) {
+      clearCursor();
+      touchHint.textContent = '轻点查看小时天气 · 双指缩放';
+    }
+  }, {signal:root._hourCardEvents.signal});
   scroll.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch' && !detailsOpen) clearCursor(); });
   function setWindow(start, end) {
     position = start;

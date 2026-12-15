@@ -167,4 +167,8 @@ function closeMobilePickerOnResize() {
   if (!compactWeather.matches && placePicker.open) placePicker.close();
 }
 compactWeather.addEventListener('change', closeMobilePickerOnResize);
+document.addEventListener('click', e => {
+  const picker = document.querySelector('.composite-layer-picker[open]');
+  if (picker && !e.composedPath().includes(picker)) picker.open = false;
+});
 load();
