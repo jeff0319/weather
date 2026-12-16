@@ -25,7 +25,7 @@ function aqiLabel(value){if(!Number.isFinite(value))return '暂无数据';return
 function status(message,error=false){$('status').textContent=message;$('status').classList.toggle('error',error);}
 async function api(url){const response=await fetch(url,{signal:AbortSignal.timeout(25000)});const body=await response.json();if(!response.ok)throw Error(body.error || '请求失败');return body;}
 function mergeAir(weatherData,air){const timeline=new Map((air?.hourly?.time||[]).map((time,i)=>[time,i]));for(const key of ['cn_aqi','pm10','pm2_5'])weatherData.hourly[key]=weatherData.hourly.time.map(time=>{const i=timeline.get(time);return i===undefined?null:air.hourly[key]?.[i]??null;});weatherData.airCurrent=air?.current||{};}
-async function load(next=place){if(next!==place && placePicker.open) placePicker.close();const id=++requestId;status('正在获取天气与空气质量…');$('refresh').disabled=true;$('mobile-refresh').disabled=true;try{const coord=`lat=${next.latitude}&lon=${next.longitude}`;const [forecast,air,address]=await Promise.allSettled([api(`/api/weather?${coord}`),api(`/api/air?${coord}`),next.autoLocated&&next.addressProvider!=='amap'?api(`/api/reverse?${coord}`):Promise.resolve(null)]);if(id!==requestId)return;if(forecast.status==='rejected')throw forecast.reason;const result=forecast.value;if(!result.hourly?.time?.length||!result.daily?.time?.length)throw Error('天气数据不完整，请重试');mergeAir(result,air.status==='fulfilled'?air.value:null);data=result;place=address.status==='fulfilled'&&address.value?{...next,...address.value,addressResolved:true}:next;selected=0;selectedHour=null;try{localStorage.setItem('weather-place',JSON.stringify(place));}catch{}render();$('weather').hidden=false;$('back-today').hidden=false;$('mobile-now').disabled=false;$('mobile-city').textContent=place.name;scrollToNow();const notices=[];if(air.status==='rejected')notices.push('空气质量暂时不可用');if(address.status==='rejected')notices.push(address.reason?.message||'地址解析暂不可用，已保留定位坐标');status(notices.join(' · '));$('updated').textContent=`更新于 ${new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}`;}catch(e){if(id===requestId)status(`${e.message}。可点击刷新重试。`,true);}finally{if(id===requestId){$('refresh').disabled=false;$('mobile-refresh').disabled=false;}}}
+async function load(next=place){const id=++requestId;status('正在获取天气与空气质量…');$('refresh').disabled=true;try{const coord=`lat=${next.latitude}&lon=${next.longitude}`;const [forecast,air,address]=await Promise.allSettled([api(`/api/weather?${coord}`),api(`/api/air?${coord}`),next.autoLocated&&next.addressProvider!=='amap'?api(`/api/reverse?${coord}`):Promise.resolve(null)]);if(id!==requestId)return;if(forecast.status==='rejected')throw forecast.reason;const result=forecast.value;if(!result.hourly?.time?.length||!result.daily?.time?.length)throw Error('天气数据不完整，请重试');mergeAir(result,air.status==='fulfilled'?air.value:null);data=result;place=address.status==='fulfilled'&&address.value?{...next,...address.value,addressResolved:true}:next;selected=0;selectedHour=null;try{localStorage.setItem('weather-place',JSON.stringify(place));}catch{}render();$('weather').hidden=false;$('back-today').disabled=false;scrollToNow();const notices=[];if(air.status==='rejected')notices.push('空气质量暂时不可用');if(address.status==='rejected')notices.push(address.reason?.message||'地址解析暂不可用，已保留定位坐标');status(notices.join(' · '));$('updated').textContent=`更新于 ${new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}`;}catch(e){if(id===requestId)status(`${e.message}。可点击刷新重试。`,true);}finally{if(id===requestId){$('refresh').disabled=false;}}}
 $('search').addEventListener('submit',async e=>{e.preventDefault();const q=$('city-input').value.trim();if(q.length<2)return;const id=++searchId;const button=e.submitter;button.disabled=true;status('正在搜索城市…');$('results').replaceChildren();try{const result=await api(`/api/search?name=${encodeURIComponent(q)}`);if(id!==searchId)return;if(!result.results?.length){status('没有找到地点，请尝试省、市或区县的完整名称。');return;}status('请选择城市');for(const item of result.results){const b=document.createElement('button');b.type='button';b.textContent=item.label||[item.name,item.admin1,item.country].filter(Boolean).join(' · ');b.onclick=()=>{$('results').replaceChildren();$('city-input').value='';load(item);};$('results').append(b);}}catch(e){status(e.message,true);}finally{button.disabled=false;}});
 document.addEventListener('click',e=>{if(!e.target.closest('.toolbar'))$('results').replaceChildren();});
 $('city-input').addEventListener('keydown',e=>{if(e.key==='Escape')$('results').replaceChildren();});
@@ -36,7 +36,7 @@ $('days').replaceChildren();d.time.forEach((day,i)=>{const b=document.createElem
 let W=1000;
 const L=44,R=48,TOP=16,BOTTOM=130;
 let indices=[];
-function renderDay(){const d=data.daily;
+function renderDay(){if($('weather-details').hidden)return;const d=data.daily;
 indices=data.hourly.time.map((_,i)=>i);W=L+R+indices.length*hourWidth();
 $('selected-date').textContent='小时天气 · 过去与未来';const offset=(data.utc_offset_seconds||0)/3600;const offsetHours=Math.floor(Math.abs(offset)),offsetMinutes=Math.round((Math.abs(offset)-offsetHours)*60);$('timezone').textContent=`${place.name} · 当地时间 ${data.current.time.slice(11,16)} · UTC${offset<0?'-':'+'}${offsetHours}${offsetMinutes?':'+String(offsetMinutes).padStart(2,'0'):''}`;$('timezone').title=data.timezone;
 
@@ -142,31 +142,6 @@ for (const [id,mode] of [['view-overview','overview'],['view-detail','detail']])
   if(data){renderDay();scroll.scrollLeft=anchorHour*hourWidth()+(anchorHour>0?L:0);}
 };
 $('back-today').onclick=()=>{if(data){$('composite').querySelector('[data-now]')?.click();scrollToNow();selectedHour=null;$('charts').querySelectorAll('.cursor').forEach(line=>line.setAttribute('visibility','hidden'));closeDetail();}};
-const compactWeather = matchMedia('(max-width: 600px)');
-const placePicker = $('place-picker');
-const locationToolbar = $('search').closest('.toolbar');
-const masthead = locationToolbar.parentElement;
-const statusHome = $('status').nextElementSibling;
-$('mobile-place').onclick = () => {
-  placePicker.append(locationToolbar, $('status'));
-  placePicker.showModal();
-};
-$('close-place-picker').onclick = () => placePicker.close();
-placePicker.addEventListener('click', e => {
-  if (e.target !== placePicker) return;
-  const box = placePicker.getBoundingClientRect();
-  if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) placePicker.close();
-});
-placePicker.addEventListener('close', () => {
-  masthead.append(locationToolbar);
-  statusHome.before($('status'));
-});
-$('mobile-now').onclick = () => $('back-today').click();
-$('mobile-refresh').onclick = () => $('refresh').click();
-function closeMobilePickerOnResize() {
-  if (!compactWeather.matches && placePicker.open) placePicker.close();
-}
-compactWeather.addEventListener('change', closeMobilePickerOnResize);
 document.addEventListener('click', e => {
   const picker = document.querySelector('.composite-layer-picker[open]');
   if (picker && !e.composedPath().includes(picker)) picker.open = false;

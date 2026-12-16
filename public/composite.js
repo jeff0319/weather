@@ -566,7 +566,7 @@ function renderComposite(forecast){
     clouds:'☁ 云量', sunshine:'━ 日照', daylight:'日出 / 日落', precipitation:'雨雪 · 柱高按水当量',
     uv:'紫外线 UV', wind:'↗ 风速 / 风向',
   };
-  root.innerHTML=`<div class="composite-heading"><div><div class="eyebrow">WEATHER TIMELINE</div><h2>天气，一眼看见变化</h2></div><div class="composite-tools" role="group" aria-label="综合图时间范围">${[24,48,96,168].map(v=>`<button type="button" data-hours="${v}" aria-pressed="${v===48}">${v/24} 天</button>`).join('')}<button type="button" data-now>现在</button><button type="button" data-zoom="in" aria-label="放大时间轴">＋</button><button type="button" data-zoom="out" aria-label="缩小时间轴">−</button></div></div><div class="composite-layer-row"><details class="composite-layer-picker"><summary>图层</summary><div class="composite-layer-options">${Object.entries(chartLayers).map(([key,label]) => `<label><input type="checkbox" value="${key}" ${layers.has(key) ? 'checked' : ''}> ${label}</label>`).join('')}</div></details><div class="composite-legend">${Object.entries(legend).map(([key,label]) => `<span data-layer-key="${key}" ${layers.has(key) ? '' : 'hidden'}>${label}</span>`).join('')}</div></div><div class="composite-readout" aria-live="polite">沿时间轴查看天气，点击图表查看小时数值</div><div class="composite-scroll"></div><div class="composite-mini" aria-label="拖动选区浏览全部日期"><div class="composite-window"><button type="button" data-edge="left" aria-label="调整开始时间"></button><button type="button" data-edge="right" aria-label="调整结束时间"></button></div></div><div class="day-actions"><details><summary>未来逐小时</summary><div class="hourly-timeline"></div></details><details><summary>未来七天</summary><div class="day-list"></div></details></div>`;
+  root.innerHTML=`<div class="composite-heading"><h2>天气趋势</h2><div class="composite-tools" role="group" aria-label="综合图时间范围">${[24,48,96,168].map(v=>`<button type="button" data-hours="${v}" aria-pressed="${v===48}">${v/24} 天</button>`).join('')}<button type="button" data-now>现在</button><button type="button" data-zoom="in" aria-label="放大时间轴">＋</button><button type="button" data-zoom="out" aria-label="缩小时间轴">−</button></div></div><div class="composite-layer-row"><details class="composite-layer-picker"><summary>图层</summary><div class="composite-layer-options">${Object.entries(chartLayers).map(([key,label]) => `<label><input type="checkbox" value="${key}" ${layers.has(key) ? 'checked' : ''}> ${label}</label>`).join('')}</div></details><div class="composite-legend">${Object.entries(legend).map(([key,label]) => `<span data-layer-key="${key}" ${layers.has(key) ? '' : 'hidden'}>${label}</span>`).join('')}</div></div><div class="composite-readout" aria-live="polite">沿时间轴查看天气，点击图表查看小时数值</div><div class="composite-scroll"></div><div class="composite-mini" aria-label="拖动选区浏览全部日期"><div class="composite-window"><button type="button" data-edge="left" aria-label="调整开始时间"></button><button type="button" data-edge="right" aria-label="调整结束时间"></button></div></div><div class="day-actions"><details><summary>未来七天</summary><div class="day-list"></div></details><details><summary>未来逐小时</summary><div class="hourly-timeline"></div></details></div>`;
   const scroll=root.querySelector('.composite-scroll'),mini=root.querySelector('.composite-mini'),windowBox=root.querySelector('.composite-window');let span=Math.min(48,n),position=0,drag=null;
   const now=Math.max(0,h.time.findIndex(t=>t.slice(0,13)===forecast.current.time.slice(0,13)));
   root.querySelector('.composite-layer-row').insertAdjacentHTML('beforebegin', upcomingWeather(h, now) + rainOutlook(h, now));
@@ -581,16 +581,6 @@ function renderComposite(forecast){
     if (start >= 0) setWindow(start, Math.min(n, start + 24));
     root.scrollIntoView({block:'start'});
   });
-  const expand = document.getElementById('toggle-weather-details');
-  const details = document.getElementById('weather-details');
-  expand.setAttribute('aria-expanded', String(!details.hidden));
-  expand.querySelector('span').textContent = details.hidden ? '展开详细图表' : '收起详细图表';
-  expand.onclick = () => {
-    details.hidden = !details.hidden;
-    expand.querySelector('span').textContent = details.hidden ? '展开详细图表' : '收起详细图表';
-    expand.setAttribute('aria-expanded', String(!details.hidden));
-    if (!details.hidden) scrollToNow();
-  };
   const sync=()=>{position=scroll.scrollLeft/Math.max(1,scroll.scrollWidth-scroll.clientWidth)*(n-span);windowBox.style.left=`${position/n*100}%`;windowBox.style.width=`${span/n*100}%`;};
   const go=i=>{position=Math.max(0,Math.min(n-span,i));scroll.scrollLeft=position/n*scroll.scrollWidth;sync();root.querySelector('.composite-readout').textContent=`${h.time[Math.round(position)].replace('T',' ')} — ${h.time[Math.min(n-1,Math.round(position)+span-1)].replace('T',' ')} · 点击图表查看小时数值`;};
   let temperatureFrame = 0, renderedWindow = '', selectedHour = null;
