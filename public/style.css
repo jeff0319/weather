@@ -314,3 +314,35 @@ main>.toolbar{right:max(14px,env(safe-area-inset-right));top:calc(16px + env(saf
 .floating-weather-actions{background:#132d43f0;border-color:#a2c8e64f}
 .floating-weather-actions svg{color:var(--weather-accent)}
 footer{gap:6px;color:#9db5ca;font-size:11px}
+
+main{--location-controls-width:74px}
+main>.toolbar{grid-template-columns:34px 34px;gap:6px}
+.toolbar #toggle-search{display:grid;place-items:center;width:34px;height:34px;padding:0;border:1px solid var(--weather-edge);border-radius:8px;background:#112b40;color:#c7e7ef}
+.toolbar #toggle-search[aria-expanded=true]{border-color:#9ad7d1;color:var(--weather-accent)}
+.toolbar #search{position:absolute;right:0;top:calc(100% + 6px);width:min(260px,calc(100vw - 28px));box-shadow:0 6px 20px #07162680}
+.toolbar:has(#search:not([hidden])) .results{top:calc(100% + 46px)}
+.hero-current-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:4px 9px}
+.hero-current-grid .current{flex-wrap:wrap;gap:3px 7px}
+.hero-current-grid .current .hero-art{padding:2px 0}
+#now-direction{color:var(--weather-accent);font-size:15px}
+
+
+.hero-current-grid{grid-template-columns:clamp(92px,36%,145px) minmax(0,1fr);align-items:end;gap:4px 8px}
+.hero #today-stats{
+  display:grid;grid-template-columns:repeat(3,minmax(0,max-content));justify-content:start;gap:3px 8px;
+  min-width:0;margin:0;padding:3px 0 3px 7px;
+  border:0;border-left:1px solid var(--weather-edge);border-radius:0;background:none
+}
+.hero #today-stats .stat{grid-column:auto;display:block;min-width:0;font-size:11px;line-height:1.4}
+.hero #today-stats .stat strong{color:#e0eff9;white-space:nowrap;font-size:11px;margin-left:3px}
+
+.hero #today-stats .stat span{white-space:nowrap}
+
+.hero #today-stats .stat-aqi{grid-column:1/-1;white-space:nowrap}.hero #today-stats .stat-aqi-elevated strong{color:#f4c88b}
+
+
+.hero-current-grid{align-items:center}
+.hero-current-grid>div{grid-column:1;grid-row:1;min-width:0}
+.hero-current-grid #today-stats{grid-column:2;grid-row:1;align-self:center}
+
+.hero #today-stats .stat-precipitation{grid-column:1/-1}.hero #today-stats .stat-precipitation strong{white-space:normal}

@@ -581,7 +581,18 @@ function renderComposite(forecast){
     if (start >= 0) setWindow(start, Math.min(n, start + 24));
     root.scrollIntoView({block:'start'});
   });
-  const sync=()=>{position=scroll.scrollLeft/Math.max(1,scroll.scrollWidth-scroll.clientWidth)*(n-span);windowBox.style.left=`${position/n*100}%`;windowBox.style.width=`${span/n*100}%`;};
+  const nowButton = document.getElementById('back-today');
+  const nowDirection = document.getElementById('now-direction');
+  const nowHour = now + (Number(forecast.current.time.slice(14,16)) || 0) / 60;
+  const sync = () => {
+    position = scroll.scrollLeft / Math.max(1,scroll.scrollWidth-scroll.clientWidth) * (n-span);
+    windowBox.style.left = `${position/n*100}%`;
+    windowBox.style.width = `${span/n*100}%`;
+    const direction = nowHour < position ? 'left' : nowHour >= position + span ? 'right' : '';
+    nowButton.hidden = !direction;
+    nowButton.title = direction === 'left' ? '向左回到现在' : '向右回到现在';
+    nowDirection.textContent = direction === 'left' ? '←' : '→';
+  };
   const go=i=>{position=Math.max(0,Math.min(n-span,i));scroll.scrollLeft=position/n*scroll.scrollWidth;sync();root.querySelector('.composite-readout').textContent=`${h.time[Math.round(position)].replace('T',' ')} — ${h.time[Math.min(n-1,Math.round(position)+span-1)].replace('T',' ')} · 点击图表查看小时数值`;};
   let temperatureFrame = 0, renderedWindow = '', selectedHour = null;
   function paintCursor() {
