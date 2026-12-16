@@ -372,6 +372,10 @@ main>.toolbar{grid-template-columns:34px 34px;gap:6px}
 .hero-current-grid .current #temperature{font-size:clamp(36px,10vw,52px);white-space:nowrap}
 .hero-current-grid .current #condition{justify-self:end;text-align:right;font-size:12px;line-height:1.3;overflow-wrap:anywhere}
 .hero-current-grid .current #hero-icon{font-size:clamp(30px,8vw,42px)}
+@media(max-width:480px){
+  .hero-current-grid .current{grid-template-columns:max-content minmax(0,max-content) max-content}
+}
+
 @media(max-width:350px){
   .hero #today-stats{gap:3px 4px}
   .hero #today-stats .stat:not(.stat-aqi) strong{white-space:normal;overflow-wrap:anywhere}
