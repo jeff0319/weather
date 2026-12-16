@@ -417,7 +417,9 @@ function alignHourlyLines(rows) {
     const label = condition.textContent ? condition : row.querySelector('time');
     const track = row.querySelector('.hourly-timeline-track');
     const start = label.getBoundingClientRect().right + 10 - track.getBoundingClientRect().left;
+    const halfWidth = track.querySelector('b').getBoundingClientRect().width / 2;
     track.style.setProperty('--line-start', `${start}px`);
+    track.style.setProperty('--badge-half', `${halfWidth}px`);
   }
 }
 
@@ -439,6 +441,7 @@ function updateHourlyValues(rows, values, key, format, count, metrics, domain = 
       : 'var(--hour-metric-color)');
     value.textContent = format(reading,key);
   });
+  alignHourlyLines(rows);
   return valid.length ? `${metrics[key][0]} · ${format(low,key)} 至 ${format(high,key)}` : '此时段暂无数据';
 }
 

@@ -209,7 +209,7 @@
 }
 .hourly-timeline-track b{
   position:absolute;top:50%;left:var(--badge-center);transform:translate(-50%,-50%);
-  width:calc(2 * var(--badge-half));text-align:center;
+  width:max-content;padding:0 6px;text-align:center;
   background:#264964;border-radius:7px;color:var(--reading-color,var(--hour-metric-color));
   transition:left var(--reading-motion),color 250ms;
 }
