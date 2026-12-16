@@ -188,8 +188,10 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
         <path d="M${x} ${base+3}v7" stroke="#c3dff7" stroke-width="${mini ? 1 : 1.5}" stroke-linecap="round"/>`;
       if (x - lastDateX >= (mini ? 52 : 59)) {
         const labelY = height - (mini ? 17 : 19);
-        s += `<rect x="${x+3}" y="${labelY}" width="${mini ? 44 : 51}" height="${mini ? 15 : 17}" rx="5" fill="#a6c8ea" opacity=".16"/>
-          <text x="${x+8}" y="${height-5}" fill="#e4effa" font-size="${mini?10:12}">${shortWeekday(t)} ${t.slice(5,10).replace('-','/')}</text>`;
+        const weekday = shortWeekday(t);
+        const weekend = weekday === '六' || weekday === '日';
+        s += `<rect x="${x+3}" y="${labelY}" width="0" height="${mini ? 15 : 17}" rx="5" fill="#a6c8ea" opacity=".16"/>
+          <text data-date-label x="${x+8}" y="${height-5}" fill="#e4effa" font-size="${mini?10:12}">${shortWeekday(t)} ${t.slice(5,10).replace('-','/')}</text>`;
         lastDateX = x;
       }
     }
@@ -534,6 +536,14 @@ function renderWeekList(list, forecast, today, lineObserver, onJump) {
   showMetric();
 }
 
+function fitDateLabels(container) {
+  const labels = [...container.querySelectorAll('[data-date-label]')];
+  const widths = labels.map(label => label.getComputedTextLength());
+  labels.forEach((label,i) => {
+    label.previousElementSibling.setAttribute('width', Math.ceil(widths[i]) + 10);
+  });
+}
+
 function renderComposite(forecast){
   const root=document.getElementById('composite'),h=forecast.hourly,n=h.time.length;
   const layers = new Set(Object.keys(chartLayers));
@@ -596,9 +606,10 @@ function renderComposite(forecast){
     if (key === renderedWindow) return;
     renderedWindow = key;
     scroll.innerHTML = compositeSvg(h, width, false, forecast.current.time, position, span, daily, layers).svg;
+    fitDateLabels(scroll);
     paintCursor();
   }
-  const draw=(updateMini=true)=>{const viewport=scroll.clientWidth||700;drawMain();if(updateMini){const small=compositeSvg(h,mini.clientWidth||viewport,true,forecast.current.time,0,n,daily,layers);mini.querySelector('svg')?.remove();mini.insertAdjacentHTML('afterbegin',small.svg);}go(position);};
+  const draw=(updateMini=true)=>{const viewport=scroll.clientWidth||700;drawMain();if(updateMini){const small=compositeSvg(h,mini.clientWidth||viewport,true,forecast.current.time,0,n,daily,layers);mini.querySelector('svg')?.remove();mini.insertAdjacentHTML('afterbegin',small.svg);fitDateLabels(mini);}go(position);};
   scroll.addEventListener('scroll', () => {
     if (pinch) return;
     sync();
@@ -813,4 +824,9 @@ function renderComposite(forecast){
   });
   root._compositeObserver?.disconnect();root._compositeObserver=new ResizeObserver(()=>draw());root._compositeObserver.observe(scroll);
   draw();go(now-span*.15);
+  document.fonts?.ready.then(() => {
+    if (!scroll.isConnected) return;
+    fitDateLabels(scroll);
+    fitDateLabels(mini);
+  });
 }
