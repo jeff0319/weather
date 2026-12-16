@@ -346,3 +346,43 @@ main>.toolbar{grid-template-columns:34px 34px;gap:6px}
 .hero-current-grid #today-stats{grid-column:2;grid-row:1;align-self:center}
 
 .hero #today-stats .stat-precipitation{grid-column:1/-1}.hero #today-stats .stat-precipitation strong{white-space:normal}
+
+main>#status:not(:empty){
+  position:fixed;z-index:26;left:50%;bottom:calc(62px + env(safe-area-inset-bottom));
+  transform:translateX(-50%);width:max-content;max-width:min(430px,calc(100vw - 28px));
+  min-height:0;margin:0;padding:8px 12px;border:1px solid #9bc0df55;border-radius:9px;
+  background:#142c43f7;color:#e5f1fb;font-size:12px;box-shadow:0 4px 14px #06172780
+}
+main>#status.error{color:#ffc2b1}
+.toolbar #search{
+  top:calc(100% + 8px);grid-template-columns:minmax(0,1fr) auto;gap:6px;
+  width:min(300px,calc(100vw - 28px));min-height:46px;
+  padding:5px 5px 5px 12px;border:1px solid #7ea7c477;border-radius:13px;
+  background:#162f47;box-shadow:0 9px 26px #07162695
+}
+.toolbar #search:focus-within{border-color:#a4c5e399;box-shadow:0 9px 26px #07162695,0 0 0 2px #9ac5eb15}
+.toolbar #city-input::placeholder{font-size:13px;color:#abbfd5}
+.toolbar #search button{width:auto;height:34px;padding:0 12px;background:#a8dcd7;color:#143641;border-radius:8px;font-size:12px}
+.toolbar:has(#search:not([hidden])) .results{top:calc(100% + 60px);width:min(300px,calc(100vw - 28px))}
+
+
+.toolbar #city-input:focus-visible{outline:none}
+.toolbar #search button:focus-visible,.toolbar #toggle-search:focus-visible{outline:1px solid #b5d4ee;outline-offset:1px}
+main>#status.error:not(:empty){display:flex;align-items:center;gap:8px}
+.status-dismiss{flex:none;display:grid;place-items:center;width:26px;height:26px;padding:0;border-radius:6px;background:#dceaff14;color:#eef6fc;font:inherit;font-size:17px;line-height:1}
+
+
+#today-icon{font-size:17px;line-height:1;align-self:center}
+#today-icon:empty{display:none}
+.hero-current-grid{grid-template-columns:clamp(112px,40%,163px) minmax(0,1fr)}
+.hero-current-grid .current{
+  display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;
+  align-items:center;column-gap:3px;row-gap:2px
+}
+.hero-current-grid .current #temperature{font-size:clamp(36px,10vw,52px);white-space:nowrap}
+.hero-current-grid .current #condition{justify-self:end;text-align:right;font-size:12px;line-height:1.3;overflow-wrap:anywhere}
+.hero-current-grid .current #hero-icon{font-size:clamp(30px,8vw,42px)}
+@media(max-width:350px){
+  .hero #today-stats{gap:3px 4px}
+  .hero #today-stats .stat:not(.stat-aqi) strong{white-space:normal;overflow-wrap:anywhere}
+}

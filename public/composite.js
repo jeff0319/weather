@@ -593,7 +593,34 @@ function renderComposite(forecast){
     nowButton.title = direction === 'left' ? '向左回到现在' : '向右回到现在';
     nowDirection.textContent = direction === 'left' ? '←' : '→';
   };
-  const go=i=>{position=Math.max(0,Math.min(n-span,i));scroll.scrollLeft=position/n*scroll.scrollWidth;sync();root.querySelector('.composite-readout').textContent=`${h.time[Math.round(position)].replace('T',' ')} — ${h.time[Math.min(n-1,Math.round(position)+span-1)].replace('T',' ')} · 点击图表查看小时数值`;};
+  function updateRangeReadout() {
+    const first = Math.round(position);
+    const last = Math.min(n-1, first+span-1);
+    root.querySelector('.composite-readout').textContent =
+      `${h.time[first].replace('T',' ')} — ${h.time[last].replace('T',' ')} · 点击图表查看小时数值`;
+  }
+  let returning = false, returnTimer;
+  function finishReturn() {
+    returning = false;
+    sync();
+    updateRangeReadout();
+    drawMain();
+  }
+  function go(i, smooth=false) {
+    const target = Math.max(0,Math.min(n-span,i));
+    const left = Math.max(0,Math.min(scroll.scrollWidth-scroll.clientWidth,target/n*scroll.scrollWidth));
+    clearTimeout(returnTimer);
+    returning = smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches &&
+      Math.abs(scroll.scrollLeft-left) > 1;
+    if (returning) {
+      scroll.scrollTo({left,behavior:'smooth'});
+      returnTimer = setTimeout(finishReturn, 180);
+      return;
+    }
+    scroll.scrollLeft = left;
+    sync();
+    updateRangeReadout();
+  }
   let temperatureFrame = 0, renderedWindow = '', selectedHour = null;
   function paintCursor() {
     const svg = scroll.querySelector('svg');
@@ -620,13 +647,18 @@ function renderComposite(forecast){
   scroll.addEventListener('scroll', () => {
     if (pinch) return;
     sync();
+    if (returning) {
+      clearTimeout(returnTimer);
+      returnTimer = setTimeout(finishReturn,100);
+      return;
+    }
     if (!temperatureFrame) temperatureFrame = requestAnimationFrame(() => {
       temperatureFrame = 0;
       drawMain();
     });
   }, {passive:true});
   root.querySelectorAll('[data-hours]').forEach(button=>button.onclick=()=>{span=Math.min(Number(button.dataset.hours),n);root.querySelectorAll('[data-hours]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));draw();});
-  root.querySelector('[data-now]').onclick=()=>{ clearCursor(); go(now-span*.15); };
+  root.querySelector('[data-now]').onclick=()=>{ clearCursor(); go(now-span*.15,true); };
   function clearCursor() { detailsOpen = false; selectedHour = null; paintCursor(); hourCard.hidden = true; }
   const inspect=e=>{const rect=scroll.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.floor((e.clientX-rect.left+scroll.scrollLeft)/scroll.scrollWidth*n)));selectedHour = i;
     paintCursor();
