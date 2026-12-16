@@ -196,10 +196,24 @@
 .hourly-timeline-row{display:grid;grid-template-columns:42px minmax(28px,1fr) minmax(36px,1.8fr) 70px;align-items:center;gap:6px;border-left:4px solid var(--hour-color);padding:5px 7px;font-size:12px}
 .hourly-timeline-row time,.hourly-timeline-row b{font-variant-numeric:tabular-nums;white-space:nowrap}.hourly-timeline-row b{text-align:right}.hourly-timeline-condition{color:#bad2e7;font-size:11px}
 .hourly-timeline-row{grid-template-columns:42px minmax(0,1fr);min-height:31px}
-.hourly-timeline-track{position:relative;flex:1;min-width:0;height:21px;clip-path:inset(0 0 0 var(--line-start,0px))}
-.hourly-timeline-track b::before{content:'';position:absolute;top:50%;right:calc(100% + 10px);width:100vw;height:1px;background:#afcde540;transform:translateY(-50%)}
-.hourly-timeline-track b{position:absolute;top:50%;left:var(--value-position,18%);transform:translate(calc(-1 * var(--value-position,18%)),-50%);padding:0 5px;background:#264964;border-radius:7px;color:var(--reading-color,var(--hour-metric-color));transition:left 350ms cubic-bezier(.22,.7,.25,1),transform 350ms cubic-bezier(.22,.7,.25,1),color 250ms}
-@media(prefers-reduced-motion:reduce){.hourly-timeline-track b{transition:none}}
+.hourly-timeline-track{
+  position:relative;min-width:0;height:21px;
+  --badge-half:min(34px,30%);
+  --badge-center:clamp(var(--badge-half),var(--value-position,31%),calc(100% - var(--badge-half)));
+  --reading-motion:440ms cubic-bezier(.22,.7,.25,1);
+}
+.hourly-timeline-track::before{
+  content:'';position:absolute;top:calc(50% - .5px);left:var(--line-start,0px);
+  width:max(0px,calc(var(--badge-center) - var(--badge-half) - 10px - var(--line-start,0px)));
+  height:1px;background:#afcde540;transition:width var(--reading-motion);
+}
+.hourly-timeline-track b{
+  position:absolute;top:50%;left:var(--badge-center);transform:translate(-50%,-50%);
+  width:calc(2 * var(--badge-half));text-align:center;
+  background:#264964;border-radius:7px;color:var(--reading-color,var(--hour-metric-color));
+  transition:left var(--reading-motion),color 250ms;
+}
+@media(prefers-reduced-motion:reduce){.hourly-timeline-track b,.hourly-timeline-track::before{transition:none}}
 
 .hourly-timeline-slot{border-left:4px solid var(--hour-color)}.hourly-timeline-slot .hourly-timeline-row{border-left:0}
 .composite-mini{cursor:default}.composite-legend .feels-key{border-top:1px dashed #f6db75}
