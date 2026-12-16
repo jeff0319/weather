@@ -70,6 +70,9 @@ function dottedSeries(values, x, y, color, dash, thickness) {
   return `<path d="${path}" fill="none" stroke="${color}" stroke-width="${thickness}" stroke-linecap="round" ${dash ? `stroke-dasharray="${dash}"` : ''}/>`;
 }
 
+// Open-Meteo uses 7 cm of new snow per 10 mm of water equivalent.
+const snowWaterMm = cm => cm * 10 / 7;
+
 function rainOutlook(h, now) {
   // Each hourly amount is accumulated over the hour ending at its timestamp.
   const hours = h.time.slice(now + 1, now + 7).map((end, offset) => {
@@ -79,20 +82,20 @@ function rainOutlook(h, now) {
   });
   const first = hours.find(hour => hour.rain > 0 || hour.snow > 0 || hour.total > 0);
   if (!first) return '';
-  const peakRain = Math.max(.1,...hours.map(hour => Number.isFinite(hour.rain) ? hour.rain : 0));
-  const peakSnow = Math.max(.1,...hours.map(hour => Number.isFinite(hour.snow) ? hour.snow : 0));
-  const peakTotal = Math.max(.1,...hours.map(hour => Number.isFinite(hour.total) ? hour.total : 0));
+  const peak = Math.max(.1,...hours.flatMap(hour => [
+    hour.rain, snowWaterMm(hour.snow), hour.total,
+  ]).filter(Number.isFinite));
   const kind = first.rain > 0 && first.snow > 0 ? '雨雪' : first.snow > 0 ? '有雪' : first.rain > 0 ? '有雨' : '有降水';
   const cells = hours.map(hour => {
     const totalOnly = !(hour.rain > 0 || hour.snow > 0) && hour.total > 0;
-    const readings = [[hour.rain,peakRain,'雨','mm','rain'],[hour.snow,peakSnow,'雪','cm','snow']];
-    if (totalOnly) readings.push([hour.total,peakTotal,'总降水','mm','total']);
+    const readings = [[hour.rain,'雨','mm','rain'],[hour.snow,'雪','cm','snow']];
+    if (totalOnly) readings.push([hour.total,'总降水','mm','total']);
     const bars = readings.filter(([value]) => value > 0);
-    const title = `${hour.start.slice(11,16)}–${hour.end.slice(11,16)} · ${bars.length ? bars.map(([value,,label,unit]) => `${label} ${value.toFixed(2)} ${unit}`).join(' · ') : Number.isFinite(hour.total) ? '无降水' : '暂无数据'}`;
-    return `<div class="short-rain-hour" title="${title}"><div class="short-rain-bars" aria-hidden="true">${bars.map(([value,peak,,,kind]) =>
-      `<i data-kind="${kind}" style="height:${Math.max(2, value / peak * 31)}px"></i>`).join('')}</div><time>${hour.start.slice(11,16)}</time><span class="short-rain-reading">${bars.map(([value,,,unit]) => `${value.toFixed(1)} ${unit}`).join(' / ') || (Number.isFinite(hour.total) ? '' : '—')}</span></div>`;
+    const title = `${hour.start.slice(11,16)}–${hour.end.slice(11,16)} · ${bars.length ? bars.map(([value,label,unit]) => `${label} ${value.toFixed(2)} ${unit}`).join(' · ') : Number.isFinite(hour.total) ? '无降水' : '暂无数据'}`;
+    return `<div class="short-rain-hour" title="${title}"><div class="short-rain-bars" aria-hidden="true">${bars.map(([value,,,kind]) =>
+      `<i data-kind="${kind}" style="height:${(kind === 'snow' ? snowWaterMm(value) : value) / peak * 31}px"></i>`).join('')}</div><time>${hour.start.slice(11,16)}</time><span class="short-rain-reading">${bars.map(([value,,unit]) => `${value.toFixed(1)} ${unit}`).join(' / ') || (Number.isFinite(hour.total) ? '' : '—')}</span></div>`;
   }).join('');
-  return `<section class="rain-outlook"><p>${first.start.slice(11,16)} 起预计${kind}</p><div class="short-rain-profile" aria-label="未来逐小时雨雪量">${cells}</div></section>`;
+  return `<section class="rain-outlook"><p>${first.start.slice(11,16)} 起预计${kind}</p><div class="short-rain-profile" aria-label="未来逐小时雨雪量，柱高按水当量比较">${cells}</div><small>柱高按水当量（mm）比较</small></section>`;
 }
 
 const uvBands = [
@@ -132,6 +135,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   let lastDateX = -Infinity, lastHourX = -Infinity;
   const rainMax=Math.max(1,...h.time.map((_,i)=>compositeRain(h,i)).filter(Number.isFinite));
   const snowMax=Math.max(.1,...(h.snowfall||[]).filter(Number.isFinite));
+  const precipMax = Math.max(rainMax,...(h.snowfall || []).filter(Number.isFinite).map(snowWaterMm));
   const id=mini?'mini':'main';let s=`<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="none" role="img" aria-label="${mini?'全部日期缩略图':'云量、日照、气温、雨雪与风向趋势'}"><defs><linearGradient id="${id}-temp" gradientUnits="userSpaceOnUse" x1="0" y1="${ty(hi)}" x2="0" y2="${ty(lo)}"><stop stop-color="#ffe36f"/><stop offset="1" stop-color="#90f0d0"/></linearGradient><linearGradient id="${id}-fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f6dc694d"/><stop offset="1" stop-color="#82dec908"/></linearGradient></defs>`;
   // Draw one daylight interval per date using local timestamps from the API.
   const timeIndices = new Map(h.time.map((time, i) => [time, i]));
@@ -280,8 +284,8 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
       const x = tx(i) + offset - barWidth / 2;
       s += `<rect x="${x}" y="${base-height}" width="${barWidth}" height="${height}" rx="${Math.min(3, barWidth/2)}" fill="${color}"/>`;
     }
-    addBar(rain, rainMax, mixed ? -step * 0.21 : 0, '#26c9f5');
-    addBar(snow, snowMax, mixed ? step * 0.21 : 0, '#fff');
+    addBar(rain, precipMax, mixed ? -step * 0.21 : 0, '#26c9f5');
+    addBar(snowWaterMm(snow), precipMax, mixed ? step * 0.21 : 0, '#fff');
     const type = (rain > 0 ? 'rain' : '') + (snow > 0 ? 'snow' : '');
     const baseScale = mini ? 0.67 : 1;
     const size = (amount, max) => amount > 0 ? baseScale * (0.55 + 0.7 * Math.sqrt(amount / max)) : 0;
@@ -406,8 +410,8 @@ function hourlyRows(h, ids, current = null) {
   }).join('');
 }
 
-function updateHourlyValues(rows, values, key, format, count, metrics) {
-  const valid = values.slice(0,count).filter(Number.isFinite);
+function updateHourlyValues(rows, values, key, format, count, metrics, domain = values.slice(0,count)) {
+  const valid = domain.filter(Number.isFinite);
   const temperature = key === 'temperature_2m' || key === 'apparent_temperature';
   const low = temperature && valid.length ? Math.min(...valid) : 0;
   const high = key === 'precipitation_probability' || key === 'relative_humidity_2m' ? 100 : Math.max(low,...valid);
@@ -476,6 +480,7 @@ function renderWeekList(list, forecast, today, onJump) {
   const sections = [...list.querySelectorAll('.week-day')];
   function showMetric() {
     const key = select.value;
+    const domain = h.time.flatMap((time,i) => time.slice(0,10) >= today ? [valueAt(i,key)] : []);
     sections.forEach((section,index) => {
       const {day,i} = days[index];
       const ids = h.time.flatMap((time,j) => time.startsWith(day) ? [j] : []);
@@ -494,7 +499,7 @@ function renderWeekList(list, forecast, today, onJump) {
       if (!section.open) return;
       const rows = section.querySelector('.week-hours');
       if (!rows.hasChildNodes()) rows.innerHTML = hourlyRows(h,ids);
-      updateHourlyValues(rows,values,key,format,values.length,metrics);
+      updateHourlyValues(rows,values,key,format,values.length,metrics,domain);
     });
   }
   sections.forEach((section,index) => {
@@ -521,7 +526,7 @@ function renderComposite(forecast){
   } catch {}
   const legend = {
     temperature:'━ 气温 °C', feels:'╌ 体感 °C', humidity:'╌ 湿度',
-    clouds:'☁ 云量', sunshine:'━ 日照', daylight:'日出 / 日落', precipitation:'💧 雨 · ❄ 雪',
+    clouds:'☁ 云量', sunshine:'━ 日照', daylight:'日出 / 日落', precipitation:'雨雪 · 柱高按水当量',
     uv:'紫外线 UV', wind:'↗ 风速 / 风向',
   };
   root.innerHTML=`<div class="composite-heading"><div><div class="eyebrow">WEATHER TIMELINE</div><h2>天气，一眼看见变化</h2></div><div class="composite-tools" role="group" aria-label="综合图时间范围">${[24,48,96,168].map(v=>`<button type="button" data-hours="${v}" aria-pressed="${v===48}">${v/24} 天</button>`).join('')}<button type="button" data-now>现在</button><button type="button" data-zoom="in" aria-label="放大时间轴">＋</button><button type="button" data-zoom="out" aria-label="缩小时间轴">−</button></div></div><div class="composite-layer-row"><details class="composite-layer-picker"><summary>图层</summary><div class="composite-layer-options">${Object.entries(chartLayers).map(([key,label]) => `<label><input type="checkbox" value="${key}" ${layers.has(key) ? 'checked' : ''}> ${label}</label>`).join('')}</div></details><div class="composite-legend">${Object.entries(legend).map(([key,label]) => `<span data-layer-key="${key}" ${layers.has(key) ? '' : 'hidden'}>${label}</span>`).join('')}</div></div><div class="composite-readout" aria-live="polite">沿时间轴查看天气，点击图表查看小时数值</div><div class="composite-scroll"></div><div class="composite-mini" aria-label="拖动选区浏览全部日期"><div class="composite-window"><button type="button" data-edge="left" aria-label="调整开始时间"></button><button type="button" data-edge="right" aria-label="调整结束时间"></button></div></div><div class="day-actions"><details><summary>未来逐小时</summary><div class="hourly-timeline"></div></details><details><summary>未来七天</summary><div class="day-list"></div></details></div>`;

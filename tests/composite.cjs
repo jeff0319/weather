@@ -14,3 +14,12 @@ for(const mini of [false,true]){
   assert.match(result.svg,/现在/);
 }
 console.log('Composite rain/snow separation, missing data, scales, and current-time marker passed');
+
+const sameWater = {...h, rain:[10,0,0], showers:[0,0,0], snowfall:[0,7,0]};
+for (const mini of [false,true]) {
+  const {svg} = ctx.compositeSvg(sameWater,600,mini);
+  const bars = [...svg.matchAll(/<rect [^>]*height="([^"]+)" rx="[^"]+" fill="(?:#26c9f5|#fff)"/g)];
+  assert.equal(bars.length,2);
+  assert.equal(bars[0][1],bars[1][1],'equal rain and snow water equivalents have equal heights');
+}
+console.log('Rain and snow share a water-equivalent bar scale');
