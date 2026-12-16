@@ -173,8 +173,8 @@
 #toggle-weather-details svg{color:#a5c6e3}#toggle-weather-details[aria-expanded=true] svg{transform:rotate(180deg)}
 #toggle-weather-details + #weather-details{margin-top:8px}
 .composite:has(+ #toggle-weather-details){margin-bottom:12px}
-.week-metric{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;margin:8px 0;color:#d6e7f7;background:#112e4866;border-radius:8px}
-.week-metric select{max-width:60%;background:#17344f;color:#e8f3ff;border:1px solid #90b7d066;border-radius:6px;padding:4px 7px;font:inherit}
+.week-metric{margin:9px 0 5px}
+.week-day summary .weekend-date,.week-day summary .weekend-date small,.hourly-timeline-slot h4.weekend-date,.hourly-timeline-slot h4.weekend-date small{color:#d1eee5}
 .day-list .week-day{margin:0;border-bottom:1px solid #c1ddf423}
 .week-day summary{list-style:none;display:grid;grid-template-columns:minmax(66px,1fr) minmax(0,1fr) auto 10px;align-items:center;gap:6px;padding:8px 4px;color:#e1eefc}
 .week-day summary::-webkit-details-marker{display:none}
@@ -274,3 +274,5 @@
 
 
 .place-picker #city-input::placeholder{font-size:12px}
+
+.hourly-timeline-controls>label{margin-left:auto}

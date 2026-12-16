@@ -23,3 +23,16 @@ for (const mini of [false,true]) {
   assert.equal(bars[0][1],bars[1][1],'equal rain and snow water equivalents have equal heights');
 }
 console.log('Rain and snow share a water-equivalent bar scale');
+
+const weekend = {...h,
+  time:Array.from({length:72},(_,i) => `2026-12-${18+Math.floor(i/24)}T${String(i%24).padStart(2,'0')}:00`),
+  temperature_2m:Array(72).fill(2),
+};
+for (const [width,mini] of [[300,false],[96,true]]) {
+  const {svg} = ctx.compositeSvg(weekend,width,mini);
+  assert.equal((svg.match(/fill="#6fa79e"/g)||[]).length,2);
+  assert.match(svg,/fill="#e4effa"[^>]*>五/);
+  assert.match(svg,/fill="#d1eee5"[^>]*>六/);
+  assert.match(svg,/fill="#d1eee5"[^>]*>日/);
+}
+console.log('Weekend date colors render in the main chart and narrow overview');

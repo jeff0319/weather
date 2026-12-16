@@ -186,12 +186,14 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
       const x = i * step;
       s += `<path d="M${x} 0V${base+9}" stroke="#b4d2ee" stroke-width="${mini ? .75 : 1}" opacity=".35"/>
         <path d="M${x} ${base+3}v7" stroke="#c3dff7" stroke-width="${mini ? 1 : 1.5}" stroke-linecap="round"/>`;
-      if (x - lastDateX >= (mini ? 52 : 59)) {
+      const compactDate = step * 24 < 53;
+      if (x - lastDateX >= (compactDate ? 27 : 52)) {
         const labelY = height - (mini ? 17 : 19);
         const weekday = shortWeekday(t);
         const weekend = weekday === '六' || weekday === '日';
-        s += `<rect x="${x+3}" y="${labelY}" width="0" height="${mini ? 15 : 17}" rx="5" fill="#a6c8ea" opacity=".16"/>
-          <text data-date-label x="${x+8}" y="${height-5}" fill="#e4effa" font-size="${mini?10:12}">${shortWeekday(t)} ${t.slice(5,10).replace('-','/')}</text>`;
+        const date = compactDate ? `${weekday}${t.slice(8,10)}` : `${weekday} ${t.slice(5,10).replace('-','/')}`;
+        s += `<rect x="${x+3}" y="${labelY}" width="0" height="${mini ? 15 : 17}" rx="5" fill="${weekend ? '#6fa79e' : '#a6c8ea'}" opacity="${weekend ? .42 : .16}"/>
+          <text data-date-label x="${x+8}" y="${height-5}" fill="${weekend ? '#d1eee5' : '#e4effa'}" font-size="${compactDate ? 9 : mini ? 10 : 12}">${date}</text>`;
         lastDateX = x;
       }
     }
@@ -397,11 +399,13 @@ function hourlyRows(h, ids, current = null) {
     const time = h.time[i], day = time.slice(0,10);
     const [condition,color] = hourlyWeather(h,i);
     const newDay = day !== previousDay;
+    const weekday = shortWeekday(day);
+    const weekend = weekday === '六' || weekday === '日';
     const description = newDay || condition !== previousCondition ? condition : '';
     previousDay = day;
     previousCondition = condition;
     return `<div class="hourly-timeline-slot" style="--hour-color:${color}">
-      ${current !== null && newDay ? `<h4>周${shortWeekday(day)} <small>${day.slice(5).replace('-','/')}</small></h4>` : ''}
+      ${current !== null && newDay ? `<h4${weekend ? ' class="weekend-date"' : ''}>周${weekday} <small>${day.slice(5).replace('-','/')}</small></h4>` : ''}
       <div class="hourly-timeline-row">
         <time datetime="${time}">${i === current ? '当前' : time.slice(11,16)}</time>
         <div class="hourly-timeline-reading">
@@ -453,10 +457,10 @@ function renderHourlyTimeline(panel, h, now, lineObserver) {
   if (!ids.length) return;
   const available = [...new Set([24,48,72].map(count => Math.min(count,ids.length)))];
   panel.innerHTML = `<div class="hourly-timeline-controls">
-    <label>指标 <select aria-label="未来逐小时显示指标">${Object.entries(metrics).map(([key,[label]]) =>
-      `<option value="${key}">${label}</option>`).join('')}</select></label>
     <div class="hourly-timeline-ranges" role="group" aria-label="逐小时预报范围">${available.map(count =>
       `<button type="button" data-count="${count}" aria-pressed="${count===available[0]}">${count} 小时</button>`).join('')}</div>
+    <label>指标 <select aria-label="未来逐小时显示指标">${Object.entries(metrics).map(([key,[label]]) =>
+      `<option value="${key}">${label}</option>`).join('')}</select></label>
     </div><p class="hourly-timeline-scale"></p><div class="hourly-timeline-rows"></div>`;
   const select = panel.querySelector('select');
   let count = available[0];
@@ -488,11 +492,13 @@ function renderWeekList(list, forecast, today, lineObserver, onJump) {
     if (Object.hasOwn(metrics,saved)) initial = saved;
   } catch {}
   const days = daily.time.flatMap((day,i) => day < today ? [] : [{day,i}]);
-  list.innerHTML = `<label class="week-metric">显示指标 <select aria-label="七天预报显示指标">${Object.entries(metrics).map(([key,[label]]) =>
-    `<option value="${key}">${label}</option>`).join('')}</select></label>` +
+  list.innerHTML = `<div class="hourly-timeline-controls week-metric"><label>指标 <select aria-label="未来七天指标">${Object.entries(metrics).map(([key,[label]]) =>
+    `<option value="${key}">${label}</option>`).join('')}</select></label></div>` +
     days.map(({day,i}) => {
       const [icon, condition] = weather(daily.weather_code[i]);
-      return `<details class="week-day"><summary><time datetime="${day}">${day === today ? '今天' : '周' + shortWeekday(day)} <small>${day.slice(5).replace('-','/')}</small></time><span>${icon} ${condition}</span><b class="week-value"></b></summary>
+      const weekday = shortWeekday(day);
+      const weekend = weekday === '六' || weekday === '日';
+      return `<details class="week-day"><summary><time${weekend ? ' class="weekend-date"' : ''} datetime="${day}">${day === today ? '今天' : '周' + weekday} <small>${day.slice(5).replace('-','/')}</small></time><span>${icon} ${condition}</span><b class="week-value"></b></summary>
         <div class="week-hours"></div><button type="button" class="quiet week-jump">在主图查看</button></details>`;
     }).join('');
   const select = list.querySelector('select');
