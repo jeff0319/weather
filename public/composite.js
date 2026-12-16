@@ -410,16 +410,30 @@ function hourlyRows(h, ids, current = null) {
   }).join('');
 }
 
+function alignHourlyLines(rows) {
+  for (const row of rows.querySelectorAll('.hourly-timeline-row')) {
+    if (!row.getClientRects().length) continue;
+    const condition = row.querySelector('.hourly-timeline-condition');
+    const label = condition.textContent ? condition : row.querySelector('time');
+    const track = row.querySelector('.hourly-timeline-track');
+    const start = label.getBoundingClientRect().right + 10 - track.getBoundingClientRect().left;
+    track.style.setProperty('--line-start', `${start}px`);
+  }
+}
+
 function updateHourlyValues(rows, values, key, format, count, metrics, domain = values.slice(0,count)) {
   const valid = domain.filter(Number.isFinite);
   const temperature = key === 'temperature_2m' || key === 'apparent_temperature';
-  const low = temperature && valid.length ? Math.min(...valid) : 0;
-  const high = key === 'precipitation_probability' || key === 'relative_humidity_2m' ? 100 : Math.max(low,...valid);
+  const minimum = valid.length ? Math.min(...valid) : 0;
+  const maximum = valid.length ? Math.max(...valid) : minimum;
+  const percentage = key === 'precipitation_probability' || key === 'relative_humidity_2m';
+  const low = percentage ? minimum * .85 : minimum;
+  const high = percentage ? maximum * .85 + 15 : maximum;
   rows.style.setProperty('--hour-metric-color',hourMetricColors[key]);
   rows.querySelectorAll('.hourly-timeline-track b').forEach((value,index) => {
     const reading = values[index];
-    const ratio = Number.isFinite(reading) ? (high > low ? (reading-low)/(high-low) : (temperature ? .5 : 0)) : 0;
-    value.parentElement.style.setProperty('--value-position', `${18 + Math.max(0,Math.min(1,ratio))*82}%`);
+    const ratio = Number.isFinite(reading) ? (high > low ? (reading-low)/(high-low) : (high === 0 && !temperature ? 0 : .5)) : 0;
+    value.parentElement.style.setProperty('--value-position', `${31 + Math.max(0,Math.min(1,ratio))*43}%`);
     value.style.setProperty('--reading-color', temperature && Number.isFinite(reading)
       ? `color-mix(in srgb, #ffe36f ${Math.max(0,Math.min(1,ratio))*100}%, #90f0d0)`
       : 'var(--hour-metric-color)');
@@ -428,7 +442,7 @@ function updateHourlyValues(rows, values, key, format, count, metrics, domain = 
   return valid.length ? `${metrics[key][0]} · ${format(low,key)} 至 ${format(high,key)}` : '此时段暂无数据';
 }
 
-function renderHourlyTimeline(panel, h, now) {
+function renderHourlyTimeline(panel, h, now, lineObserver) {
   const {metrics,format,valueAt} = hourMetrics(h);
   const ids = h.time.map((_,i) => i).slice(now,now+72);
   if (!ids.length) return;
@@ -443,6 +457,7 @@ function renderHourlyTimeline(panel, h, now) {
   let count = available[0];
   const rows = panel.querySelector('.hourly-timeline-rows');
   rows.innerHTML = hourlyRows(h,ids,now);
+  lineObserver.observe(rows);
   const slots = [...rows.children];
   const scale = panel.querySelector('.hourly-timeline-scale');
   function update() {
@@ -458,7 +473,7 @@ function renderHourlyTimeline(panel, h, now) {
   update();
 }
 
-function renderWeekList(list, forecast, today, onJump) {
+function renderWeekList(list, forecast, today, lineObserver, onJump) {
   const h = forecast.hourly, daily = forecast.daily;
   const {metrics,format,valueAt} = hourMetrics(h);
   const storageKey = 'weather-week-metric';
@@ -498,7 +513,10 @@ function renderWeekList(list, forecast, today, onJump) {
       section.querySelector('.week-value').textContent = summary;
       if (!section.open) return;
       const rows = section.querySelector('.week-hours');
-      if (!rows.hasChildNodes()) rows.innerHTML = hourlyRows(h,ids);
+      if (!rows.hasChildNodes()) {
+        rows.innerHTML = hourlyRows(h,ids);
+        lineObserver.observe(rows);
+      }
       updateHourlyValues(rows,values,key,format,values.length,metrics,domain);
     });
   }
@@ -535,8 +553,11 @@ function renderComposite(forecast){
   root.querySelector('.composite-layer-row').insertAdjacentHTML('beforebegin', upcomingWeather(h, now) + rainOutlook(h, now));
   const daily = forecast.daily;
   const today = forecast.current.time.slice(0,10);
-  renderHourlyTimeline(root.querySelector('.hourly-timeline'), h, now);
-  renderWeekList(root.querySelector('.day-list'), forecast, today, day => {
+  root._hourlyLineObserver?.disconnect();
+  const lineObserver = new ResizeObserver(entries => entries.forEach(({target}) => alignHourlyLines(target)));
+  root._hourlyLineObserver = lineObserver;
+  renderHourlyTimeline(root.querySelector('.hourly-timeline'), h, now, lineObserver);
+  renderWeekList(root.querySelector('.day-list'), forecast, today, lineObserver, day => {
     const start = h.time.findIndex(time => time.startsWith(day));
     if (start >= 0) setWindow(start, Math.min(n, start + 24));
     root.scrollIntoView({block:'start'});
