@@ -259,7 +259,6 @@ main>.toolbar{
 .hero{padding-top:calc(12px + env(safe-area-inset-top))}
 .hero .city-title{padding-right:calc(var(--location-controls-width) + 9px);min-height:34px;align-items:center;gap:3px 7px}
 .hero .city-title h1{min-width:0;overflow-wrap:anywhere}
-main>#status:not(:empty){padding-top:calc(50px + env(safe-area-inset-top));margin-top:0}
 .toolbar .results{left:auto;right:0;width:min(280px,calc(100vw - 24px))}
 
 /* Compact weather surfaces and controls share a single palette. */
@@ -347,13 +346,6 @@ main>.toolbar{grid-template-columns:34px 34px;gap:6px}
 
 .hero #today-stats .stat-precipitation{grid-column:1/-1}.hero #today-stats .stat-precipitation strong{white-space:normal}
 
-main>#status:not(:empty){
-  position:fixed;z-index:26;left:50%;bottom:calc(62px + env(safe-area-inset-bottom));
-  transform:translateX(-50%);width:max-content;max-width:min(430px,calc(100vw - 28px));
-  min-height:0;margin:0;padding:8px 12px;border:1px solid #9bc0df55;border-radius:9px;
-  background:#142c43f7;color:#e5f1fb;font-size:12px;box-shadow:0 4px 14px #06172780
-}
-main>#status.error{color:#ffc2b1}
 .toolbar #search{
   top:calc(100% + 8px);grid-template-columns:minmax(0,1fr) auto;gap:6px;
   width:min(300px,calc(100vw - 28px));min-height:46px;
@@ -368,8 +360,6 @@ main>#status.error{color:#ffc2b1}
 
 .toolbar #city-input:focus-visible{outline:none}
 .toolbar #search button:focus-visible,.toolbar #toggle-search:focus-visible{outline:1px solid #b5d4ee;outline-offset:1px}
-main>#status.error:not(:empty){display:flex;align-items:center;gap:8px}
-.status-dismiss{flex:none;display:grid;place-items:center;width:26px;height:26px;padding:0;border-radius:6px;background:#dceaff14;color:#eef6fc;font:inherit;font-size:17px;line-height:1}
 
 
 #today-icon{font-size:17px;line-height:1;align-self:center}
@@ -386,3 +376,19 @@ main>#status.error:not(:empty){display:flex;align-items:center;gap:8px}
   .hero #today-stats{gap:3px 4px}
   .hero #today-stats .stat:not(.stat-aqi) strong{white-space:normal;overflow-wrap:anywhere}
 }
+
+
+.weather-notices{
+  position:absolute;z-index:4;top:calc(33px + env(safe-area-inset-top));
+  left:68%;transform:translate(-50%,-50%);
+  display:grid;justify-items:center;gap:5px;width:max-content;max-width:43%;
+  pointer-events:none
+}
+.weather-notices p:empty{display:none}
+.weather-notices p:not(:empty){
+  min-height:0;margin:0;padding:5px 10px;border:1px solid #a9cee542;
+  border-radius:12px;background:#18344aed;color:#d9edf7;
+  font-size:12px;line-height:1.35;overflow-wrap:anywhere;
+  box-shadow:0 4px 14px #07152455
+}
+.weather-notices p.error{color:#ffc2b1;border-color:#ffc2b14d}
