@@ -114,25 +114,31 @@ function updateSky(current) {
     }
     frame = requestAnimationFrame(animate);
   }
-  function reset() {
-    cancelAnimationFrame(frame);
+  function resizeSky() {
+    const scale = Math.min(devicePixelRatio,2);
+    if (width === canvas.clientWidth && height === canvas.clientHeight &&
+        canvas.width === Math.floor(width*scale) && canvas.height === Math.floor(height*scale)) return;
     width = canvas.clientWidth;
     height = canvas.clientHeight;
-    const scale = Math.min(devicePixelRatio,2);
     canvas.width = width*scale;
     canvas.height = height*scale;
     ctx.setTransform(scale,0,0,scale,0,0);
-    paint(1000);
+    paint(motion.matches ? 1000 : performance.now());
+  }
+  function updatePlayback() {
+    cancelAnimationFrame(frame);
+    if (motion.matches) paint(1000);
     if (!motion.matches && !document.hidden) frame = requestAnimationFrame(animate);
   }
-  window.addEventListener('resize',reset);
-  document.addEventListener('visibilitychange',reset);
-  motion.addEventListener('change',reset);
+  window.addEventListener('resize',resizeSky);
+  document.addEventListener('visibilitychange',updatePlayback);
+  motion.addEventListener('change',updatePlayback);
   canvas.stop = () => {
     cancelAnimationFrame(frame);
-    window.removeEventListener('resize',reset);
-    document.removeEventListener('visibilitychange',reset);
-    motion.removeEventListener('change',reset);
+    window.removeEventListener('resize',resizeSky);
+    document.removeEventListener('visibilitychange',updatePlayback);
+    motion.removeEventListener('change',updatePlayback);
   };
-  reset();
+  resizeSky();
+  updatePlayback();
 }
