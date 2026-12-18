@@ -519,34 +519,48 @@ function renderWeekList(list, forecast, today, lineObserver, onJump) {
     }).join('');
   const select = list.querySelector('select');
   select.value = initial;
-  const temperatures = days.flatMap(({i}) => [daily.temperature_2m_min[i],daily.temperature_2m_max[i]]).filter(Number.isFinite);
-  const cold = Math.min(...temperatures);
-  const spread = Math.max(1,Math.max(...temperatures)-cold);
   const sections = [...list.querySelectorAll('.week-day')];
+  const dayHours = days.map(({day}) => h.time.flatMap((time,j) => time.startsWith(day) ? [j] : []));
   function showMetric() {
     const key = select.value;
-    const domain = h.time.flatMap((time,i) => time.slice(0,10) >= today ? [valueAt(i,key)] : []);
-    sections.forEach((section,index) => {
-      const {day,i} = days[index];
-      const ids = h.time.flatMap((time,j) => time.startsWith(day) ? [j] : []);
-      const values = ids.map(j => valueAt(j,key));
+    const temperature = key === 'temperature_2m' || key === 'apparent_temperature';
+    const range = temperature || key === 'relative_humidity_2m' || key === 'pressure_msl';
+    const percentage = key === 'relative_humidity_2m' || key === 'precipitation_probability';
+    const readings = dayHours.map(ids => ids.map(j => valueAt(j,key)));
+    const domain = readings.flat();
+    const summaries = readings.map((values,index) => {
       const valid = values.filter(Number.isFinite);
-      let summary = '—';
-      if (key === 'temperature_2m' && Number.isFinite(daily.temperature_2m_min[i]) && Number.isFinite(daily.temperature_2m_max[i])) {
-        summary = `${format(daily.temperature_2m_min[i],key)}–${format(daily.temperature_2m_max[i],key)}`;
-      } else if (key === 'rain' || key === 'snowfall') {
-        if (valid.length && valid.length === values.length) summary = format(valid.reduce((total,value) => total+value,0),key);
-      } else if (valid.length) {
-        const peak = format(Math.max(...valid),key);
-        summary = ['apparent_temperature','relative_humidity_2m'].includes(key) ? `${format(Math.min(...valid),key)}–${peak}` : peak;
+      const i = days[index].i;
+      if (key === 'temperature_2m') {
+        const low = daily.temperature_2m_min[i], high = daily.temperature_2m_max[i];
+        if (Number.isFinite(low) && Number.isFinite(high)) return {low,high};
       }
+      if (!valid.length) return null;
+      if (key === 'rain' || key === 'snowfall') {
+        if (valid.length !== values.length) return null;
+        return {low:0,high:valid.reduce((sum,value) => sum+value,0)};
+      }
+      return {low:range ? Math.min(...valid) : 0,high:Math.max(...valid)};
+    });
+    const available = summaries.filter(Boolean);
+    const minimum = percentage || !available.length ? 0 : Math.min(...available.map(item => item.low));
+    const maximum = percentage ? 100 : key === 'uv_index' ? 11 : Math.max(minimum,...available.map(item => item.high));
+    const percent = value => maximum === minimum ? (range ? 50 : 0) : Math.min(100,(value-minimum)*100/(maximum-minimum));
+    sections.forEach((section,index) => {
+      const ids = dayHours[index], values = readings[index];
       const badge = section.querySelector('.week-value');
-      badge.textContent = summary;
-      const showRange = key === 'temperature_2m' && summary !== '—';
-      badge.classList.toggle('week-range',showRange);
-      if (showRange) {
-        badge.style.setProperty('--low', (daily.temperature_2m_min[i]-cold)/spread*100+'%');
-        badge.style.setProperty('--high', (daily.temperature_2m_max[i]-cold)/spread*100+'%');
+      const item = summaries[index];
+      badge.textContent = '—';
+      badge.classList.toggle('week-range',Boolean(item));
+      if (item) {
+        const {low,high} = item;
+        const first = key === 'pressure_msl' ? low.toFixed(0) : format(low,key);
+        badge.textContent = range ? first+'–'+format(high,key) : format(high,key);
+        badge.style.setProperty('--low',percent(low)+'%');
+        badge.style.setProperty('--high',percent(high)+'%');
+        badge.style.setProperty('--min-fill',range || high > 0 ? '3px' : '0px');
+        badge.style.setProperty('--week-color',hourMetricColors[key]);
+        badge.dataset.metric = temperature ? 'temperature' : key;
       }
       if (!section.open) return;
       const rows = section.querySelector('.week-hours');
@@ -623,7 +637,7 @@ function renderComposite(forecast){
     const first = Math.round(position);
     const last = Math.min(n-1, first+span-1);
     root.querySelector('.composite-readout').textContent =
-      `${h.time[first].replace('T',' ')} — ${h.time[last].replace('T',' ')} · 点击图表查看小时数值`;
+      `${h.time[first].slice(5).replace('T',' ')} — ${h.time[last].slice(5).replace('T',' ')}`;
   }
   let returning = false, returnTimer;
   function finishReturn() {
