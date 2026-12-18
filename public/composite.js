@@ -60,15 +60,17 @@ function sunshineLayer(durations, cloudCover, step, id, mini) {
   }
   return artwork;
 }
-function dottedSeries(values, x, y, color, mini) {
+function seriesPath(values, x, y) {
   let path = '';
   let connected = false;
   values.forEach((value, i) => {
     if (Number.isFinite(value)) path += `${connected ? 'L' : 'M'}${x(i)},${y(value)} `;
     connected = Number.isFinite(value);
   });
-  return `<path d="${path}" fill="none" stroke="${color}" stroke-opacity="${mini ? .58 : .85}" stroke-width="${mini ? 1.25 : 2.1}" stroke-linecap="round" stroke-dasharray="0 ${mini ? 3.5 : 5.5}"/>`;
+  return path;
 }
+
+
 
 // Open-Meteo uses 7 cm of new snow per 10 mm of water equivalent.
 const snowWaterMm = cm => cm * 10 / 7;
@@ -162,7 +164,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     .flatMap(series => series.slice(start, end)).filter(Number.isFinite);
   const low = values.length ? Math.min(...values) : 0;
   const high = values.length ? Math.max(...values) : 10;
-  const padding = Math.max(0.75, (high - low) * 0.07);
+  const padding = Math.max(0.75, (high - low) * (mini ? 0.07 : 0.11));
   const lo = low - padding, hi = high + padding;
   const barHeight = mini ? 23 : 53;
   const temperatureBottom = base - barHeight - (mini ? 0 : 10);
@@ -308,16 +310,29 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   s += `<defs><clipPath id="${temperatureClip}"><rect x="0" y="${top-2}" width="${width}" height="${base-top+2}"/></clipPath></defs><g clip-path="url(#${temperatureClip})">`;
   let segment=[];const flushTemp=()=>{if(!segment.length)return;const d=segment.map(i=>`${tx(i)},${ty(h.temperature_2m[i])}`).join('L');s+=`<path d="M${tx(segment[0])},${base}L${d}L${tx(segment[segment.length-1])},${base}Z" fill="url(#${id}-temp)" mask="url(#${id}-fill)"/><path d="M${d}" fill="none" stroke="url(#${id}-temp)" stroke-width="${mini?2:3.5}" stroke-linejoin="round"/>`;segment=[];};
   if (layers.has('temperature')) h.time.forEach((_,i)=>{if(Number.isFinite(h.temperature_2m[i]))segment.push(i);else flushTemp();});flushTemp();
-  if (layers.has('feels')) s += dottedSeries(h.apparent_temperature || [], tx, ty, `url(#${id}-temp)`, mini);
+  if (layers.has('feels')) {
+    const path = seriesPath(h.apparent_temperature || [],tx,ty);
+    s += `<path d="${path}" fill="none" stroke="url(#${id}-temp)" stroke-width="${mini ? .85 : 1.4}" stroke-linejoin="round"/>`;
+  }
   s += '</g>';
   const humidityY = value => top + (base-top) * (.88 - .78 * Math.max(0,Math.min(100,value))/100);
-  if (layers.has('humidity')) s += dottedSeries(h.relative_humidity_2m || [], tx, humidityY, '#70afff', mini);
+  if (layers.has('humidity')) {
+    const path = seriesPath(h.relative_humidity_2m || [],tx,humidityY);
+    const dots = `d="${path}" fill="none" stroke-linecap="round" stroke-dasharray="0 ${mini ? 5 : 8}"`;
+    s += `<defs><mask id="${id}-humidity" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${base}">
+      <rect width="${width}" height="${base}" fill="white"/>
+      <path ${dots} stroke="black" stroke-width="${mini ? .9 : 1.9}"/>
+    </mask></defs>
+    <path ${dots} stroke="#70baff" stroke-width="${mini ? 2.1 : 3.8}" stroke-opacity="${mini ? .63 : .9}" mask="url(#${id}-humidity)"/>`;
+  }
   if (layers.has('pressure')) {
     const pressureValues = (h.pressure_msl || []).slice(start,end).filter(Number.isFinite);
     const pressureLow = pressureValues.length ? Math.min(...pressureValues)-1 : 990;
     const pressureHigh = pressureValues.length ? Math.max(...pressureValues)+1 : 1040;
     const pressureY = value => temperatureBottom - (value-pressureLow)/(pressureHigh-pressureLow)*(temperatureBottom-top);
-    s += dottedSeries(h.pressure_msl || [], tx, pressureY, '#e8a8d4', mini);
+    const path = seriesPath(h.pressure_msl || [],tx,pressureY);
+    s += `<path d="${path}" fill="none" stroke="#d5adff" stroke-linejoin="round" stroke-dasharray="${mini ? '3 2' : '5 4'}"
+      stroke-width="${mini ? .8 : 1.35}" stroke-opacity="${mini ? .58 : .85}"/>`;
   }
   const speeds = h.wind_speed_10m || [];
   const validSpeeds = speeds.filter(Number.isFinite);
@@ -413,7 +428,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
           const value = series[i];
           const color = temperatureColor(value);
           if (i < start || i >= end || value < lo || value > hi) continue;
-          s += `<text x="${tx(i)}" y="${ty(value)+offset}" text-anchor="middle" fill="${color}" font-size="${feels ? 10 : 12}">${value.toFixed(1)}°</text>`;
+          s += `<text data-thermal-label="${offset}" x="${tx(i)}" y="${ty(value)+offset}" text-anchor="middle" fill="${color}" font-size="${feels ? 10 : 12}">${value.toFixed(1)}°</text>`;
         }
       }
     }
@@ -430,7 +445,24 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     }
   }
   if (!mini) s += `<line data-hour-cursor visibility="hidden" y1="0" y2="${height}" stroke="#fff" stroke-opacity=".65" stroke-width="1" stroke-dasharray="3 5" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
-  return {svg:s+'</svg>',rainMax,snowMax};
+  // Clip each visible line segment to the full width of a label, including stroke clearance.
+  function curveBands(left,right) {
+    const bands = [];
+    const first = Math.max(0,Math.floor(left/step-.5));
+    for (const [key,series] of [['temperature',h.temperature_2m],['feels',h.apparent_temperature]]) {
+      if (!layers.has(key) || !series) continue;
+      for (let i=first; i+1<n && tx(i)<=right; i++) {
+        if (!Number.isFinite(series[i]) || !Number.isFinite(series[i+1])) continue;
+        const y = ty(series[i]);
+        const slope = (ty(series[i+1])-y)/step;
+        const a = y + slope*Math.max(0,left-tx(i));
+        const b = y + slope*Math.min(step,right-tx(i));
+        bands.push({top:Math.min(a,b)-4,bottom:Math.max(a,b)+4});
+      }
+    }
+    return bands;
+  }
+  return {svg:s+'</svg>',rainMax,snowMax,curveBands};
 }
 function upcomingWeather(h, now) {
   const hours = h.time.slice(now, now + 6);
@@ -656,6 +688,37 @@ function renderWeekList(list, forecast, today, lineObserver, onJump) {
   showMetric();
 }
 
+function fitTemperatureLabels(container,curveBands) {
+  const labels = [...container.querySelectorAll('[data-thermal-label]')];
+  const boxes = labels.map(label => label.getBBox());
+  const occupied = [];
+  // Air temperature is emitted first, so apparent temperature yields to it.
+  labels.forEach((label,index) => {
+    const box = boxes[index];
+    const direction = Math.sign(Number(label.dataset.thermalLabel));
+    const blocked = curveBands(box.x-4,box.x+box.width+4);
+    for (const other of occupied) {
+      if (box.x <= other.right+3 && box.x+box.width >= other.left-3) {
+        blocked.push({top:other.top-3,bottom:other.bottom+3});
+      }
+    }
+    const shifts = [0];
+    for (let distance=1; distance<=44; distance++) {
+      shifts.push(direction*distance,-direction*distance);
+    }
+    const shift = shifts.find(dy => {
+      const top = box.y + dy;
+      const bottom = top + box.height;
+      return top >= 97 && bottom <= 285 &&
+        blocked.every(band => top >= band.bottom || bottom <= band.top);
+    });
+    label.setAttribute('visibility',shift === undefined ? 'hidden' : 'visible');
+    if (shift === undefined) return;
+    label.setAttribute('transform',`translate(0 ${shift})`);
+    occupied.push({left:box.x,right:box.x+box.width,top:box.y+shift,bottom:box.y+shift+box.height});
+  });
+}
+
 function fitDateLabels(container) {
   const labels = [...container.querySelectorAll('[data-date-label]')];
   const widths = labels.map(label => label.getComputedTextLength());
@@ -685,6 +748,7 @@ function renderComposite(forecast){
         <path d="m2 8 10-5 10 5-10 5z" fill="currentColor" fill-opacity=".14"/>
         <path d="m2 12 10 5 10-5M2 16l10 5 10-5"/>
       </svg>
+      <span>图层</span>
     </summary><div class="composite-layer-options">${Object.entries(chartLayers).map(([key,label]) => `<label><input type="checkbox" value="${key}" ${layers.has(key) ? 'checked' : ''}> ${label}</label>`).join('')}</div></details></div><div class="composite-scroll"></div><div class="composite-mini" aria-label="拖动选区浏览全部日期"><div class="composite-window"><button type="button" data-edge="left" aria-label="调整开始时间"></button><button type="button" data-edge="right" aria-label="调整结束时间"></button></div></div><div class="day-actions"><details><summary><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="13" rx="3"/><path d="M3 8h14M7 2v4m6-4v4"/></svg>未来七天</summary><div class="day-list"></div></details><details><summary><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 5v5l3 2"/></svg>未来逐小时</summary><div class="hourly-timeline"></div></details></div>`;
   const scroll=root.querySelector('.composite-scroll'),mini=root.querySelector('.composite-mini'),windowBox=root.querySelector('.composite-window');let span=Math.min(72,n),position=0,drag=null;
   const now=Math.max(0,h.time.findIndex(t=>t.slice(0,13)===forecast.current.time.slice(0,13)));
@@ -752,13 +816,15 @@ function renderComposite(forecast){
       line.setAttribute('x2', x);
     }
   }
+  let mainChart;
   function drawMain() {
     const viewport = scroll.clientWidth || root.clientWidth || 700;
     const width = Math.max(viewport, viewport * n / span);
     const key = [Math.floor(position), Math.ceil(position + span), width].join('/');
     if (key === renderedWindow) return;
     renderedWindow = key;
-    scroll.innerHTML = compositeSvg(h, width, false, forecast.current.time, position, span, daily, layers, forecast.utc_offset_seconds ?? 0).svg;
+    mainChart = compositeSvg(h, width, false, forecast.current.time, position, span, daily, layers, forecast.utc_offset_seconds ?? 0);
+    scroll.innerHTML = mainChart.svg;
     for (const [key,series] of [['temperature',h.temperature_2m],['feels',h.apparent_temperature]]) {
       const mark = root.querySelector(`[data-mark="${key}"]`);
       const visible = (series || []).slice(Math.floor(position),Math.ceil(position+span)).filter(Number.isFinite);
@@ -775,6 +841,7 @@ function renderComposite(forecast){
       mark.style.background = `linear-gradient(90deg,${colors.join(',')})`;
     }
     fitDateLabels(scroll);
+    fitTemperatureLabels(scroll,mainChart.curveBands);
     paintCursor();
   }
   const draw=(updateMini=true)=>{const viewport=scroll.clientWidth||700;drawMain();if(updateMini){const small=compositeSvg(h,mini.clientWidth||viewport,true,forecast.current.time,0,n,daily,layers);mini.querySelector('svg')?.remove();mini.insertAdjacentHTML('afterbegin',small.svg);fitDateLabels(mini);}go(position);};
@@ -1007,8 +1074,9 @@ function renderComposite(forecast){
   position = Math.max(0, Math.min(n - span, currentMarker - span / 3));
   if (scroll.clientWidth) draw();
   document.fonts?.ready.then(() => {
-    if (!scroll.isConnected) return;
+    if (!scroll.isConnected || !mainChart) return;
     fitDateLabels(scroll);
+    fitTemperatureLabels(scroll,mainChart.curveBands);
     fitDateLabels(mini);
   });
 }

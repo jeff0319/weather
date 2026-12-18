@@ -544,7 +544,7 @@ main>.toolbar{grid-template-columns:34px 34px;gap:6px}
 .range-tools .composite-layer-options{left:auto;right:0}
 .range-tools .composite-layer-picker{position:static}
 .range-tools .composite-layer-picker summary{
-  display:grid;place-items:center;width:30px;height:30px;padding:0;
+  display:flex;align-items:center;gap:4px;height:30px;padding:0 6px;white-space:nowrap;
   color:#c6def1;background:transparent;border:0;border-radius:9px
 }
 .range-tools .composite-layer-picker[open] summary,
@@ -594,11 +594,11 @@ body{min-height:100svh;background-repeat:no-repeat}
 .composite .composite-legend [data-layer-key]{display:inline-flex;align-items:center;gap:4px;color:#d0deeb}
 .composite-legend i{width:11px;border-top:2px solid #ffe36f;border-radius:1px}
 
-[data-layer-key=humidity] i{color:#70afff}
-[data-layer-key=pressure] i{color:#e8a8d4}
-.composite-legend :is([data-layer-key=humidity],[data-layer-key=pressure]) i{
-  width:12px;height:4px;border:0;background:radial-gradient(circle,currentColor 1.2px,transparent 1.4px) 0 0/4px 4px
+.composite-legend i[data-mark=humidity]{
+  width:18px;height:6px;border:0;
+  background:radial-gradient(circle,transparent 1px,#70baff 1.2px 2px,transparent 2.2px) 0 0/6px 6px
 }
+.composite-legend i[data-mark=pressure]{width:15px;border-top:1.5px dashed #d5adff}
 [data-layer-key=wind] i{border-color:#ff767a}
 [data-layer-key=clouds] i{border-color:#eaf2fa}
 .composite-legend [data-layer-key=precipitation] i{
@@ -650,8 +650,4 @@ main footer #updated{text-align:left;margin:0}
 .composite-legend i[data-mark=temperature],.composite-legend i[data-mark=feels]{
   width:20px;height:3px;border:0;border-radius:3px
 }
-.composite-legend i[data-mark=feels]{
-  height:5px;
-  -webkit-mask:radial-gradient(circle,#000 1.5px,transparent 1.8px) 0 0/5px 5px;
-  mask:radial-gradient(circle,#000 1.5px,transparent 1.8px) 0 0/5px 5px
-}
+.composite-legend i[data-mark=feels]{height:1.5px}
