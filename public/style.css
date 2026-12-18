@@ -41,7 +41,17 @@
 .composite-hour-card dd{margin:0;white-space:nowrap}
 @media(max-width:600px){.composite-hour-card dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .composite-hour-card{background:linear-gradient(145deg,#1021399c,#172e4980);border-color:#b5d3f43b;box-shadow:0 8px 24px #091c352d;backdrop-filter:blur(12px);border-radius:15px}
-.composite-chart-frame{position:relative}.composite-chart-frame+.composite-mini{margin-top:6px}
+.composite-chart-frame{
+  position:relative;border-radius:14px;
+  background:linear-gradient(180deg,transparent,#091f392b 22%,#081f3833 74%,transparent);
+  box-shadow:0 2px 18px #04192c0d
+}
+.composite-chart-frame .composite-scroll{border-radius:inherit}
+.composite-chart-frame::after{
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  box-shadow:inset 0 0 0 1px #c5e5ff10,inset 0 0 22px #0a1c3210
+}
+.composite-chart-frame+.composite-mini{margin-top:9px}
 .composite-hour-card{position:absolute;z-index:3;top:8px;left:8px;width:min(390px,calc(100% - 16px));pointer-events:none;background:#10243a73;backdrop-filter:blur(1px);-webkit-backdrop-filter:blur(1px);text-shadow:0 1px 3px #06111f;padding:10px 12px}
 .composite-hour-meta,.composite-hour-group,.composite-hour-primary{display:flex;gap:4px 12px;flex-wrap:wrap;align-items:center}
 .composite-hour-meta{justify-content:space-between;color:#c9d8e9}
@@ -173,8 +183,8 @@
 .hourly-timeline-reading{display:flex;align-items:center;gap:8px;min-width:0}.hourly-timeline-condition{flex:none;white-space:nowrap}.hourly-timeline-condition:empty{display:none}
 .toolbar #locate{flex:none;border:1px solid #a9c9e09c}
 
-.weather-hours span{position:relative;border:0;padding:10px 3px 3px}
-.weather-hours span::before{content:'';position:absolute;inset:0 0 auto;height:7px;background:var(--hour-color);border-block:1px solid #d2e8ff65}
+.weather-hours span{position:relative;border:0;padding:8px 3px 1px}
+.weather-hours span::before{content:'';position:absolute;inset:0 0 auto;height:5px;background:var(--hour-color);border-block:1px solid #d2e8ff65}
 .weather-hours span:first-child::before{border-left:1px solid #d2e8ff65;border-radius:5px 0 0 5px}
 .weather-hours span:last-child::before{border-right:1px solid #d2e8ff65;border-radius:0 5px 5px 0}
 .composite-layer-row{display:flex;align-items:baseline;gap:10px;margin:10px 0 5px}
@@ -209,8 +219,8 @@
 .current-reading-meta #local-time{color:#9fb8ce;font-size:11px}
 .short-rain-profile{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;max-width:420px;gap:3px;margin-top:4px}
 .short-rain-hour{text-align:center;min-width:0;font-variant-numeric:tabular-nums}
-.short-rain-bars{display:flex;justify-content:center;align-items:end;gap:3px;height:32px;border-bottom:1px solid #a0c8e266}
-.short-rain-bars i{display:block;width:4px;border-radius:3px 3px 0 0;background:#38bfe9}
+.short-rain-bars{display:flex;justify-content:center;align-items:end;gap:3px;height:21px;border-bottom:1px solid #a0c8e266}
+.short-rain-bars i{display:block;min-height:1px;width:4px;border-radius:3px 3px 0 0;background:#38bfe9}
 .short-rain-bars [data-kind=snow]{background:#eef7ff}.short-rain-bars [data-kind=total]{background:#a2b9cd}
 .short-rain-hour time,.short-rain-reading{display:block;color:#c5daed;font-size:10px;line-height:1.4}
 
@@ -298,7 +308,7 @@ main>.toolbar{right:max(14px,env(safe-area-inset-right));top:calc(16px + env(saf
 .composite-heading h2{margin:0;font-weight:650;color:#edf6fc}
 .composite-tools button,.composite-layer-picker summary{background:#132a4080;border-color:var(--weather-edge);border-radius:8px;color:#c8dcec}
 .composite-tools button[aria-pressed=true]{border-color:#91cfcb8c;background:#addfdc;color:#173e48}
-.composite .weather-change{color:#d6e8f7;font-size:13px}
+.composite .weather-change{color:#d6e8f7;font-size:12px;line-height:1.4;margin:5px 0 4px}
 .composite .rain-outlook{background:#11283e80;border:1px solid #6ba7cd33;border-radius:9px}
 .composite-legend{color:#c7d9e9}
 .composite-readout{color:var(--weather-muted)}
@@ -530,7 +540,19 @@ main>.toolbar{grid-template-columns:34px 34px;gap:6px}
 .composite .composite-layer-row{align-items:center;gap:9px;margin-top:9px}
 .composite-layer-picker summary{list-style:none}
 .composite-layer-picker summary::-webkit-details-marker{display:none}
-.composite-layer-picker summary::after{content:'⌄';margin-left:4px;color:#a9d9da}
+.range-tools{display:flex;align-items:center;justify-content:space-between;position:relative}
+.range-tools .composite-layer-options{left:auto;right:0}
+.range-tools .composite-layer-picker{position:static}
+.range-tools .composite-layer-picker summary{
+  display:grid;place-items:center;width:30px;height:30px;padding:0;
+  color:#c6def1;background:transparent;border:0;border-radius:9px
+}
+.range-tools .composite-layer-picker[open] summary,
+.range-tools .composite-layer-picker summary:hover{background:#cae7ff1f;color:white}
+.composite-layer-row .composite-legend{width:100%}
+@media(max-width:350px){
+  .composite-heading .composite-tools button{padding-inline:3px}
+}
 .composite .rain-outlook{border:0;background:#0a223947;border-radius:10px}
 .composite .day-actions{gap:8px}
 .composite .day-actions>details{background:#0b20334d;border-color:#a2c8e429;border-radius:13px}
@@ -563,20 +585,33 @@ body{min-height:100svh;background-repeat:no-repeat}
 .composite .weather-hours:has(+.rain-outlook) span{font-size:0;padding:5px 0 0}
 .composite .weather-hours:has(+.rain-outlook) span::before{height:4px}
 .composite .weather-hours:has(+.rain-outlook){margin:5px 0 0;gap:0}
-.composite .rain-outlook{margin:0 0 10px;padding:3px 0 0;background:none}
+.composite .rain-outlook{margin:0 0 6px;padding:3px 0 0;background:none}
 .composite .rain-outlook p{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .composite .short-rain-profile{max-width:none;gap:0;margin:0}
-.composite .short-rain-hour time{margin-top:2px}
+.composite .short-rain-hour time{margin-top:1px}
+.short-rain-hour time,.short-rain-reading{line-height:1.2}
 .short-rain-reading{color:#9fd5ee}
 .composite .composite-legend [data-layer-key]{display:inline-flex;align-items:center;gap:4px;color:#d0deeb}
 .composite-legend i{width:11px;border-top:2px solid #ffe36f;border-radius:1px}
-[data-layer-key=feels] i{border-top:1px dashed #ffe36f}
-[data-layer-key=humidity] i{border-top:1px dashed #70afff}
-[data-layer-key=pressure] i{border-top:1px dashed #e8a8d4}
+
+[data-layer-key=humidity] i{color:#70afff}
+[data-layer-key=pressure] i{color:#e8a8d4}
+.composite-legend :is([data-layer-key=humidity],[data-layer-key=pressure]) i{
+  width:12px;height:4px;border:0;background:radial-gradient(circle,currentColor 1.2px,transparent 1.4px) 0 0/4px 4px
+}
 [data-layer-key=wind] i{border-color:#ff767a}
 [data-layer-key=clouds] i{border-color:#eaf2fa}
-[data-layer-key=precipitation] i{border-color:#39cbff}
-[data-layer-key=daylight] i,[data-layer-key=uv] i{display:none}
+.composite-legend [data-layer-key=precipitation] i{
+  width:4px;height:9px;border:0;border-radius:3px 3px 0 0;background:#26c9f5
+}
+.composite-legend [data-layer-key] i[data-mark=snow]{background:#fff}
+.composite-legend i[data-mark=uv]{
+  width:10px;height:10px;border:0;
+  background:linear-gradient(#a9e397,#a9e397) left bottom/2px 4px,
+    linear-gradient(#ffdf68,#8adf8a) center bottom/2px 7px,
+    linear-gradient(#ff914a,#ffdf68,#8adf8a) right bottom/2px 10px;
+  background-repeat:no-repeat
+}
 .composite .day-actions>details{border-color:transparent;background:#accde509}
 .composite .day-actions>details>summary{justify-content:flex-start;font-weight:500}
 .composite .day-actions>details>summary::after{margin-left:auto}
@@ -610,4 +645,13 @@ main footer #updated{text-align:left;margin:0}
 @media(max-width:400px){
   .composite-hour-card .composite-hour-primary{display:grid;grid-template-columns:1fr 1fr}
   .composite-hour-card .hour-secondary{gap:4px 8px}
+}
+
+.composite-legend i[data-mark=temperature],.composite-legend i[data-mark=feels]{
+  width:20px;height:3px;border:0;border-radius:3px
+}
+.composite-legend i[data-mark=feels]{
+  height:5px;
+  -webkit-mask:radial-gradient(circle,#000 1.5px,transparent 1.8px) 0 0/5px 5px;
+  mask:radial-gradient(circle,#000 1.5px,transparent 1.8px) 0 0/5px 5px
 }
