@@ -31,8 +31,11 @@ const weekend = {...h,
 for (const [width,mini] of [[300,false],[96,true]]) {
   const {svg} = ctx.compositeSvg(weekend,width,mini);
   assert.equal((svg.match(/fill="#6fa79e"/g)||[]).length,2);
-  assert.match(svg,/fill="#e4effa"[^>]*>五/);
-  assert.match(svg,/fill="#d1eee5"[^>]*>六/);
-  assert.match(svg,/fill="#d1eee5"[^>]*>日/);
+  const labels = [...svg.matchAll(/<text data-date-label [^>]*fill="([^"]+)"[^>]*>([^<]+)/g)];
+  assert.deepEqual(labels.map(match => match.slice(1)), [
+    ['#e4effa', mini ? '五18' : '周五 12/18'],
+    ['#d1eee5', mini ? '六19' : '周六 12/19'],
+    ['#d1eee5', mini ? '日20' : '周日 12/20'],
+  ]);
 }
 console.log('Weekend date colors render in the main chart and narrow overview');

@@ -67,22 +67,40 @@ $('locate').onclick=()=>{
     locateStatus('定位失败',true);
   },{timeout:12000,maximumAge:300000});
 };
-function moonPhase(time, offsetSeconds) {
-  // Approximate lunar age from the new moon of 6 January 2000 (UTC).
-  const elapsed = Date.parse(time + 'Z') - offsetSeconds * 1000 - Date.UTC(2000,0,6,18,14);
-  const cycles = elapsed / (29.530588853 * 86400000);
-  const index = Math.round((cycles - Math.floor(cycles)) * 8) % 8;
-  return ['🌑 新月','🌒 娥眉月','🌓 上弦月','🌔 盈凸月','🌕 满月','🌖 亏凸月','🌗 下弦月','🌘 残月'][index];
+function weatherGlyph(code, day, id) {
+  if (!Number.isFinite(code)) return '';
+  const clear = code === 0;
+  const snow = (code >= 71 && code <= 77) || code === 85 || code === 86;
+  const storm = code >= 95;
+  const fog = code === 45 || code === 48;
+  const light = day
+    ? `<circle cx="24" cy="23" r="13" fill="url(#${id}-sun)"/>
+       <circle cx="24" cy="23" r="18" stroke="#ffda79" stroke-width="4" stroke-dasharray="2 12.14" fill="none"/>`
+    : '<path d="M30 6a17 17 0 1 0 10 29A20 20 0 0 1 30 6" fill="#fff0bf"/>';
+  let drops = '';
+  if (storm) drops = '<path d="M24 30h9l-7 8h5L18 48l4-9h-5Z" fill="#ffcf56"/>';
+  else if (fog) drops = '<path d="M7 38h25m-17 5h25" stroke="#cfdeed" stroke-width="3"/>';
+  else if (snow) drops = [14,25,36].map(x => `<path transform="translate(${x} 40)" d="M0-4v8M-3.5-2l7 4m-7 0 7-4" stroke="white" stroke-width="1.8"/>`).join('');
+  else if (code >= 51) drops = '<path d="M15 37l-3 6m13-6-4 9m14-9-3 6" stroke="#64dafa" stroke-width="3.4"/>';
+  return `<svg viewBox="0 0 48 48" aria-hidden="true" stroke-linecap="round">
+    <defs>
+      <linearGradient id="${id}-sun" x2="0" y2="1"><stop stop-color="#fff08b"/><stop offset="1" stop-color="#ffad30"/></linearGradient>
+      <linearGradient id="${id}-cloud" x2=".3" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#bcd4e8"/></linearGradient>
+    </defs>
+    ${clear ? light : code <= 2 || code === 80 ? `<g transform="translate(16 -1) scale(.68)">${light}</g>` : ''}
+    ${clear ? '' : `<path transform="translate(0 ${drops ? 0 : 5})" d="M12 34a10 10 0 0 1-1-20 13 13 0 0 1 25 2 9 9 0 0 1 0 18Z" fill="url(#${id}-cloud)"/>`}
+    <g class="weather-drops">${drops}</g>
+  </svg>`;
 }
 
 function render(){const c=data.current,d=data.daily;const today=todayIndex();
 updateSky(c);
-const low=d.temperature_2m_min?.[today],high=d.temperature_2m_max?.[today];const hasRange=Number.isFinite(low)&&Number.isFinite(high);$('today-range').hidden=!hasRange;const dailyCondition=d.weather_code?.[today];$('today-icon').textContent=Number.isFinite(dailyCondition)?weather(dailyCondition)[0]:'';$('today-condition').textContent=Number.isFinite(dailyCondition)?`今日 ${weather(dailyCondition)[1]}`:'今日';$('today-range-value').textContent=hasRange?`${num(low)}–${num(high)}°C`:'';const nextHour=data.hourly.time.findIndex(time=>time>c.time);const currentRain=Number.isFinite(c.rain)&&Number.isFinite(c.showers)?c.rain+c.showers:null;const [icon,label]=weather(c.weather_code);$('city').textContent=place.name;if(place.autoLocated){const marker=document.createElement('span');marker.className='location-marker';marker.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.7 3.3a1 1 0 0 1 .2 1.1l-7 16a1 1 0 0 1-1.9-.2l-1.4-6.8-6.8-1.4a1 1 0 0 1-.2-1.9l16-7a1 1 0 0 1 1.1.2Z"/></svg>';marker.title='自动定位';marker.setAttribute('aria-label','自动定位');$('city').prepend(marker);}$('address-detail').textContent=[place.district,place.street].filter(Boolean).join(' · ');$('coordinates').hidden=!place.autoLocated;$('coordinates').textContent=place.autoLocated?`${Math.abs(place.latitude).toFixed(4)}°${place.latitude<0?'S':'N'}  ${Math.abs(place.longitude).toFixed(4)}°${place.longitude<0?'W':'E'}`:'';$('region').textContent=[place.admin1,place.country].filter(Boolean).join(' · ');$('local-time').dateTime=c.time;$('local-time').textContent=c.time.slice(5,16).replace('T',' ');$('temperature').textContent=`${num(c.temperature_2m)}°`;$('condition').textContent=label;$('hero-icon').textContent=c.weather_code===0&&c.is_day===0?'🌙':icon;$('hero-icon').parentElement.classList.toggle('warm',c.is_day===1&&Number.isFinite(c.weather_code)&&c.weather_code<=1);$('feels').textContent=`体感 ${num(c.apparent_temperature)}° · 风速 ${num(c.wind_speed_10m*windFactor(),1)} ${windUnit}`;const hour=Math.max(0,(nextHour<0?data.hourly.time.length:nextHour)-1);const pressure=c.pressure_msl??data.hourly.pressure_msl?.[hour];const aqi=data.airCurrent.cn_aqi;
+const low=d.temperature_2m_min?.[today],high=d.temperature_2m_max?.[today];const hasRange=Number.isFinite(low)&&Number.isFinite(high);$('today-range').hidden=!hasRange;const dailyCondition=d.weather_code?.[today];$('today-icon').innerHTML=weatherGlyph(dailyCondition,true,'daily');$('today-condition').textContent=Number.isFinite(dailyCondition)?`今日 ${weather(dailyCondition)[1]}`:'今日';$('today-range-value').textContent=hasRange?`${num(low)}–${num(high)}°C`:'';const nextHour=data.hourly.time.findIndex(time=>time>c.time);const currentRain=Number.isFinite(c.rain)&&Number.isFinite(c.showers)?c.rain+c.showers:null;const [,label]=weather(c.weather_code);$('city').textContent=place.name;if(place.autoLocated){const marker=document.createElement('span');marker.className='location-marker';marker.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.7 3.3a1 1 0 0 1 .2 1.1l-7 16a1 1 0 0 1-1.9-.2l-1.4-6.8-6.8-1.4a1 1 0 0 1-.2-1.9l16-7a1 1 0 0 1 1.1.2Z"/></svg>';marker.title='自动定位';marker.setAttribute('aria-label','自动定位');$('city').prepend(marker);}$('address-detail').textContent=[place.district,place.street].filter(Boolean).join(' · ');$('coordinates').hidden=!place.autoLocated;$('coordinates').textContent=place.autoLocated?`${Math.abs(place.latitude).toFixed(4)}°${place.latitude<0?'S':'N'}  ${Math.abs(place.longitude).toFixed(4)}°${place.longitude<0?'W':'E'}`:'';$('region').textContent=[place.admin1,place.country].filter(Boolean).join(' · ');$('local-time').dateTime=c.time;$('local-time').textContent=c.time.slice(5,16).replace('T',' ');$('temperature').textContent=`${num(c.temperature_2m)}°`;$('condition').textContent=label;$('hero-icon').innerHTML=weatherGlyph(c.weather_code,c.is_day,'current');$('hero-icon').parentElement.classList.toggle('warm',c.is_day===1&&Number.isFinite(c.weather_code)&&c.weather_code<=1);$('feels').textContent=`体感 ${num(c.apparent_temperature)}° · 风速 ${num(c.wind_speed_10m*windFactor(),1)} ${windUnit}`;const hour=Math.max(0,(nextHour<0?data.hourly.time.length:nextHour)-1);const pressure=c.pressure_msl??data.hourly.pressure_msl?.[hour];const aqi=data.airCurrent.cn_aqi;
 const probability=data.hourly.precipitation_probability?.[nextHour];
 const precipitation=[Number.isFinite(probability)?`${num(probability)}%`:'—'];
 if(currentRain>0) precipitation.push(`雨 ${num(currentRain,1)} mm`);
 if(c.snowfall>0) precipitation.push(`雪 ${num(c.snowfall,1)} cm`);
-$('today-stats').replaceChildren();for(const [label,value] of [['气压',Number.isFinite(pressure)?`${num(pressure)} hPa`:'—'],['PM2.5',`${num(data.airCurrent.pm2_5,1)} µg/m³`],['UV',num(data.hourly.uv_index?.[hour],1)],['湿度',`${num(c.relative_humidity_2m)}%`],['云量',`${num(c.cloud_cover)}%`],['月相',moonPhase(c.time,data.utc_offset_seconds ?? 0)],['降水',precipitation.join(' · ')],['AQI',Number.isFinite(aqi)?`${num(aqi)} · ${aqiLabel(aqi)}`:'—']]){const row=document.createElement('div');row.className='stat';row.dataset.metric=label;if(label==='AQI'){row.classList.add('stat-aqi');row.title='中国 AQI（估算）';if(aqi>100)row.classList.add('stat-aqi-elevated');}if(label==='降水'){row.classList.add('stat-precipitation');row.title='本小时降水概率与当前雨雪量';}const a=document.createElement('span'),b=document.createElement('strong');a.textContent=label;b.textContent=value;row.append(a,b);$('today-stats').append(row);}
+$('today-stats').replaceChildren();for(const [label,value] of [['气压',Number.isFinite(pressure)?`${num(pressure)} hPa`:'—'],['PM2.5',`${num(data.airCurrent.pm2_5,1)} µg/m³`],['UV',num(data.hourly.uv_index?.[hour],1)],['湿度',`${num(c.relative_humidity_2m)}%`],['云量',`${num(c.cloud_cover)}%`],['降水',precipitation.join(' · ')],['AQI',Number.isFinite(aqi)?`${num(aqi)} · ${aqiLabel(aqi)}`:'—']]){const row=document.createElement('div');row.className='stat';row.dataset.metric=label;if(label==='AQI'){row.classList.add('stat-aqi');row.title='中国 AQI（估算）';if(aqi>100)row.classList.add('stat-aqi-elevated');}if(label==='降水'){row.classList.add('stat-precipitation');row.title='本小时降水概率与当前雨雪量';}const a=document.createElement('span'),b=document.createElement('strong');a.textContent=label;b.append(value);row.append(a,b);$('today-stats').append(row);}
 $('days').replaceChildren();d.time.forEach((day,i)=>{const b=document.createElement('button');b.className='day';b.setAttribute('aria-pressed',String(i===selected));b.innerHTML=`<span>${dateLabel(day,i)}</span><span class="date">${day.slice(5).replace('-',' / ')}</span><span class="icon">${weather(d.weather_code[i])[0]}</span><span class="range">${num(d.temperature_2m_max[i])}° <small>${num(d.temperature_2m_min[i])}°</small></span><span class="rain">降水 ${num(d.precipitation_probability_max[i])}%</span>`;b.onclick=()=>{selected=i;selectedHour=null;renderDay();b.scrollIntoView({behavior:'smooth',block:'nearest',inline:'nearest'});};$('days').append(b);});renderDay();$('weather').hidden=false;renderComposite(data);}
 let W=1000;
 const L=44,R=48,TOP=16,BOTTOM=130;
