@@ -56,7 +56,9 @@ function updateSky(current, location, forecast) {
   canvas.dataset.weather = key;
   canvas.stop?.();
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  const celestialCanvas = document.getElementById('celestial-sky');
+  const celestialContext = celestialCanvas.getContext('2d');
+  if (!ctx || !celestialContext) return;
   const colors = {
     clear: ['#11639e','#61b4da','#101e49','#354b78'],
     cloudy: ['#43627e','#8297a8','#162840','#374d63'],
@@ -98,6 +100,18 @@ function updateSky(current, location, forecast) {
   const clamp = value => Math.max(0,Math.min(1,value));
   const degrees = radians => radians*180/Math.PI;
   let astronomy, astronomyMinute;
+  let celestialWidth=0, celestialHeight=0, celestialScale=0;
+  function resizeCelestial() {
+    const w=celestialCanvas.clientWidth, h=celestialCanvas.clientHeight;
+    const scale=Math.min(devicePixelRatio,2);
+    if (w === celestialWidth && h === celestialHeight && scale === celestialScale) return;
+    celestialWidth=w;
+    celestialHeight=h;
+    celestialScale=scale;
+    celestialCanvas.width=Math.round(w*scale);
+    celestialCanvas.height=Math.round(h*scale);
+    celestialContext.setTransform(scale,0,0,scale,0,0);
+  }
   function drawCelestialSky() {
     const now = new Date();
     const minute = Math.floor(now.getTime()/60000);
@@ -120,7 +134,7 @@ function updateSky(current, location, forecast) {
     const sunAltitude = degrees(sun.altitude);
     const horizon = Math.min(height*.43,390);
     const xFor = body => width*(.5+.36*Math.sin(body.azimuth));
-    const yFor = body => horizon-(horizon-28)*clamp(degrees(body.altitude)/90);
+
     const transmission = (1-clamp(cover))**1.35;
     const weatherLight = rain || snow || storm ? .12 : 1;
     const twilightLight = (1-clamp(lowCloud))**1.4*(1-.55*clamp(midCloud))*(.55+.45*clamp(highCloud));
@@ -141,6 +155,18 @@ function updateSky(current, location, forecast) {
       ctx.fillStyle = `rgba(242,248,255,${transmission*.6*clamp((-sunAltitude-6)/8)})`;
       for (const star of particles) ctx.fillRect(star.x*width,star.y*horizon,star.z*1.5,star.z*1.5);
     }
+    resizeCelestial();
+    drawSunAndMoon(astronomy,transmission,weatherLight);
+  }
+
+  function drawSunAndMoon({sun,moon,illumination},transmission,weatherLight) {
+    const ctx=celestialContext, width=celestialWidth, height=celestialHeight;
+    if (!width || !height) return;
+    ctx.clearRect(0,0,width,height);
+    const sunAltitude=degrees(sun.altitude);
+    const xFor=body=>width*(.5+.36*Math.sin(body.azimuth));
+    const horizon=Math.max(20,height-24);
+    const yFor=body=>horizon-(horizon-20)*clamp(degrees(body.altitude)/90);
     if (sunAltitude > -.3 && transmission > .03) {
       const x=xFor(sun), y=yFor(sun);
       const glow=ctx.createRadialGradient(x,y,0,x,y,130);
@@ -244,10 +270,16 @@ function updateSky(current, location, forecast) {
     if (motion.matches) paint(1000);
     if (!motion.matches && !document.hidden) frame = requestAnimationFrame(animate);
   }
+  const heroObserver = new ResizeObserver(() => {
+    resizeCelestial();
+    if (astronomy) drawSunAndMoon(astronomy,(1-clamp(cover))**1.35,rain || snow || storm ? .12 : 1);
+  });
+  heroObserver.observe(celestialCanvas);
   window.addEventListener('resize',resizeSky);
   document.addEventListener('visibilitychange',updatePlayback);
   motion.addEventListener('change',updatePlayback);
   canvas.stop = () => {
+    heroObserver.disconnect();
     cancelAnimationFrame(frame);
     window.removeEventListener('resize',resizeSky);
     document.removeEventListener('visibilitychange',updatePlayback);

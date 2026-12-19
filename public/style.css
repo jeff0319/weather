@@ -574,8 +574,9 @@ body{min-height:100svh;background-repeat:no-repeat}
 .hero #today-stats{justify-content:space-between;max-width:245px;width:100%;column-gap:4px}
 .hero #today-stats .stat strong{font-variant-numeric:tabular-nums}
 .composite{
-  background:linear-gradient(#102b4212,#102b4245 250px,#102a426e 630px,#13294098);
-  border-color:#d4ecff12;box-shadow:none
+  background:linear-gradient(180deg,transparent 0,#102b4212 24px,#102b4245 250px,#102a426e 630px,#13294098);
+  border:0;padding-top:14px;padding-bottom:13px;overflow:clip;
+  box-shadow:inset 0 0 0 1px #d9edff28,inset 0 1px #eff8ff1f;
 }
 .composite .weather-hours:has(+.rain-outlook) span{font-size:0;padding:4px 0 0}
 .composite .weather-hours:has(+.rain-outlook) span::before{height:3px}
@@ -671,3 +672,10 @@ main footer #updated{text-align:left;margin:0}
 .hero #today-stats .stat-precipitation strong{white-space:normal;overflow-wrap:normal}
 .hero #today-stats .stat-precipitation [data-metric="雨"] strong{color:#a9e6ff}
 .hero #today-stats .stat-precipitation [data-metric="雪"] strong{color:#fff}
+
+.hero{position:relative;isolation:isolate}
+#celestial-sky{
+  position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1;
+  -webkit-mask-image:linear-gradient(180deg,transparent,#000 10px,#000 calc(100% - 8px),transparent);
+  mask-image:linear-gradient(180deg,transparent,#000 10px,#000 calc(100% - 8px),transparent)
+}
