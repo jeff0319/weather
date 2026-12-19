@@ -43,7 +43,7 @@ for (const [now,day] of [[winterNoon,true],[lunarMidnight,false]]) {
     moveTo(x,y){paths.push([[x,y]]);},lineTo(x,y){paths.at(-1).push([x,y]);},
   };
   center.x+=12;
-  ctx.drawSkyTrack(canvas,passage,peak,362,180,titleGap,[],center,day);
+  ctx.drawSkyTrack(canvas,passage,peak,362,180,titleGap,center,day);
   assert.equal(paths.length,2);
   for (const path of paths) {
     assert.deepEqual(path[0],[center.x,center.y]);
@@ -52,8 +52,54 @@ for (const [now,day] of [[winterNoon,true],[lunarMidnight,false]]) {
   assert.ok(paths[0].at(-1)[0]<center.x && paths[1].at(-1)[0]>center.x);
 }
 assert.equal(ctx.skyPassage(lunarMidnight,32.06,118.78,true),null);
-assert.equal(ctx.skyPassage(new Date('2026-06-21T12:00Z'),85,0,true),null);
+const polar=ctx.skyPassage(new Date('2026-06-21T12:00Z'),85,0,true);
+assert.ok(polar.samples.every(sample=>sample.altitude>0),'polar daylight must not show a false sunset');
 console.log('Solar and overnight lunar tracks meet at the disc and stop at the horizon');
+
+const skyAt=time=>ctx.skyBodies(new Date(time+'+08:00'),32.06,118.78);
+const together=skyAt('2026-12-19T16:00');
+const newMoon=skyAt('2026-12-09T12:00');
+assert.ok(newMoon.illumination.fraction<.015);
+for (const sky of [together,newMoon]) {
+  const items=ctx.skyLayout(sky,362,180,titleGap,[]);
+  assert.equal(items.length,2);
+  const [sun,moon]=items;
+  assert.ok(sun.solar && !moon.solar);
+  assert.ok(Math.hypot(sun.center.x-moon.center.x,sun.center.y-moon.center.y)>sun.radius+moon.radius);
+  const strokes=[];
+  ctx.drawSkyTracks({
+    globalAlpha:1,save(){},restore(){},beginPath(){},stroke(){strokes.push(this.globalAlpha);},
+    createLinearGradient:()=>({addColorStop(){}}),setLineDash(){},moveTo(){},lineTo(){},arc(){},fill(){},
+  },items,362,180,[]);
+  assert.equal(strokes.length,4,'both tracks need a past and future even at new moon');
+}
+const midday=skyAt('2026-12-19T12:00'),night=skyAt('2026-12-24T23:30');
+assert.ok(midday.solar && !midday.lunar);
+assert.ok(!night.solar && night.lunar);
+const near=ctx.skyRadii(night.now,night.moon,362),far=ctx.skyRadii(newMoon.now,newMoon.moon,362);
+assert.ok(near.lunar>far.lunar && near.lunar/near.solar<1.15);
+assert.ok(ctx.skyClarity(.5,.5,0,0,false)<ctx.skyClarity(.5,0,0,.5,false));
+assert.equal(ctx.skyClarity(1,1,1,1,true),0);
+assert.equal(ctx.skyClarity(.9,0,0,.9,false),0);
+const hidden=ctx.skyLayout(together,362,180,titleGap,[],0,24000);
+assert.equal(hidden.length,2);
+assert.ok(hidden.every(body=>body.light.opacity===0));
+const cloudStrokes=[];
+ctx.drawSkyTracks({
+  globalAlpha:1,save(){},restore(){},beginPath(){},stroke(){cloudStrokes.push(this.globalAlpha);},
+  createLinearGradient:()=>({addColorStop(){}}),setLineDash(){},moveTo(){},lineTo(){},
+  arc(){assert.fail('hidden discs must not cut holes in the tracks');},
+},hidden,362,180,[]);
+assert.equal(cloudStrokes.length,4);
+ctx.drawSkyBodies({save(){assert.fail('hidden discs must not leave a silhouette');}},together,hidden);
+assert.equal(ctx.skyLight(newMoon,false,1,24000).opacity,0);
+assert.equal(ctx.skyLight(together,true,1,100).opacity,0);
+for (const solar of [true,false]) {
+  const visible=angle=>ctx.skyLight({...night,[solar?'sun':'moon']:{altitude:angle*Math.PI/180}},solar,1,24000);
+  assert.ok(visible(2).rgb[2]<visible(12).rgb[2] && visible(12).rgb[2]<visible(60).rgb[2]);
+}
+assert.ok(near.lunar<10 && near.solar<10);
+console.log('Independent Sun and Moon visibility, angular sizes and layered cloud cover passed');
 
 for (const [width,height] of [[1080,320],[1080,285],[670,415]]) {
   const chart = {clientWidth:width,clientHeight:height,viewBox:{baseVal:{width:1080,height:392}}};
