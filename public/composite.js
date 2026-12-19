@@ -1,65 +1,126 @@
 /* Shared hourly timeline; snow keeps its native cm scale, rain uses mm. */
 function compositeRain(h,i){return Number.isFinite(h.rain?.[i])&&Number.isFinite(h.showers?.[i])?h.rain[i]+h.showers[i]:null;}
-function sunshineLayer(durations, cloudCover, step, id, mini) {
-  const center = mini ? 13 : 29;
-  const depth = mini ? 62 : 190;
-  let artwork = `<defs>
-    <radialGradient id="${id}-sunfall">
-      <stop stop-color="#ffdb83" stop-opacity=".82"/>
-      <stop offset=".45" stop-color="#ffda82" stop-opacity=".48"/>
-      <stop offset=".78" stop-color="#ffe1a1" stop-opacity=".12"/>
-      <stop offset="1" stop-color="#ffebbb" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="${id}-sunhalo">
-      <stop stop-color="#fff09a" stop-opacity="1"/>
-      <stop offset=".43" stop-color="#ffd454" stop-opacity=".82"/>
-      <stop offset="1" stop-color="#ffbd32" stop-opacity="0"/>
-    </radialGradient></defs>`;
+// Use total cover for geometry and the cloud layers for optical density only.
+function cloudSample(h,i) {
+  const fraction = value => Number.isFinite(value) ? Math.max(0,Math.min(1,value/100)) : 0;
+  const cover = fraction(h.cloud_cover?.[i]);
+  const low = fraction(h.cloud_cover_low?.[i]), mid = fraction(h.cloud_cover_mid?.[i]);
+  const high = fraction(h.cloud_cover_high?.[i]);
+  const density = low+mid+high ? (low+.76*mid+.44*high)/(low+mid+high) : .8;
+  return {cover, density};
+}
+
+function cloudRibbon(samples,step,id,mini,center,radius) {
+  const width = step*samples.length;
+  let outline = '', run = [], stops = '';
+  function finish() {
+    if (!run.length) return;
+    // Round the shoulders without overshooting local maxima or bridging a clear hour.
+    const points = [[run[0][0]-step/2,0],...run,[run.at(-1)[0]+step/2,0]];
+    function edge(points,sign) {
+      const slopes = points.map(([x,y],i) => {
+        const prev = points[i-1], next = points[i+1];
+        if (!prev || !next) return 0;
+        const a = (y-prev[1])/(x-prev[0]), b = (next[1]-y)/(next[0]-x);
+        return a*b > 0 ? 2*a*b/(a+b) : 0;
+      });
+      const xy = (x,y) => x.toFixed(2)+' '+(center+sign*y).toFixed(2);
+      return points.slice(1).map(([x,y],i) => {
+        const [px,py] = points[i], dx = (x-px)/3;
+        return 'C'+xy(px+dx,py+slopes[i]*dx)+' '+xy(x-dx,y-slopes[i+1]*dx)+' '+xy(x,y);
+      }).join('');
+    }
+    outline += 'M'+points[0][0]+' '+center+edge(points,-1)+edge(points.reverse(),1)+'Z';
+    run = [];
+  }
+  samples.forEach(({cover,density},i) => {
+    const opacity = cover ? (.18+.82*Math.sqrt(cover))*(.52+.48*density) : 0;
+    stops += `<stop offset="${(i+.5)/samples.length}" stop-color="white" stop-opacity="${opacity.toFixed(3)}"/>`;
+    if (cover) run.push([(i+.5)*step,radius*cover]);
+    else finish();
+  });
+  finish();
+  if (!outline) return '';
+  return `<defs>
+    <linearGradient id="${id}-cloud-density">${stops}</linearGradient>
+    <mask id="${id}-cloud-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${center*2}">
+      <rect width="${width}" height="${center*2}" fill="url(#${id}-cloud-density)"/>
+    </mask>
+    <linearGradient id="${id}-cloud-volume" x2="0" y2="1">
+      <stop stop-color="#f7fcff" stop-opacity=".54"/>
+      <stop offset=".48" stop-color="#e4efff" stop-opacity=".29"/>
+      <stop offset="1" stop-color="#afcbe9" stop-opacity=".18"/>
+    </linearGradient>
+    <path id="${id}-cloud-shape" d="${outline}" stroke-linejoin="round"/>
+  </defs><g mask="url(#${id}-cloud-mask)">
+    <use href="#${id}-cloud-shape" fill="none" stroke="#daefff" stroke-width="${mini?2:4}" stroke-opacity=".09"/>
+    <use href="#${id}-cloud-shape" fill="url(#${id}-cloud-volume)" stroke="#f1f8ff" stroke-opacity=".88" stroke-width="${mini ? .85 : 1.3}"/>
+  </g>`;
+}
+
+// Sample the midpoint of the preceding hour, once per forecast rather than per zoom.
+function sunshineAngles(h,latitude,longitude,offsetSeconds=0) {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
+  return h.time.map((time,i) => {
+    if (!(h.sunshine_duration?.[i]>0)) return null;
+    const date = new Date(Date.parse(time+'Z')-(offsetSeconds+1800)*1000);
+    const {altitude,azimuth} = SunCalc.getPosition(date,latitude,longitude);
+    return {altitude:altitude*180/Math.PI, afternoon:azimuth>0};
+  });
+}
+
+function sunshineLayer(durations, clouds, angles, step, id, mini) {
+  const center = mini ? 14 : 33, depth = mini ? 58 : 172;
+  const tones = ['#ffb35f','#ffd366','#fff0a0'];
+  let artwork = '<defs>'+tones.map((color,i) => `
+    <radialGradient id="${id}-light-${i}">
+      <stop stop-color="${color}"/><stop offset=".42" stop-color="${color}" stop-opacity=".58"/>
+      <stop offset=".8" stop-color="${color}" stop-opacity=".1"/><stop offset="1" stop-color="${color}" stop-opacity="0"/>
+    </radialGradient>`).join('')+'</defs>';
+  const stops = [];
   let start = 0;
-  while (start < durations.length) {
-    if (!(Number.isFinite(durations[start]) && durations[start] > 0)) {
-      start++;
+  for (let i=0; i<=durations.length; i++) {
+    const duration = durations[i];
+    if (!Number.isFinite(duration) || duration<=0) {
+      if (stops.length) {
+        const name = id+'-sun-'+start, width = (i-start)*step;
+        const cx = start*step+width/2;
+        artwork += `<defs><linearGradient id="${name}">
+          <stop stop-color="#ffbe48" stop-opacity="0"/>${stops.map(({color,strength},j) =>
+            `<stop offset="${(j+.5)/stops.length}" stop-color="${color}" stop-opacity="${strength.toFixed(3)}"/>`).join('')}
+          <stop offset="1" stop-color="#ffbe48" stop-opacity="0"/>
+        </linearGradient></defs>
+        <ellipse cx="${cx}" cy="${center}" rx="${width/2}" ry="${mini?2.5:3.2}" fill="url(#${name})"/>`;
+        stops.length = 0;
+      }
+      start = i+1;
       continue;
     }
-    let end = start;
-    const stops = [];
-    while (Number.isFinite(durations[end]) && durations[end] > 0) {
-      stops.push(Math.min(1, durations[end] / 3600));
-      end++;
+    const {cover,density} = clouds[i] || {cover:0,density:0};
+    const strength = Math.min(1,duration/3600)*(1-.88*cover*cover*density);
+    const {altitude,afternoon} = angles[i] || {altitude:24,afternoon:false};
+    const tone = altitude>30 ? 2 : altitude>12 ? 1 : 0;
+    const x = (i+.5)*step, reach = depth*(.68+.32*strength);
+    const light = `url(#${id}-light-${tone})`;
+    const lean = (afternoon?-1:1)*Math.min(step*.55,reach*.075);
+    const pool = (dx,dy,rx,ry,gain) => {
+      const opacity = Math.min(1,strength*gain*step/rx);
+      artwork += `<ellipse cx="${x+dx}" cy="${center+dy}" rx="${rx}" ry="${ry}" opacity="${opacity.toFixed(3)}" fill="${light}"/>`;
+    };
+    pool(0,0,step*1.15+(mini?1:3),mini?5:10,.88);
+    pool(lean*.3,reach*.13,step*1.6+reach*.054,reach*.25,.36);
+    pool(lean,reach*.4,step*2.1+reach*.18,reach*.6,.32);
+    if (!mini && step>3) {
+      // Narrow oblique highlights stay tied to the hour as the chart pans.
+      const tilt = (afternoon?1:-1)*(3+4*Math.cos(i*1.7));
+      artwork += `<ellipse transform="translate(${x} ${center}) rotate(${tilt})" cy="${reach*.31}"
+        rx="${step*.92}" ry="${reach*.39}" opacity="${(.062*strength).toFixed(3)}" fill="${light}"/>`;
     }
-    const left = start * step;
-    const width = (end - start) * step;
-    const name = `${id}-sun-${start}`;
-    const hourStops = stops.map((opacity, i) =>
-      `<stop offset="${(i + .5) / stops.length}" stop-color="white" stop-opacity="${opacity}"/>`
-    ).join('');
-    // Overlapping soft pools widen with distance from each sunlit hour.
-    for (let hour = start; hour < end; hour++) {
-      const cover = cloudCover[hour];
-      const fraction = Number.isFinite(cover) ? Math.min(100, Math.max(0, cover)) / 100 : 0;
-      const transmission = 1 - 0.65 * fraction * fraction;
-      const strength = stops[hour - start] * transmission;
-      const reach = depth * (0.72 + 0.28 * transmission);
-      for (const [distance, radius, gain] of [[0.12, 0.24, 0.47], [0.32, 0.38, 0.41], [0.58, 0.46, 0.26]]) {
-        const spread = step * (1.2 + distance) + reach * distance * 0.28;
-        const opacity = strength * gain * step / spread;
-        artwork += `<ellipse cx="${(hour + 0.5) * step}" cy="${center + reach * distance}"
-          rx="${spread}" ry="${reach * radius}" opacity="${opacity}" fill="url(#${id}-sunfall)"/>`;
-      }
-    }
-    artwork += `<defs><linearGradient id="${name}-hours">
-      <stop stop-color="white" stop-opacity="0"/>${hourStops}
-      <stop offset="1" stop-color="white" stop-opacity="0"/>
-    </linearGradient><mask id="${name}-mask">
-      <rect x="${left}" y="0" width="${width}" height="${center + depth}" fill="url(#${name}-hours)"/>
-    </mask></defs><g mask="url(#${name}-mask)">
-      <ellipse cx="${left + width / 2}" cy="${center}" rx="${width / 2}" ry="${mini ? 4 : 8}" fill="url(#${id}-sunhalo)"/>
-      <ellipse cx="${left + width / 2}" cy="${center}" rx="${width / 2}" ry="${mini ? 2 : 3.8}" fill="url(#${id}-sunhalo)"/>
-    </g>`;
-    start = end;
+    stops.push({color:tones[tone],strength});
   }
   return artwork;
 }
+
 function seriesPath(values, x, y) {
   let path = '';
   let connected = false;
@@ -130,12 +191,53 @@ function rainOutlook(h, now) {
 }
 
 const uvBands = [
-  {max:3, color:'#85dfa2', label:'低'},
+  {max:3, color:'#60f99b', label:'低'},
   {max:6, color:'#ffe052', label:'中等'},
   {max:8, color:'#ffab55', label:'高'},
   {max:11, color:'#ff6767', label:'很高'},
   {max:Infinity, color:'#d4a0ff', label:'极高'},
 ];
+
+// Fixed, gently compressed scale keeps low winter readings legible across forecasts.
+function uvRatio(value) {
+  return Math.pow(Math.min(13,Math.max(0,value))/13,.68);
+}
+
+function ultravioletLayer(h,step,id,mini,base) {
+  const y = base-(mini?4:9), height = mini?9:19;
+  const stroke = Math.min(mini ? .72 : 1.12,step*.42);
+  const colors = uvBands.map(({color,max},i) => {
+    const from = i ? uvBands[i-1].max : 0;
+    return `<stop offset="${uvRatio(from)}" stop-color="${color}" stop-opacity="${i?1:.64}"/>
+      <stop offset="${uvRatio(max)}" stop-color="${color}"/>`;
+  }).join('');
+  const gradient = (name,scale) => `<linearGradient id="${id}-uv-${name}" gradientUnits="userSpaceOnUse"
+    x1="0" x2="0" y1="${y}" y2="${y-height*scale}">${colors}</linearGradient>`;
+  const wetAt = i => compositeRain(h,i)>0 || h.snowfall?.[i]>0;
+  const wetScale = .28;
+  let bars = '';
+  (h.uv_index || []).forEach((uv,i) => {
+    if (!Number.isFinite(uv) || uv<=0) return;
+    const wet = wetAt(i), x = (i+.5+(wet ? .46 : 0))*step;
+    const lineWidth = wet ? Math.min(stroke,step*.15) : stroke;
+    const band = uvBands.find(band => uv<band.max);
+    const top = value => y-height*uvRatio(value)*(wet?wetScale:1);
+    const tip = top(uv);
+    bars += `<g><title>紫外线指数 ${uv.toFixed(1)} · ${band.label}</title>
+      <path d="M${x} ${y}V${tip}" stroke="url(#${id}-uv-${wet?'wet':'dry'})" stroke-width="${lineWidth}" stroke-linecap="round"/>`;
+    if (!wet && !mini && uv>=6) bars += `<circle cx="${x}" cy="${tip}" r="${stroke*1.75}" fill="${band.color}" opacity=".16"/>`;
+    if (!wet) bars += `<circle cx="${x}" cy="${tip}" r="${lineWidth*.6}" fill="${band.color}"/>`;
+    bars += '</g>';
+    // At close zoom, visually connect adjacent dry hours with lighter fine strokes.
+    const next = h.uv_index[i+1];
+    if (mini || wet || step<9 || !Number.isFinite(next) || next<=0 || wetAt(i+1)) return;
+    const count = Math.min(8,Math.round(step/5));
+    let between = '';
+    for (let j=1;j<count;j++) between += `M${x+step*j/count} ${y}V${top(uv+(next-uv)*j/count)}`;
+    bars += `<path aria-hidden="true" d="${between}" stroke="url(#${id}-uv-dry)" stroke-linecap="round" stroke-width=".8" opacity=".72"/>`;
+  });
+  return bars ? `<defs>${gradient('dry',1)}${gradient('wet',wetScale)}</defs>${bars}` : '';
+}
 
 function shortWeekday(time) {
   const day = new Date(time.slice(0,10) + 'T00:00:00Z').getUTCDay();
@@ -202,9 +304,10 @@ function lunarPeriods(times, latitude, longitude, offsetSeconds) {
 
 // Fixed Celsius stops shared by both curves and their extrema labels.
 const temperatureStops = [
-  [-20, '#ce9cff'], [-8, '#949aff'], [-3, '#66adff'], [0, '#66dcff'],
-  [2, '#69efc3'], [5, '#d4ef82'], [9, '#ffe36f'], [16, '#ffc268'],
-  [24, '#ff9d60'], [32, '#ff7666'], [40, '#ff5294'],
+  [-27, '#dba3ff'], [-13, '#ad9bff'], [-5, '#829fff'], [0, '#67caff'],
+  [5, '#62e2ef'], [9, '#62e5d4'], [18, '#7be6a4'], [22, '#abe884'],
+  [26, '#d8eb77'], [29, '#ffda69'], [32, '#ffad60'], [38, '#ff6868'],
+  [46, '#ff569f'],
 ];
 
 function temperatureColor(value) {
@@ -231,7 +334,7 @@ function temperatureGradient(min,max) {
   return `linear-gradient(90deg,${colors.join(',')})`;
 }
 
-function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h.time.length,daily=null,layers=new Set(Object.keys(chartLayers)),offsetSeconds=0,moonPeriods=[]){
+function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h.time.length,daily=null,layers=new Set(Object.keys(chartLayers)),offsetSeconds=0,moonPeriods=[],sunAngles=[]){
   const n=h.time.length,step=width/n,height=mini?144:392,base=mini?109:338,top=mini?42:106;
   const start = Math.max(0, Math.floor(startHour));
   const end = Math.min(n, Math.ceil(startHour + visibleHours));
@@ -382,27 +485,11 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     }
 
   });
-  if (layers.has('sunshine')) s += sunshineLayer(h.sunshine_duration || [], h.cloud_cover || [], step, id, mini);
   const cloudCenter = mini ? 23 : 49;
-  const cloudRadius = mini ? 4.5 : 10;
-  let cloud = [];
-  function finishCloud() {
-    if (!cloud.length) return;
-    const left = cloud[0] * step;
-    const right = (cloud[cloud.length - 1] + 1) * step;
-    const edge = (i, side) => `${tx(i)},${cloudCenter + side * cloudRadius * h.cloud_cover[i] / 100}`;
-    const upper = cloud.map(i => edge(i, -1));
-    const lower = cloud.slice().reverse().map(i => edge(i, 1));
-    const points = [`${left},${cloudCenter}`, ...upper, `${right},${cloudCenter}`, ...lower];
-    if (layers.has('clouds')) s += `<path d="M${points.join('L')}Z" fill="#f4f8ff20" stroke="#eef6ff" stroke-width="${mini ? 1 : 1.8}" stroke-linejoin="round"/>`;
-    cloud = [];
-  }
-  h.time.forEach((_, i) => {
-    const cover = h.cloud_cover?.[i];
-    if (Number.isFinite(cover) && cover > 0) cloud.push(i);
-    else finishCloud();
-  });
-  finishCloud();
+  const cloudRadius = mini ? 4 : 9;
+  const clouds = h.time.map((_,i)=>cloudSample(h,i));
+  if (layers.has('sunshine')) s += sunshineLayer(h.sunshine_duration || [], clouds, sunAngles, step, id, mini);
+  if (layers.has('clouds')) s += cloudRibbon(clouds,step,id,mini,cloudCenter,cloudRadius);
   if ((layers.has('temperature') || layers.has('feels')) && values.length && lo <= 0 && hi >= 0) {
     const zeroY = ty(0);
     s += `<path d="M0 ${zeroY}H${width}" stroke="#fff" stroke-opacity=".58" stroke-width=".75" stroke-dasharray="3 5"><title>0°C</title></path>`;
@@ -410,7 +497,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   s += moonIcons;
   const temperatureClip = id + '-temperature-clip';
   s += `<defs><clipPath id="${temperatureClip}"><rect x="0" y="${top-2}" width="${width}" height="${base-top+2}"/></clipPath></defs><g clip-path="url(#${temperatureClip})">`;
-  let segment=[];const flushTemp=()=>{if(!segment.length)return;const d=segment.map(i=>`${tx(i)},${ty(h.temperature_2m[i])}`).join('L');s+=`<path d="M${tx(segment[0])},${base}L${d}L${tx(segment[segment.length-1])},${base}Z" fill="url(#${id}-temp)" mask="url(#${id}-fill)"/><path d="M${d}" fill="none" stroke="url(#${id}-temp)" stroke-width="${mini?2:3.5}" stroke-linejoin="round"/>`;segment=[];};
+  let segment=[];const flushTemp=()=>{if(!segment.length)return;const d=segment.map(i=>`${tx(i)},${ty(h.temperature_2m[i])}`).join('L');s+=`<path d="M${tx(segment[0])},${base}L${d}L${tx(segment[segment.length-1])},${base}Z" fill="url(#${id}-temp)" mask="url(#${id}-fill)"/><path d="M${d}" fill="none" stroke="url(#${id}-temp)" stroke-width="${mini?2:2.8}" stroke-linejoin="round"/>`;segment=[];};
   if (layers.has('temperature')) h.time.forEach((_,i)=>{if(Number.isFinite(h.temperature_2m[i]))segment.push(i);else flushTemp();});flushTemp();
   if (layers.has('feels')) {
     const path = seriesPath(h.apparent_temperature || [],tx,ty);
@@ -458,9 +545,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     windGaps += `<circle cx="${x}" cy="${y}" r="${6 * scale + 1.5}" fill="black"/>`;
     windArrows += `<path d="M0 -6L3.5 4L0 2L-3.5 4Z" transform="translate(${x} ${y}) rotate(${direction+180}) scale(${scale})" fill="${windColor}"><title>风速 ${(speed*windFactor()).toFixed(1)} ${windUnit}，风从 ${direction}° 来</title></path>`;
   });
-  const uvBase = base - (mini ? 4 : 9);
-  const uvHeight = mini ? 8 : 17;
-  const uvScale = Math.max(3, ...(h.uv_index || []).filter(Number.isFinite));
+  if (layers.has('uv')) s += ultravioletLayer(h,step,id,mini,base);
   const arms = Array.from({length:6}, (_, arm) =>
     `<path transform="rotate(${arm*60})" d="M0 0V-5M-1.5 -3.9L0 -2.6L1.5 -3.9"/>`
   ).join('');
@@ -468,23 +553,6 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   let lastIconRight = -Infinity, previousType = '';
   h.time.forEach((t,i)=>{
     const rain=compositeRain(h,i),snow=h.snowfall?.[i];
-    const uv = h.uv_index?.[i];
-    if (layers.has('uv') && Number.isFinite(uv) && uv > 0) {
-      const wet = rain > 0 || snow > 0;
-      const bar = uvHeight * uv / uvScale * (wet ? 0.25 : 1);
-      const uvX = wet ? tx(i) + step * 0.46 : tx(i);
-      const stroke = Math.min(step * (wet ? 0.08 : 0.18), mini ? 0.48 : 0.85);
-      const band = uvBands.find(band => uv < band.max);
-      s += `<g><title>紫外线指数 ${uv.toFixed(1)} · ${band.label}</title>`;
-      let lower = 0;
-      for (const {max, color} of uvBands) {
-        const upper = Math.min(max, uv);
-        s += `<line x1="${uvX}" x2="${uvX}" y1="${uvBase-bar*lower/uv}" y2="${uvBase-bar*upper/uv}" stroke="${color}" stroke-width="${stroke}"/>`;
-        if (upper === uv) break;
-        lower = upper;
-      }
-      s += '</g>';
-    }
     if (!layers.has('precipitation')) return;
     const mixed = rain > 0 && snow > 0;
     const barWidth = step * (mixed ? 0.36 : 0.78);
@@ -505,7 +573,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     const scale = Math.max(rainScale, snowScale);
     const left = tx(i) - offset - 5 * scale;
     if (type && (type !== previousType || left >= lastIconRight + 2 * scale)) {
-      const y = cloudCenter + cloudRadius * (h.cloud_cover?.[i] || 0) / 100 + 7 * scale;
+      const y = cloudCenter + cloudRadius * clouds[i].cover + 7 * scale;
       if (rain > 0) s += `<path transform="translate(${tx(i)-offset} ${y}) scale(${rainScale})" d="M0 -5C-1 -3 -3.7 .2 -3.7 2A3.7 3.7 0 0 0 3.7 2C3.7 .2 1 -3 0 -5Z" fill="#43cafa"/>`;
       if (snow > 0) s += `<use href="#${id}-flake" transform="translate(${tx(i)+offset} ${y}) scale(${snowScale})"/>`;
       lastIconRight = tx(i) + offset + 5 * scale;
@@ -521,6 +589,10 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
         if (!Number.isFinite(value)) return;
         const day = h.time[i].slice(0,10);
         const extremes = days.get(day) || {high:i, low:i};
+        // Prefer an on-screen occurrence when an extremum lasts several hours.
+        const inView = i >= start && i < end;
+        if (inView && extremes.high < start && value === series[extremes.high]) extremes.high=i;
+        if (inView && extremes.low < start && value === series[extremes.low]) extremes.low=i;
         if (value > series[extremes.high]) extremes.high = i;
         if (value < series[extremes.low]) extremes.low = i;
         days.set(day,extremes);
@@ -532,7 +604,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
           const value = series[i];
           const color = temperatureColor(value);
           if (i < start || i >= end || value < lo || value > hi) continue;
-          s += `<text data-thermal-label="${offset}" x="${tx(i)}" y="${ty(value)+offset}" text-anchor="middle" fill="${color}" font-weight="500" fill-opacity="${feels ? .86 : 1}" font-size="${feels ? 11 : 12}">${value.toFixed(1)}°</text>`;
+          s += `<text data-thermal-label="${offset}" data-series="${feels ? 'feels' : 'temperature'}" data-day="${h.time[i].slice(0,10)}" paint-order="stroke" stroke="#142c44" stroke-opacity=".84" stroke-linejoin="round" x="${tx(i)}" y="${ty(value)+offset}" text-anchor="middle" fill="${color}" font-weight="500" fill-opacity="${feels ? .86 : 1}" font-size="${(feels ? 11 : 12) - (step*24<70 ? 1 : 0)}">${value.toFixed(1)}°</text>`;
         }
       }
     }
@@ -561,17 +633,17 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
         const slope = (ty(series[i+1])-y)/step;
         const a = y + slope*Math.max(0,left-tx(i));
         const b = y + slope*Math.min(step,right-tx(i));
-        bands.push({top:Math.min(a,b)-4,bottom:Math.max(a,b)+4});
+        bands.push({top:Math.min(a,b)-4,bottom:Math.max(a,b)+4,secondary:key==='feels' && layers.has('temperature')});
       }
     }
     for (const [i,point] of windPoints.entries()) {
-      if (point.x >= left-4 && point.x <= right+4) bands.push({top:point.y-8,bottom:point.y+8});
+      if (point.x >= left-4 && point.x <= right+4) bands.push({top:point.y-8,bottom:point.y+8,secondary:true});
       const prev = windPoints[i-1];
       if (!point.connected || prev.x > right || point.x < left) continue;
       const slope = (point.y-prev.y)/(point.x-prev.x);
       const a = prev.y+slope*Math.max(0,left-prev.x);
       const b = prev.y+slope*Math.min(point.x-prev.x,right-prev.x);
-      bands.push({top:Math.min(a,b)-3,bottom:Math.max(a,b)+3});
+      bands.push({top:Math.min(a,b)-3,bottom:Math.max(a,b)+3,secondary:true});
     }
     return bands;
   }
@@ -692,6 +764,57 @@ function updateHourlyValues(rows, values, key, format, count, domain = values.sl
   return `${format(minimum,key).split(' ')[0]} – ${format(maximum,key)}`;
 }
 
+function metricPicker(metrics,name) {
+  return `<div class="metric-control">指标<details class="metric-picker">
+    <summary aria-label="${name}"></summary>
+    <div class="metric-options" role="group" aria-label="${name}">${Object.entries(metrics).map(([key,[label]])=>
+      `<button type="button" data-value="${key}">${label}</button>`).join('')}</div>
+  </details></div>`;
+}
+
+function bindMetricPicker(panel,initial,onChange) {
+  const picker=panel.querySelector('.metric-picker');
+  const summary=picker.querySelector('summary');
+  const menu=picker.querySelector('.metric-options');
+  const name=summary.getAttribute('aria-label');
+  function sync(value) {
+    for (const button of menu.children) {
+      const active=button.dataset.value===value;
+      button.setAttribute('aria-pressed',String(active));
+      if (active) {
+        summary.textContent=button.textContent;
+        summary.setAttribute('aria-label',name+'，'+button.textContent);
+      }
+    }
+  }
+  function close() {
+    picker.open=false;
+    summary.focus({preventScroll:true});
+  }
+  menu.onclick=event=>{
+    const button=event.target.closest('button');
+    if (!button) return;
+    sync(button.dataset.value);
+    close();
+    onChange(button.dataset.value);
+  };
+  picker.ontoggle=()=>{
+    if (!picker.open) return;
+    const rect=summary.getBoundingClientRect();
+    const below=window.innerHeight-rect.bottom;
+    const above=rect.top;
+    const up=below<menu.scrollHeight+18 && above>below;
+    menu.classList.toggle('above',up);
+    menu.style.maxHeight=Math.max(80,(up ? above : below)-16)+'px';
+    const current=menu.querySelector('[aria-pressed=true]');
+    menu.scrollTop=Math.max(0,current.offsetTop-(menu.clientHeight-current.offsetHeight)/2);
+  };
+  picker.onkeydown=event=>{
+    if (event.key==='Escape') close();
+  };
+  sync(initial);
+}
+
 function renderHourlyTimeline(panel, h, now, lineObserver) {
   const {metrics,format,valueAt} = hourMetrics(h);
   const ids = h.time.map((_,i) => i).slice(now,now+72);
@@ -700,10 +823,9 @@ function renderHourlyTimeline(panel, h, now, lineObserver) {
   panel.innerHTML = `<div class="hourly-timeline-controls">
     <div class="hourly-timeline-ranges" role="group" aria-label="逐小时预报范围">${available.map(count =>
       `<button type="button" data-count="${count}" aria-pressed="${count===available[0]}">${count} 小时</button>`).join('')}</div>
-    <label>指标 <select aria-label="未来逐小时显示指标">${Object.entries(metrics).map(([key,[label]]) =>
-      `<option value="${key}">${label}</option>`).join('')}</select></label>
+    ${metricPicker(metrics,'未来逐小时指标')}
     </div><p class="hourly-timeline-scale"></p><div class="hourly-timeline-rows"></div>`;
-  const select = panel.querySelector('select');
+  let metric='temperature_2m';
   let count = available[0];
   const rows = panel.querySelector('.hourly-timeline-rows');
   rows.innerHTML = hourlyRows(h,ids,now);
@@ -712,9 +834,9 @@ function renderHourlyTimeline(panel, h, now, lineObserver) {
   const scale = panel.querySelector('.hourly-timeline-scale');
   function update() {
     slots.forEach((slot,index) => {slot.hidden = index >= count;});
-    scale.textContent = updateHourlyValues(rows,ids.map(i => valueAt(i,select.value)),select.value,format,count);
+    scale.textContent = updateHourlyValues(rows,ids.map(i => valueAt(i,metric)),metric,format,count);
   }
-  select.onchange = update;
+  bindMetricPicker(panel,metric,value=>{metric=value;update();});
   panel.querySelectorAll('[data-count]').forEach(button => button.onclick = () => {
     count = Number(button.dataset.count);
     panel.querySelectorAll('[data-count]').forEach(option => option.setAttribute('aria-pressed',String(option===button)));
@@ -733,8 +855,7 @@ function renderWeekList(list, forecast, today, lineObserver, onJump) {
     if (Object.hasOwn(metrics,saved)) initial = saved;
   } catch {}
   const days = daily.time.flatMap((day,i) => day < today ? [] : [{day,i}]);
-  list.innerHTML = `<div class="hourly-timeline-controls week-metric"><label>指标 <select aria-label="未来七天指标">${Object.entries(metrics).map(([key,[label]]) =>
-    `<option value="${key}">${label}</option>`).join('')}</select></label></div>` +
+  list.innerHTML = `<div class="hourly-timeline-controls week-metric">${metricPicker(metrics,'未来七天指标')}</div>` +
     days.map(({day,i}) => {
       const [, condition] = weather(daily.weather_code[i]);
       const icon = weatherGlyph(daily.weather_code[i],true,'week-'+i);
@@ -743,12 +864,10 @@ function renderWeekList(list, forecast, today, lineObserver, onJump) {
       return `<details class="week-day"${day === today ? ' data-today' : ''}><summary><time${weekend ? ' class="weekend-date"' : ''} datetime="${day}">${day === today ? '今天' : '周' + weekday} <small>${day.slice(5).replace('-','/')}</small></time><span class="week-condition">${icon} ${condition}</span><b class="week-value"></b></summary>
         <div class="week-hours"></div><button type="button" class="quiet week-jump">在主图查看</button></details>`;
     }).join('');
-  const select = list.querySelector('select');
-  select.value = initial;
+  let key=initial;
   const sections = [...list.querySelectorAll('.week-day')];
   const dayHours = days.map(({day}) => h.time.flatMap((time,j) => time.startsWith(day) ? [j] : []));
   function showMetric() {
-    const key = select.value;
     const temperature = key === 'temperature_2m' || key === 'apparent_temperature';
     const range = temperature || key === 'relative_humidity_2m' || key === 'pressure_msl';
     const percentage = key === 'relative_humidity_2m' || key === 'precipitation_probability';
@@ -802,10 +921,11 @@ function renderWeekList(list, forecast, today, lineObserver, onJump) {
     section.addEventListener('toggle', () => { if (section.open) showMetric(); });
     section.querySelector('button').onclick = () => onJump(days[index].day);
   });
-  select.onchange = () => {
-    try { localStorage.setItem(storageKey,select.value); } catch {}
+  bindMetricPicker(list,initial,value=>{
+    key=value;
+    try { localStorage.setItem(storageKey,key); } catch {}
     showMetric();
-  };
+  });
   showMetric();
 }
 
@@ -844,27 +964,48 @@ function fitTemperatureLabels(container,curveBands,left=container.scrollLeft) {
   labels.forEach((label,index) => {
     const box = boxes[index];
     const direction = Math.sign(Number(label.dataset.thermalLabel));
-    const blocked = curveBands(box.x-4,box.x+box.width+4);
-    for (const other of occupied) {
-      if (box.x <= other.right+3 && box.x+box.width >= other.left-3) {
-        blocked.push({top:other.top-3,bottom:other.bottom+3});
+    // Look for a nearby clear spot on either side of a steep section.
+    const primary=label.dataset.series!=='feels';
+    const baseline=Number(label.getAttribute('y'));
+    const anchor=baseline-Number(label.dataset.thermalLabel);
+    let best=null;
+    for (const dx of [0,-5,5,-10,10,-16,16]) {
+      const x=box.x+dx;
+      if (x<left+4 || x+box.width>right-4) continue;
+      if (best && best.cost<=Math.abs(dx)*1.5) continue;
+      const blocked=curveBands(x-3,x+box.width+3);
+      for (const other of occupied) {
+        if (x<=other.right+3 && x+box.width>=other.left-3) {
+          blocked.push({top:other.top-3,bottom:other.bottom+3});
+        }
+      }
+      // The nearest free position is either the preferred baseline or a band edge.
+      const candidates=[box.y,97,285-box.height];
+      for (const band of blocked) candidates.push(band.top-box.height,band.bottom);
+      for (const top of candidates) {
+        const bottom=top+box.height, dy=top-box.y;
+        if (top<97 || bottom>285 || Math.abs(dy)>(primary ? 68 : 44)) continue;
+        const reverse=direction<0 ? bottom>anchor : top<anchor;
+        let cost=Math.abs(dy)+Math.abs(dx)*1.5+(reverse ? 12 : 0);
+        if (best && cost>=best.cost) continue;
+        // Keep the air reading close to its peak or trough. Where secondary
+        // curves crowd it, give the number a halo instead of losing the label.
+        let halo=false, collision=false;
+        for (const band of blocked) {
+          if (top>=band.bottom || bottom<=band.top+.001) continue;
+          if (!primary || !band.secondary) { collision=true; break; }
+          halo=true;
+        }
+        if (collision) continue;
+        if (halo) cost+=14;
+        if (!best || cost<best.cost) best={x,dx,dy,top,bottom,cost,halo};
       }
     }
-    const shifts = [0];
-    for (let distance=1; distance<=44; distance++) {
-      shifts.push(direction*distance,-direction*distance);
-    }
-    const shift = shifts.find(dy => {
-      const top = box.y + dy;
-      const bottom = top + box.height;
-      return top >= 97 && bottom <= 285 &&
-        blocked.every(band => top >= band.bottom || bottom <= band.top);
-    });
-    label.setAttribute('visibility',shift === undefined ? 'hidden' : 'visible');
-    if (shift === undefined) return;
-    const baseline = Number(label.getAttribute('y'));
-    label.setAttribute('transform',`translate(${box.dx} ${shift+baseline*(1-scale)}) scale(1 ${scale})`);
-    occupied.push({left:box.x,right:box.x+box.width,top:box.y+shift,bottom:box.y+shift+box.height});
+    label.setAttribute('visibility',best ? 'visible' : 'hidden');
+    if (!best) return;
+    label.setAttribute('stroke-width',best.halo ? 3.6 : 1.6);
+    label.setAttribute('transform',`translate(${box.dx+best.dx} ${best.dy+baseline*(1-scale)}) scale(1 ${scale})`);
+    occupied.push({left:best.x,right:best.x+box.width,top:best.top,bottom:best.bottom});
   });
 }
 
@@ -916,6 +1057,7 @@ function renderComposite(forecast){
   const now=Math.max(0,h.time.findIndex(t=>t.slice(0,13)===forecast.current.time.slice(0,13)));
   root.querySelector('.range-tools').insertAdjacentHTML('beforebegin', rainOutlook(h, now) || upcomingWeather(h, now));
   const daily = forecast.daily;
+  const sunAngles = sunshineAngles(h,forecast.latitude,forecast.longitude,forecast.utc_offset_seconds ?? 0);
   const moonPeriods = lunarPeriods(h.time,forecast.latitude,forecast.longitude,forecast.utc_offset_seconds ?? 0);
   const today = forecast.current.time.slice(0,10);
   root._hourlyLineObserver?.disconnect();
@@ -1014,7 +1156,7 @@ function renderComposite(forecast){
       return;
     }
     renderedWindow = key;
-    mainChart = compositeSvg(h, width, false, forecast.current.time, position, span, daily, layers, forecast.utc_offset_seconds ?? 0,moonPeriods);
+    mainChart = compositeSvg(h, width, false, forecast.current.time, position, span, daily, layers, forecast.utc_offset_seconds ?? 0,moonPeriods,sunAngles);
     scroll.innerHTML = mainChart.svg;
     for (const [key,series] of [['temperature',h.temperature_2m],['feels',h.apparent_temperature]]) {
       const mark = root.querySelector(`[data-mark="${key}"]`);
@@ -1035,7 +1177,7 @@ function renderComposite(forecast){
   function draw(updateMini=true) {
     drawMain();
     if (updateMini) {
-      const small = compositeSvg(h,mini.clientWidth || scroll.clientWidth || 700,true,forecast.current.time,0,n,daily,layers);
+      const small = compositeSvg(h,mini.clientWidth || scroll.clientWidth || 700,true,forecast.current.time,0,n,daily,layers,forecast.utc_offset_seconds ?? 0,[],sunAngles);
       mini.querySelector('svg')?.remove();
       mini.insertAdjacentHTML('afterbegin',small.svg);
       fitDateLabels(mini);
@@ -1145,6 +1287,11 @@ function renderComposite(forecast){
     const cells = list => list.map(([label,value]) =>
       `<span class="hour-metric"><small>${label}</small><strong style="color:${colors[label] || 'inherit'}">${value}</strong></span>`).join('');
     const time = h.time[i];
+    // Daily API summaries may include extremes between the hourly samples.
+    const date=time.slice(0,10);
+    const samples=h.temperature_2m.filter((value,j)=>Number.isFinite(value) && h.time[j].startsWith(date));
+    const dayRange=samples.length
+      ? [['当日逐时',Math.min(...samples).toFixed(1)+'°–'+Math.max(...samples).toFixed(1)+'°']] : [];
     const dayLabel = time.startsWith(today) ? '今天' : '周' + shortWeekday(time);
     const glyph = weatherGlyph(h.weather_code?.[i],h.is_day?.[i] !== 0,'hour') || icon;
     const moonEvents = moonPeriods.filter(period => time.slice(0,13)>=period.from.slice(0,13) &&
@@ -1164,7 +1311,7 @@ function renderComposite(forecast){
       ${rain > 0 || snow > 0 ? `<div class="composite-hour-group hour-core">
         <span><small>降水</small> ${cells(precipitation)}</span>
       </div>` : ''}
-      <div class="composite-hour-group hour-secondary">${cells([['云量',fmt(h.cloud_cover?.[i],0,'%')],['风速',fmt(Number.isFinite(speed) ? speed * windFactor() : null,1,' '+windUnit)],['风向',compass],['UV',uvLabel ? `${fmt(uv,1)} · ${uvLabel}` : '—'],['日照',fmt(h.sunshine_duration?.[i]/60,0,' 分钟')],...twilight,...moonEvents])}</div>`;
+      <div class="composite-hour-group hour-secondary">${cells([['云量',fmt(h.cloud_cover?.[i],0,'%')],['风速',fmt(Number.isFinite(speed) ? speed * windFactor() : null,1,' '+windUnit)],['风向',compass],['UV',uvLabel ? `${fmt(uv,1)} · ${uvLabel}` : '—'],['日照',fmt(h.sunshine_duration?.[i]/60,0,' 分钟')],...dayRange,...twilight,...moonEvents])}</div>`;
     hourCard.hidden = false;
     hourCard.scrollTop = 0;
     positionHourCard(opening);
@@ -1269,6 +1416,9 @@ function renderComposite(forecast){
     if (detailsOpen && e.key === 'Escape') clearCursor();
   },{signal});
   document.addEventListener('click', e => {
+    for (const picker of root.querySelectorAll('.metric-picker[open]')) {
+      if (!picker.contains(e.target)) picker.open=false;
+    }
     if (detailsOpen && !e.composedPath().includes(chartFrame)) clearCursor();
   }, {signal});
   scroll.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch' && !detailsOpen) clearCursor(); });

@@ -157,9 +157,9 @@ assert.equal(ctx.forecastRange('2026-12-31T18:00','2027-01-01T05:00'),'12月31�
 assert.equal(ctx.forecastRange('2026-12-19T00:00','2026-12-19T23:00'),'12月19日 00时 — 23时');
 assert.equal(ctx.compactHour('2026-12-19T10:15'),'10:15');
 assert.equal(ctx.metricColor('temperature_2m',2),ctx.metricColor('apparent_temperature',2));
-assert.equal(ctx.metricColor('temperature_2m',2),'#69efc3');
+assert.equal(ctx.metricColor('temperature_2m',26),'#d8eb77');
 assert.equal(ctx.metricColor('temperature_2m',null),'inherit');
-assert.match(ctx.temperatureGradient(-3,3),/#66adff,#66dcff 50%,#69efc3/);
+assert.match(ctx.temperatureGradient(-3,3),/#67caff 50%/);
 assert.doesNotMatch(ctx.temperatureGradient(2,2),/NaN|Infinity/);
 const paletteLayers = new Set(['temperature','feels','humidity','pressure']);
 const full = {...weekend,apparent_temperature:Array(72).fill(-3),relative_humidity_2m:Array(72).fill(75),pressure_msl:Array(72).fill(1020)};
@@ -191,3 +191,33 @@ for (const [top,bottom,height,side,available] of [
   assert.equal(result.available,available);
 }
 console.log('Hourly card prefers space above, falls back below and adapts to a short viewport');
+
+const lightHours = {
+  time:['2026-12-20T08:00','2026-12-20T12:00','2026-12-20T17:00'],
+  cloud_cover:[100,0,100],cloud_cover_low:[100,0,0],cloud_cover_high:[0,0,100],
+  sunshine_duration:[3600,3600,3600],uv_index:[3,9,3],rain:[0,0,1],showers:[0,0,0],
+};
+const angles = ctx.sunshineAngles(lightHours,32.06,118.78,28800);
+assert.ok(angles[1].altitude>angles[0].altitude && angles[2].afternoon);
+const clouds = lightHours.time.map((_,i)=>ctx.cloudSample(lightHours,i));
+assert.ok(clouds[0].density>clouds[2].density);
+for (const mini of [false,true]) {
+  const id = mini?'mini':'main';
+  const ribbon = ctx.cloudRibbon(clouds,10,id,mini,23,4);
+  const outline = ribbon.match(/cloud-shape" d="([^"]+)"/)[1];
+  assert.equal(outline.split('M').length-1,2,'clear hours break the cloud ribbon');
+  assert.match(outline,/C/);
+  const glow = ctx.sunshineLayer(lightHours.sunshine_duration,clouds,angles,10,id,mini);
+  const strip = glow.split('id="'+id+'-sun-0">')[1].split('</linearGradient>')[0];
+  const gains = [...strip.matchAll(/stop-opacity="([\d.]+)"/g)].map(m=>Number(m[1]));
+  assert.ok(gains[1]<gains[3] && gains[3]<gains[2],'low clouds attenuate sunshine more than high clouds');
+  assert.match(strip,/#ffb35f.*#fff0a0/);
+  const uv = ctx.ultravioletLayer(lightHours,10,id,mini,100);
+  assert.ok(uv.includes('url(#'+id+'-uv-wet)') && uv.includes('url(#'+id+'-uv-dry)'));
+  assert.doesNotMatch(glow+ribbon+uv,/NaN|Infinity|undefined/);
+  const firstBar = data => ctx.ultravioletLayer(data,10,id,mini,100).match(/<path d="([^"]+)"/)[1];
+  assert.equal(firstBar(lightHours),firstBar({...lightHours,uv_index:[3,12,3]}));
+}
+assert.ok(ctx.uvRatio(3)<ctx.uvRatio(9));
+assert.equal(ctx.uvRatio(16),1);
+console.log('Cloud gaps, solar colors, attenuation and fixed UV scales passed in both charts');
