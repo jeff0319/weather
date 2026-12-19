@@ -40,3 +40,30 @@ for (const [width,mini] of [[300,false],[96,true]]) {
   ]);
 }
 console.log('Weekend date colors render in the main chart and narrow overview');
+
+assert.equal(ctx.forecastRange('2026-12-18T11:00','2026-12-21T10:00'),'12月18日 11时 — 21日 10时');
+assert.equal(ctx.forecastRange('2026-12-31T18:00','2027-01-01T05:00'),'12月31日 18时 — 1月1日 05时');
+assert.equal(ctx.forecastRange('2026-12-19T00:00','2026-12-19T23:00'),'12月19日 00时 — 23时');
+assert.equal(ctx.compactHour('2026-12-19T10:15'),'10:15');
+assert.equal(ctx.metricColor('temperature_2m',2),ctx.metricColor('apparent_temperature',2));
+assert.equal(ctx.metricColor('temperature_2m',2),'#69efc3');
+assert.equal(ctx.metricColor('temperature_2m',null),'inherit');
+assert.match(ctx.temperatureGradient(-3,3),/#66adff,#66dcff 50%,#69efc3/);
+assert.doesNotMatch(ctx.temperatureGradient(2,2),/NaN|Infinity/);
+const paletteLayers = new Set(['temperature','feels','humidity','pressure']);
+const full = {...weekend,apparent_temperature:Array(72).fill(-3),relative_humidity_2m:Array(72).fill(75),pressure_msl:Array(72).fill(1020)};
+const render = mini => ctx.compositeSvg(full,480,mini,null,0,72,null,paletteLayers).svg;
+assert.doesNotMatch(render(true),/mini-humidity|#d5adff/);
+assert.match(render(false),/main-humidity/);
+assert.match(render(false),/#d5adff/);
+assert.equal(paletteLayers.size,4);
+console.log('Compact time ranges, absolute temperature palette and simplified overview passed');
+
+const edgeLabels = [0,177].map(x => ({
+  dataset:{thermalLabel:'-9'}, getBBox:()=>({x,y:120,width:24,height:14}),
+  getAttribute:()=>130, setAttribute(key,value){this[key]=value;},
+}));
+ctx.fitTemperatureLabels({clientWidth:200,scrollLeft:0,querySelector:()=>null,querySelectorAll:()=>edgeLabels},()=>[]);
+assert.match(edgeLabels[0].transform,/translate\(4 /);
+assert.match(edgeLabels[1].transform,/translate\(-5 /);
+console.log('Extrema near both chart edges stay inside the viewport');

@@ -40,6 +40,7 @@ function updateSky(current, location, forecast) {
   const mode = storm ? 'storm' : snow ? 'snow' : rain ? 'rain' : code >= 3 ? 'cloudy' : 'clear';
   const canvas = document.getElementById('sky');
   const night = !current.is_day;
+  document.body.dataset.sky = night ? 'night' : mode;
   const latitude = location.latitude, longitude = location.longitude;
   const cover = Number.isFinite(current.cloud_cover) ? current.cloud_cover/100 : mode === 'clear' ? 0 : 1;
   const lowCloud = Number.isFinite(current.cloud_cover_low) ? current.cloud_cover_low/100 : cover;
