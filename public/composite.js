@@ -115,21 +115,19 @@ function shortWeekday(time) {
 
 const chartLayers = {
   temperature:'气温', feels:'体感', humidity:'湿度', pressure:'气压', clouds:'云量',
-  sunshine:'日照', daylight:'日出日落与月相', precipitation:'雨雪', uv:'UV', wind:'风速与风向',
+  sunshine:'日照', daylight:'日出日落与月相', precipitation:'雨雪', uv:'紫外线', wind:'风速与风向',
 };
 const windColor = '#fc555a';
 
 function moonSymbol(time, offsetSeconds) {
-  // Approximate lunar age from the new moon of 6 January 2000 (UTC).
-  const elapsed = Date.parse(time + 'Z') - offsetSeconds * 1000 - Date.UTC(2000,0,6,18,14);
-  const cycles = elapsed / (29.530588853 * 86400000);
-  const phase = cycles - Math.floor(cycles);
+  const date = new Date(Date.parse(time + 'Z') - offsetSeconds * 1000);
+  const {phase,fraction} = SunCalc.getMoonIllumination(date);
   const index = Math.round(phase * 8) % 8;
   const name = ['新月','娥眉月','上弦月','盈凸月','满月','亏凸月','下弦月','残月'][index];
-  const curve = Math.cos(phase * 2 * Math.PI);
+  const curve = 1 - 2*fraction;
   const radius = Math.abs(curve) * 8;
   const sweep = curve < 0 ? 1 : 0;
-  return `<title>${name}</title><circle cx="10" cy="10" r="8" fill="url(#moon-shadow)" stroke="#b8cee4" stroke-width=".6" stroke-opacity=".55"/>
+  return `<title>${name} · 照亮 ${Math.round(fraction*100)}%</title><circle cx="10" cy="10" r="8" fill="url(#moon-shadow)" stroke="#b8cee4" stroke-width=".6" stroke-opacity=".55"/>
     <path fill="url(#moon-lit)" transform="rotate(${phase > .5 ? 180 : 0} 10 10)"
       d="M10 2 A8 8 0 0 1 10 18 A${radius} 8 0 0 ${sweep} 10 2Z"/>`;
 }
@@ -242,8 +240,10 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
         const x = daylightX(time);
         if (x === null || x < 0 || x > width) continue;
         const clock = time.slice(11,16);
+        const quality = twilightQuality(h,time);
+        const twilightLabel = rising ? '朝霞' : '晚霞';
         s += `<g transform="translate(${x} 0)" fill="none" stroke="${color}" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
-            <title>${label} ${clock}</title>
+            <title>${label} ${clock}${quality === null ? "" : ` · ${twilightLabel}评分 ${Math.round(quality*100)}/100`}</title>
             <path d="M-6 14a6 6 0 0 1 12 0Z" fill="url(#${key}-disc)" stroke="none"/>
             <path d="M-9 14h18M-8 8l1.3 1.3M8 8 6.7 9.3"/>
             <path d="${rising ? 'M0 6V1.5M-2.3 3.8 0 1.5 2.3 3.8' : 'M0 1.5V6M-2.3 3.7 0 6 2.3 3.7'}"/>
@@ -688,9 +688,29 @@ function renderWeekList(list, forecast, today, lineObserver, onJump) {
   showMetric();
 }
 
+function chartTextScale(container) {
+  const svg = container.querySelector('svg');
+  if (!svg || !svg.clientHeight || !svg.clientWidth) return 1;
+  const viewBox = svg.viewBox.baseVal;
+  return (svg.clientWidth / viewBox.width) / (svg.clientHeight / viewBox.height);
+}
+
+function fitChartText(container) {
+  const scale = chartTextScale(container);
+  for (const label of container.querySelectorAll('svg text:not([data-thermal-label])')) {
+    const y = Number(label.getAttribute('y'));
+    label.setAttribute('transform',`translate(0 ${y*(1-scale)}) scale(1 ${scale})`);
+  }
+}
+
 function fitTemperatureLabels(container,curveBands) {
   const labels = [...container.querySelectorAll('[data-thermal-label]')];
-  const boxes = labels.map(label => label.getBBox());
+  const scale = chartTextScale(container);
+  const boxes = labels.map(label => {
+    const box = label.getBBox();
+    const baseline = Number(label.getAttribute('y'));
+    return {x:box.x,width:box.width,y:baseline+(box.y-baseline)*scale,height:box.height*scale};
+  });
   const occupied = [];
   // Air temperature is emitted first, so apparent temperature yields to it.
   labels.forEach((label,index) => {
@@ -714,7 +734,8 @@ function fitTemperatureLabels(container,curveBands) {
     });
     label.setAttribute('visibility',shift === undefined ? 'hidden' : 'visible');
     if (shift === undefined) return;
-    label.setAttribute('transform',`translate(0 ${shift})`);
+    const baseline = Number(label.getAttribute('y'));
+    label.setAttribute('transform',`translate(0 ${shift+baseline*(1-scale)}) scale(1 ${scale})`);
     occupied.push({left:box.x,right:box.x+box.width,top:box.y+shift,bottom:box.y+shift+box.height});
   });
 }
@@ -738,21 +759,24 @@ function renderComposite(forecast){
       for (const key of layers) if (!selected.includes(key)) layers.delete(key);
     }
   } catch {}
-  const legend = [
-    ['temperature','气温 °C'], ['feels','体感 °C'], ['humidity','湿度'], ['pressure','气压 hPa'],
-    ['clouds','云量'], ['precipitation','雨','rain'], ['precipitation','雪','snow'],
-    ['uv','紫外线'], ['wind','风速 / 风向'],
-  ];
-  root.innerHTML=`<div class="composite-heading"><div class="trend-title"><h2>天气趋势</h2></div><div class="composite-tools" role="group" aria-label="综合图时间范围">${[24,72,168].map(v=>`<button type="button" data-hours="${v}" aria-pressed="${v===72}">${v/24} 天</button>`).join('')}<button type="button" data-now>今天</button><button type="button" data-zoom="in" aria-label="放大时间轴">＋</button><button type="button" data-zoom="out" aria-label="缩小时间轴">−</button></div></div><div class="composite-layer-row"><div class="composite-legend">${legend.map(([key,label,mark = key]) => `<span data-layer-key="${key}" ${layers.has(key) ? '' : 'hidden'}><i data-mark="${mark}" aria-hidden="true"></i>${label}</span>`).join('')}</div></div><div class="range-tools"><div class="composite-readout" aria-live="polite"></div><details class="composite-layer-picker"><summary aria-label="选择图层" title="选择图层">
+  const layerOptions = Object.entries(chartLayers).map(([key,label]) => {
+    const mark = type => `<i data-mark="${type}" aria-hidden="true"></i>`;
+    const content = key === 'precipitation'
+      ? `${mark('rain')}雨 ${mark('snow')}雪`
+      : `${mark(key)}${label}`;
+    return `<label><input type="checkbox" value="${key}" ${layers.has(key) ? 'checked' : ''}>
+      <span data-layer-key="${key}">${content}</span></label>`;
+  }).join('');
+  root.innerHTML=`<div class="composite-heading"><div class="trend-title"><h2>天气趋势</h2></div><div class="composite-tools" role="group" aria-label="综合图时间范围">${[24,72,168].map(v=>`<button type="button" data-hours="${v}" aria-pressed="${v===72}">${v/24} 天</button>`).join('')}<button type="button" data-now>今天</button><button type="button" data-zoom="in" aria-label="放大时间轴">＋</button><button type="button" data-zoom="out" aria-label="缩小时间轴">−</button></div></div><div class="range-tools"><div class="composite-readout" aria-live="polite"></div><details class="composite-layer-picker"><summary aria-label="选择图层" title="选择图层">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
         <path d="m2 8 10-5 10 5-10 5z" fill="currentColor" fill-opacity=".14"/>
         <path d="m2 12 10 5 10-5M2 16l10 5 10-5"/>
       </svg>
       <span>图层</span>
-    </summary><div class="composite-layer-options">${Object.entries(chartLayers).map(([key,label]) => `<label><input type="checkbox" value="${key}" ${layers.has(key) ? 'checked' : ''}> ${label}</label>`).join('')}</div></details></div><div class="composite-scroll"></div><div class="composite-mini" aria-label="拖动选区浏览全部日期"><div class="composite-window"><button type="button" data-edge="left" aria-label="调整开始时间"></button><button type="button" data-edge="right" aria-label="调整结束时间"></button></div></div><div class="day-actions"><details><summary><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="13" rx="3"/><path d="M3 8h14M7 2v4m6-4v4"/></svg>未来七天</summary><div class="day-list"></div></details><details><summary><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 5v5l3 2"/></svg>未来逐小时</summary><div class="hourly-timeline"></div></details></div>`;
+    </summary><div class="composite-layer-options">${layerOptions}</div></details></div><div class="composite-scroll"></div><div class="composite-mini" aria-label="拖动选区浏览全部日期"><div class="composite-window"><button type="button" data-edge="left" aria-label="调整开始时间"></button><button type="button" data-edge="right" aria-label="调整结束时间"></button></div></div><div class="day-actions"><details><summary><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="13" rx="3"/><path d="M3 8h14M7 2v4m6-4v4"/></svg>未来七天</summary><div class="day-list"></div></details><details><summary><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 5v5l3 2"/></svg>未来逐小时</summary><div class="hourly-timeline"></div></details></div>`;
   const scroll=root.querySelector('.composite-scroll'),mini=root.querySelector('.composite-mini'),windowBox=root.querySelector('.composite-window');let span=Math.min(72,n),position=0,drag=null;
   const now=Math.max(0,h.time.findIndex(t=>t.slice(0,13)===forecast.current.time.slice(0,13)));
-  root.querySelector('.composite-layer-row').insertAdjacentHTML('beforebegin', upcomingWeather(h, now) + rainOutlook(h, now));
+  root.querySelector('.range-tools').insertAdjacentHTML('beforebegin', upcomingWeather(h, now) + rainOutlook(h, now));
   const daily = forecast.daily;
   const today = forecast.current.time.slice(0,10);
   root._hourlyLineObserver?.disconnect();
@@ -820,7 +844,7 @@ function renderComposite(forecast){
   function drawMain() {
     const viewport = scroll.clientWidth || root.clientWidth || 700;
     const width = Math.max(viewport, viewport * n / span);
-    const key = [Math.floor(position), Math.ceil(position + span), width].join('/');
+    const key = [Math.floor(position), Math.ceil(position + span), width, scroll.clientHeight].join('/');
     if (key === renderedWindow) return;
     renderedWindow = key;
     mainChart = compositeSvg(h, width, false, forecast.current.time, position, span, daily, layers, forecast.utc_offset_seconds ?? 0);
@@ -841,6 +865,7 @@ function renderComposite(forecast){
       mark.style.background = `linear-gradient(90deg,${colors.join(',')})`;
     }
     fitDateLabels(scroll);
+    fitChartText(scroll);
     fitTemperatureLabels(scroll,mainChart.curveBands);
     paintCursor();
   }
@@ -910,6 +935,11 @@ function renderComposite(forecast){
     const time = h.time[i];
     const dayLabel = time.startsWith(today) ? '今天' : '周' + shortWeekday(time);
     const glyph = weatherGlyph(h.weather_code?.[i],h.is_day?.[i] !== 0,'hour') || icon;
+    const twilight = [['sunrise','朝霞'],['sunset','晚霞']].flatMap(([key,label]) =>
+      (daily?.[key] || []).filter(event => event && event.slice(0,13) === time.slice(0,13))
+        .map(event => [label,twilightQuality(h,event)]))
+      .filter(([,score]) => score !== null)
+      .map(([label,score]) => [label,Math.round(score*100)+'/100']);
     hourCard.innerHTML = `<div class="composite-hour-meta">
       <time datetime="${time}"><strong>${time.slice(11,16)}</strong> ${dayLabel} · ${time.slice(5,10).replace('-','/')}</time>
       <span class="composite-hour-condition"><span aria-hidden="true">${glyph}</span> ${condition}</span></div>
@@ -917,7 +947,7 @@ function renderComposite(forecast){
       ${rain > 0 || snow > 0 ? `<div class="composite-hour-group hour-core">
         <span><small>降水</small> ${cells(precipitation)}</span>
       </div>` : ''}
-      <div class="composite-hour-group hour-secondary">${cells([['云量',fmt(h.cloud_cover?.[i],0,'%')],['风速',fmt(Number.isFinite(speed) ? speed * windFactor() : null,1,' '+windUnit)],['风向',compass],['UV',uvLabel ? `${fmt(uv,1)} · ${uvLabel}` : '—'],['日照',fmt(h.sunshine_duration?.[i]/60,0,' 分钟')]])}</div>`;
+      <div class="composite-hour-group hour-secondary">${cells([['云量',fmt(h.cloud_cover?.[i],0,'%')],['风速',fmt(Number.isFinite(speed) ? speed * windFactor() : null,1,' '+windUnit)],['风向',compass],['UV',uvLabel ? `${fmt(uv,1)} · ${uvLabel}` : '—'],['日照',fmt(h.sunshine_duration?.[i]/60,0,' 分钟')],...twilight])}</div>`;
     hourCard.hidden = false;
   }
   const touchHint = document.createElement('p');
@@ -1062,9 +1092,6 @@ function renderComposite(forecast){
     const key = e.target.value;
     if (e.target.checked) layers.add(key);
     else layers.delete(key);
-    root.querySelectorAll(`[data-layer-key="${key}"]`).forEach(item => {
-      item.hidden = !e.target.checked;
-    });
     try { localStorage.setItem('weather-chart-layers', JSON.stringify({selected:[...layers]})); } catch {}
     renderedWindow = '';
     draw();
@@ -1076,6 +1103,7 @@ function renderComposite(forecast){
   document.fonts?.ready.then(() => {
     if (!scroll.isConnected || !mainChart) return;
     fitDateLabels(scroll);
+    fitChartText(scroll);
     fitTemperatureLabels(scroll,mainChart.curveBands);
     fitDateLabels(mini);
   });

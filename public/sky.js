@@ -1,4 +1,38 @@
-function updateSky(current) {
+// Adapted from r-ayin/sunset-prediction v2.0 (MIT); see vendor/sunset-prediction-LICENSE.txt.
+function twilightQuality(hourly, eventTime) {
+  const index = hourly.time.findIndex(time => time.slice(0,13) === eventTime.slice(0,13));
+  if (index < 0) return null;
+  const average = key => {
+    const values = (hourly[key] || []).slice(Math.max(0,index-1),index+3).filter(Number.isFinite);
+    return values.length ? values.reduce((sum,value)=>sum+value,0)/values.length : null;
+  };
+  const low=average('cloud_cover_low'), mid=average('cloud_cover_mid'), high=average('cloud_cover_high');
+  const total=average('cloud_cover'), humidity=average('relative_humidity_2m');
+  const visibility=average('visibility'), rain=average('precipitation_probability');
+  if ([low,mid,high,total,humidity,visibility,rain].some(value => value === null)) return null;
+  const highDominant = high >= 30 && low < 40 && total <= 80;
+  const lowDominant = low >= 20 && low <= 55 && high < 40 && total <= 80;
+  let score = 0;
+  if (highDominant) score += .40;
+  else if (lowDominant) score += .28;
+  else if (total >= 10 && total <= 75) score += .22;
+  else if (total < 10) score += .05;
+  else if (total > 80) score -= .10;
+  if (high > 15 && low > 10) score += .08;
+  else if (highDominant && high > 40) score += .04;
+  score += visibility >= 20000 ? .18 : visibility >= 12000 ? .12 : visibility >= 6000 ? .05 : -.08;
+  if (humidity >= 40 && humidity <= 60) score += .15;
+  else if (humidity >= 30 && humidity <= 75) score += .08;
+  else if (humidity > 85) score -= .10;
+  else score += .04;
+  if (rain > 50) score -= .15;
+  else if (rain > 25) score -= .08;
+  if (total > 75) score -= .08*(total-75)/25;
+  else if (total >= 15 && total <= 60) score += .05;
+  return Math.max(0,Math.min(1,Math.round(score*100)/100));
+}
+
+function updateSky(current, location, forecast) {
   const code = current.weather_code;
   const storm = code >= 95;
   const snow = current.snowfall > 0 || (code >= 71 && code <= 77) || code === 85 || code === 86;
@@ -6,7 +40,18 @@ function updateSky(current) {
   const mode = storm ? 'storm' : snow ? 'snow' : rain ? 'rain' : code >= 3 ? 'cloudy' : 'clear';
   const canvas = document.getElementById('sky');
   const night = !current.is_day;
-  const key = [mode,night,rain,snow,code].join('/');
+  const latitude = location.latitude, longitude = location.longitude;
+  const cover = Number.isFinite(current.cloud_cover) ? current.cloud_cover/100 : mode === 'clear' ? 0 : 1;
+  const lowCloud = Number.isFinite(current.cloud_cover_low) ? current.cloud_cover_low/100 : cover;
+  const midCloud = Number.isFinite(current.cloud_cover_mid) ? current.cloud_cover_mid/100 : cover;
+  const highCloud = Number.isFinite(current.cloud_cover_high) ? current.cloud_cover_high/100 : cover;
+  const twilightEvents = ['sunrise','sunset'].flatMap(kind =>
+    (forecast.daily?.[kind] || []).filter(Boolean).map(time => ({
+      date:Date.parse(time+'Z')-(forecast.utc_offset_seconds || 0)*1000,
+      score:twilightQuality(forecast.hourly,time)
+    })));
+  const key = [mode,night,rain,snow,code,latitude,longitude,cover,lowCloud,midCloud,highCloud,
+    ...twilightEvents.map(event=>event.score)].join('/');
   if (canvas.dataset.weather === key) return;
   canvas.dataset.weather = key;
   canvas.stop?.();
@@ -49,25 +94,94 @@ function updateSky(current) {
   cloud.fillStyle = fade;
   cloud.fillRect(0,0,clouds.width,clouds.height);
   let frame, width, height, last = 0;
-  function paint(time) {
-    const t = time/1000;
-    ctx.clearRect(0,0,width,height);
-    if (mode === 'clear') {
-      if (night) {
-        for (const star of particles) {
-          ctx.fillStyle = `rgba(242,248,255,${star.z*(.55+.25*Math.sin(t+star.x*60))})`;
-          ctx.fillRect(star.x*width,star.y*height,star.z*1.5,star.z*1.5);
-        }
-      }
-      const x = width*.66, y = 54;
-      const glow = ctx.createRadialGradient(x,y,0,x,y,135+6*Math.sin(t*.6));
-      glow.addColorStop(0,night ? '#eff6ff' : '#fffde2');
-      glow.addColorStop(night ? .06 : .11,night ? '#ddeaff' : '#fff9cf');
-      glow.addColorStop(.16,night ? '#b0cbff52' : '#ffe99c9c');
-      glow.addColorStop(1,'#ffffff00');
+  // SunCalc 1.9 uses radians, with azimuth measured westward from south.
+  const clamp = value => Math.max(0,Math.min(1,value));
+  const degrees = radians => radians*180/Math.PI;
+  let astronomy, astronomyMinute;
+  function drawCelestialSky() {
+    const now = new Date();
+    const minute = Math.floor(now.getTime()/60000);
+    if (minute !== astronomyMinute) {
+      astronomyMinute = minute;
+      const sun = SunCalc.getPosition(now,latitude,longitude);
+      const moon = SunCalc.getMoonPosition(now,latitude,longitude);
+      const illumination = SunCalc.getMoonIllumination(now);
+      astronomy = {sun,moon,illumination};
+      const sunAltitude = degrees(sun.altitude);
+      const daylight = clamp((sunAltitude+10)/14);
+      const blend = (dark,light) => {
+        const rgb = [1,3,5].map(i => Math.round(parseInt(dark.slice(i,i+2),16)*(1-daylight) +
+          parseInt(light.slice(i,i+2),16)*daylight));
+        return `rgb(${rgb.join(',')})`;
+      };
+      canvas.style.background = `linear-gradient(${blend(palette[2],palette[0])},${blend(palette[3],palette[1])})`;
+    }
+    const {sun,moon,illumination} = astronomy;
+    const sunAltitude = degrees(sun.altitude);
+    const horizon = Math.min(height*.43,390);
+    const xFor = body => width*(.5+.36*Math.sin(body.azimuth));
+    const yFor = body => horizon-(horizon-28)*clamp(degrees(body.altitude)/90);
+    const transmission = (1-clamp(cover))**1.35;
+    const weatherLight = rain || snow || storm ? .12 : 1;
+    const twilightLight = (1-clamp(lowCloud))**1.4*(1-.55*clamp(midCloud))*(.55+.45*clamp(highCloud));
+    const nearest = twilightEvents.reduce((best,event) =>
+      !best || Math.abs(event.date-now.getTime()) < Math.abs(best.date-now.getTime()) ? event : best,null);
+    const quality = nearest && Math.abs(nearest.date-now.getTime()) < 2*3600000 ? nearest.score : null;
+    const strength = quality === null ? twilightLight : .14 + .86*quality;
+    const twilight = clamp((sunAltitude+11)/6)*clamp((10-sunAltitude)/8)*strength*weatherLight;
+    if (twilight > 0) {
+      const glow = ctx.createRadialGradient(xFor(sun),horizon,0,xFor(sun),horizon,Math.max(width*.9,230));
+      glow.addColorStop(0,`rgba(255,156,100,${twilight*.7})`);
+      glow.addColorStop(.42,`rgba(239,125,134,${twilight*.35})`);
+      glow.addColorStop(1,'#de8cc500');
       ctx.fillStyle = glow;
       ctx.fillRect(0,0,width,height);
     }
+    if (sunAltitude < -6 && transmission > .03) {
+      ctx.fillStyle = `rgba(242,248,255,${transmission*.6*clamp((-sunAltitude-6)/8)})`;
+      for (const star of particles) ctx.fillRect(star.x*width,star.y*horizon,star.z*1.5,star.z*1.5);
+    }
+    if (sunAltitude > -.3 && transmission > .03) {
+      const x=xFor(sun), y=yFor(sun);
+      const glow=ctx.createRadialGradient(x,y,0,x,y,130);
+      glow.addColorStop(0,`rgba(255,243,199,${transmission*weatherLight})`);
+      glow.addColorStop(.11,`rgba(255,243,199,${transmission*weatherLight})`);
+      glow.addColorStop(.17,`rgba(255,212,128,${transmission*.6*weatherLight})`);
+      glow.addColorStop(1,'#ffe99c00');
+      ctx.fillStyle=glow;
+      ctx.fillRect(0,0,width,height);
+    }
+    if (sunAltitude < 0 && degrees(moon.altitude) > 0 && illumination.fraction > .015 && transmission > .03) {
+      const x=xFor(moon), y=yFor(moon), radius=15;
+      const glow=ctx.createRadialGradient(x,y,0,x,y,68);
+      glow.addColorStop(0,`rgba(219,233,255,${transmission*illumination.fraction*.36})`);
+      glow.addColorStop(1,'#dbe9ff00');
+      ctx.fillStyle=glow;
+      ctx.fillRect(0,0,width,height);
+      ctx.save();
+      ctx.translate(x,y);
+      ctx.globalAlpha=transmission*weatherLight;
+      ctx.fillStyle='#263b57';
+      ctx.beginPath();
+      ctx.arc(0,0,radius,0,Math.PI*2);
+      ctx.fill();
+      // Trace the illuminated limb and the phase-dependent terminator.
+      ctx.rotate(illumination.angle-moon.parallacticAngle-Math.PI/2);
+      ctx.fillStyle='#fff3d8';
+      ctx.beginPath();
+      ctx.arc(0,0,radius,-Math.PI/2,Math.PI/2);
+      const terminator=radius*(1-2*illumination.fraction)*4/3;
+      ctx.bezierCurveTo(terminator,radius,terminator,-radius,0,-radius);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function paint(time) {
+    const t = time/1000;
+    ctx.clearRect(0,0,width,height);
+    drawCelestialSky();
     if (coverage) {
       ctx.drawImage(clouds,-width*.15+width*.12*Math.sin(t*.055),-30,width*1.3,Math.min(height,480));
     }

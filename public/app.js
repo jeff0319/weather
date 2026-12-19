@@ -94,13 +94,48 @@ function weatherGlyph(code, day, id) {
 }
 
 function render(){const c=data.current,d=data.daily;const today=todayIndex();
-updateSky(c);
+const skyHour = data.hourly.time.findIndex(time=>time.slice(0,13) === c.time.slice(0,13));
+updateSky({...c,cloud_cover_low:data.hourly.cloud_cover_low?.[skyHour],
+  cloud_cover_mid:data.hourly.cloud_cover_mid?.[skyHour],
+  cloud_cover_high:data.hourly.cloud_cover_high?.[skyHour]},place,data);
 const low=d.temperature_2m_min?.[today],high=d.temperature_2m_max?.[today];const hasRange=Number.isFinite(low)&&Number.isFinite(high);$('today-range').hidden=!hasRange;const dailyCondition=d.weather_code?.[today];$('today-icon').innerHTML=weatherGlyph(dailyCondition,true,'daily');$('today-condition').textContent=Number.isFinite(dailyCondition)?`今日 ${weather(dailyCondition)[1]}`:'今日';$('today-range-value').textContent=hasRange?`${num(low)}–${num(high)}°C`:'';const nextHour=data.hourly.time.findIndex(time=>time>c.time);const currentRain=Number.isFinite(c.rain)&&Number.isFinite(c.showers)?c.rain+c.showers:null;const [,label]=weather(c.weather_code);$('city').textContent=place.name;if(place.autoLocated){const marker=document.createElement('span');marker.className='location-marker';marker.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.7 3.3a1 1 0 0 1 .2 1.1l-7 16a1 1 0 0 1-1.9-.2l-1.4-6.8-6.8-1.4a1 1 0 0 1-.2-1.9l16-7a1 1 0 0 1 1.1.2Z"/></svg>';marker.title='自动定位';marker.setAttribute('aria-label','自动定位');$('city').prepend(marker);}$('address-detail').textContent=[place.district,place.street].filter(Boolean).join(' · ');$('coordinates').hidden=!place.autoLocated;$('coordinates').textContent=place.autoLocated?`${Math.abs(place.latitude).toFixed(4)}°${place.latitude<0?'S':'N'}  ${Math.abs(place.longitude).toFixed(4)}°${place.longitude<0?'W':'E'}`:'';$('region').textContent=[place.admin1,place.country].filter(Boolean).join(' · ');$('local-time').dateTime=c.time;$('local-time').textContent=c.time.slice(5,16).replace('T',' ');$('temperature').textContent=`${num(c.temperature_2m)}°`;$('condition').textContent=label;$('hero-icon').innerHTML=weatherGlyph(c.weather_code,c.is_day,'current');$('hero-icon').parentElement.classList.toggle('warm',c.is_day===1&&Number.isFinite(c.weather_code)&&c.weather_code<=1);$('feels').textContent=`体感 ${num(c.apparent_temperature)}° · 风速 ${num(c.wind_speed_10m*windFactor(),1)} ${windUnit}`;const hour=Math.max(0,(nextHour<0?data.hourly.time.length:nextHour)-1);const pressure=c.pressure_msl??data.hourly.pressure_msl?.[hour];const aqi=data.airCurrent.cn_aqi;
 const probability=data.hourly.precipitation_probability?.[nextHour];
-const precipitation=[Number.isFinite(probability)?`${num(probability)}%`:'—'];
-if(currentRain>0) precipitation.push(`雨 ${num(currentRain,1)} mm`);
-if(c.snowfall>0) precipitation.push(`雪 ${num(c.snowfall,1)} cm`);
-$('today-stats').replaceChildren();for(const [label,value] of [['气压',Number.isFinite(pressure)?`${num(pressure)} hPa`:'—'],['PM2.5',`${num(data.airCurrent.pm2_5,1)} µg/m³`],['UV',num(data.hourly.uv_index?.[hour],1)],['湿度',`${num(c.relative_humidity_2m)}%`],['云量',`${num(c.cloud_cover)}%`],['降水',precipitation.join(' · ')],['AQI',Number.isFinite(aqi)?`${num(aqi)} · ${aqiLabel(aqi)}`:'—']]){const row=document.createElement('div');row.className='stat';row.dataset.metric=label;if(label==='AQI'){row.classList.add('stat-aqi');row.title='中国 AQI（估算）';if(aqi>100)row.classList.add('stat-aqi-elevated');}if(label==='降水'){row.classList.add('stat-precipitation');row.title='本小时降水概率与当前雨雪量';}const a=document.createElement('span'),b=document.createElement('strong');a.textContent=label;b.append(value);row.append(a,b);$('today-stats').append(row);}
+const precipitation = [['降水',Number.isFinite(probability)?`${num(probability)}%`:'—']];
+if (currentRain > 0) precipitation.push(['雨',`${num(currentRain,currentRain < .05 ? 2 : 1)} mm`]);
+if (c.snowfall > 0) precipitation.push(['雪',`${num(c.snowfall,c.snowfall < .05 ? 2 : 1)} cm`]);
+const stats = $('today-stats');
+stats.replaceChildren();
+function reading(label,value) {
+  const row = document.createElement('div');
+  row.className = 'stat';
+  row.dataset.metric = label;
+  const name = document.createElement('span'), amount = document.createElement('strong');
+  name.textContent = label;
+  amount.textContent = value;
+  row.append(name,amount);
+  return row;
+}
+for (const [label,value] of [
+  ['气压',Number.isFinite(pressure)?`${num(pressure)} hPa`:'—'],
+  ['PM2.5',`${num(data.airCurrent.pm2_5,1)} µg/m³`],
+  ['UV',num(data.hourly.uv_index?.[hour],1)],
+  ['湿度',`${num(c.relative_humidity_2m)}%`],
+  ['云量',`${num(c.cloud_cover)}%`],
+]) stats.append(reading(label,value));
+const precipitationRow = document.createElement('div');
+precipitationRow.className = 'stat-precipitation';
+precipitationRow.title = '本小时降水概率与当前雨雪量';
+for (const [label,value] of precipitation) {
+  const cell = reading(label,value);
+  cell.style.gridColumn = String(['降水','雨','雪'].indexOf(label)+1);
+  precipitationRow.append(cell);
+}
+stats.append(precipitationRow);
+const airQuality = reading('AQI',Number.isFinite(aqi)?`${num(aqi)} · ${aqiLabel(aqi)}`:'—');
+airQuality.classList.add('stat-aqi');
+airQuality.title = '中国 AQI（估算）';
+if (aqi > 100) airQuality.classList.add('stat-aqi-elevated');
+stats.append(airQuality);
 $('days').replaceChildren();d.time.forEach((day,i)=>{const b=document.createElement('button');b.className='day';b.setAttribute('aria-pressed',String(i===selected));b.innerHTML=`<span>${dateLabel(day,i)}</span><span class="date">${day.slice(5).replace('-',' / ')}</span><span class="icon">${weather(d.weather_code[i])[0]}</span><span class="range">${num(d.temperature_2m_max[i])}° <small>${num(d.temperature_2m_min[i])}°</small></span><span class="rain">降水 ${num(d.precipitation_probability_max[i])}%</span>`;b.onclick=()=>{selected=i;selectedHour=null;renderDay();b.scrollIntoView({behavior:'smooth',block:'nearest',inline:'nearest'});};$('days').append(b);});renderDay();$('weather').hidden=false;renderComposite(data);}
 let W=1000;
 const L=44,R=48,TOP=16,BOTTOM=130;
