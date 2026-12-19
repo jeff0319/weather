@@ -53,7 +53,16 @@
 }
 .composite-chart-frame .composite-scroll{border-radius:0}
 .composite-chart-frame+.composite-mini{margin-top:9px}
-.composite-hour-card{position:absolute;z-index:3;top:8px;left:8px;width:min(390px,calc(100% - 16px));pointer-events:none;background:#10243a73;backdrop-filter:blur(1px);-webkit-backdrop-filter:blur(1px);text-shadow:0 1px 3px #06111f;padding:10px 12px}
+/* Anchor the glass card to the chart without moving the plot or its overview. */
+.composite:has(.composite-hour-card:not([hidden])){overflow:visible}
+.composite-chart-frame:has(.composite-hour-card:not([hidden])){z-index:26}
+.composite-hour-card{
+  --safe-top:env(safe-area-inset-top,0px);
+  --safe-bottom:env(safe-area-inset-bottom,0px);
+  position:absolute;z-index:3;overflow-y:auto;scrollbar-width:thin;
+  top:calc(100% + var(--chart-gap));overflow-anchor:none
+}
+.composite-hour-card[data-side=above]{top:auto;bottom:calc(100% + var(--chart-gap))}
 .composite-hour-meta,.composite-hour-group,.composite-hour-primary{display:flex;gap:4px 12px;flex-wrap:wrap;align-items:center}
 .composite-hour-meta{justify-content:space-between;color:#c9d8e9}
 .composite-hour-primary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));font-weight:650;font-size:14px;margin:5px 0}

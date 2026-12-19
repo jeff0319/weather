@@ -67,3 +67,16 @@ ctx.fitTemperatureLabels({clientWidth:200,scrollLeft:0,querySelector:()=>null,qu
 assert.match(edgeLabels[0].transform,/translate\(4 /);
 assert.match(edgeLabels[1].transform,/translate\(-5 /);
 console.log('Extrema near both chart edges stay inside the viewport');
+
+for (const [top,bottom,height,side,available] of [
+  [250,530,180,'above',232], // Both sides fit, prefer above
+  [100,410,180,'below',364],
+  [175,560,190,'below',214],
+  [205,620,205,'above',187], // Neither fits, choose more room
+  [150,603,190,'below',171],
+]) {
+  const result = ctx.hourCardPlacement({top,bottom},height,10,782);
+  assert.equal(result.side,side);
+  assert.equal(result.available,available);
+}
+console.log('Hourly card prefers space above, falls back below and adapts to a short viewport');

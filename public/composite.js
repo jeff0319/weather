@@ -872,6 +872,15 @@ function fitDateLabels(container) {
   });
 }
 
+// The card stays outside the plot. Only constrain its height when neither side fits.
+function hourCardPlacement(chart, height, top, bottom) {
+  const gap = 8;
+  const above = Math.floor(chart.top - top - gap);
+  const below = Math.floor(bottom - chart.bottom - gap);
+  const useTop = above >= height || (below < height && above > below);
+  return {side:useTop ? 'above' : 'below', available:Math.max(0,useTop ? above : below), gap};
+}
+
 function renderComposite(forecast){
   const root=document.getElementById('composite'),h=forecast.hourly,n=h.time.length;
   const layers = new Set(Object.keys(chartLayers));
@@ -1044,7 +1053,13 @@ function renderComposite(forecast){
   }, {passive:true});
   root.querySelectorAll('[data-hours]').forEach(button=>button.onclick=()=>{span=Math.min(Number(button.dataset.hours),n);root.querySelectorAll('[data-hours]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));draw();});
   root.querySelector('[data-now]').onclick=()=>{ clearCursor(); go(todayStart,true); };
-  function clearCursor() { detailsOpen = false; selectedHour = null; paintCursor(); hourCard.hidden = true; }
+  function clearCursor() {
+    detailsOpen = false;
+    selectedHour = null;
+    paintCursor();
+    hourCard.hidden = true;
+    touchHint.textContent = '轻点查看小时天气 · 双指缩放';
+  }
   const inspect=e=>{const rect=scroll.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.floor((e.clientX-rect.left+scroll.scrollLeft)/scroll.scrollWidth*n)));selectedHour = i;
     paintCursor();
     if (detailsOpen) showHour(i);
@@ -1062,14 +1077,41 @@ function renderComposite(forecast){
   }
   const hourCard = document.createElement('div');
   hourCard.className = 'composite-hour-card';
+  hourCard.setAttribute('role','region');
+  hourCard.setAttribute('aria-label','小时天气详情');
   hourCard.hidden = true;
   const chartFrame = document.createElement('div');
   chartFrame.className = 'composite-chart-frame';
   scroll.before(chartFrame);
   chartFrame.append(scroll, hourCard);
+  function positionHourCard(opening=false) {
+    if (!detailsOpen || hourCard.hidden) return;
+    const chart = chartFrame.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const origin = viewport?.offsetTop || 0;
+    const style = getComputedStyle(hourCard);
+    const top = origin + 10 + parseFloat(style.getPropertyValue('--safe-top'));
+    const bottom = origin + (viewport?.height || window.innerHeight) - 10 -
+      parseFloat(style.getPropertyValue('--safe-bottom'));
+    if (chart.bottom <= top || chart.top >= bottom) return clearCursor();
+    const height = hourCard.scrollHeight + hourCard.offsetHeight - hourCard.clientHeight;
+    const {side,available,gap} = hourCardPlacement(chart,height,top,bottom);
+    hourCard.dataset.side = side;
+    hourCard.style.setProperty('--chart-gap',gap+'px');
+    // In a short landscape viewport, reveal enough room for the header and key readings once.
+    const minimum = Math.min(102,height,Math.floor((bottom-top)/2));
+    if (opening && available < minimum) {
+      const delta = side === 'above' ? chart.top-gap-minimum-top : chart.bottom+gap+minimum-bottom;
+      window.scrollBy({top:delta,behavior:'instant'});
+    }
+    hourCard.style.maxHeight = Math.max(minimum,available)+'px';
+  }
   const fmt = (value, digits = 0, unit = '') =>
     Number.isFinite(value) ? value.toFixed(digits) + unit : '—';
   function showHour(i) {
+    if (!hourCard.hidden && hourCard.dataset.hour === String(i)) return;
+    const opening = hourCard.hidden;
+    hourCard.dataset.hour = String(i);
     const [icon, condition] = weather(h.weather_code?.[i]);
     const uv = h.uv_index?.[i];
     const uvLabel = Number.isFinite(uv) ? uvBands.find(band => uv < band.max)?.label : null;
@@ -1119,6 +1161,8 @@ function renderComposite(forecast){
       </div>` : ''}
       <div class="composite-hour-group hour-secondary">${cells([['云量',fmt(h.cloud_cover?.[i],0,'%')],['风速',fmt(Number.isFinite(speed) ? speed * windFactor() : null,1,' '+windUnit)],['风向',compass],['UV',uvLabel ? `${fmt(uv,1)} · ${uvLabel}` : '—'],['日照',fmt(h.sunshine_duration?.[i]/60,0,' 分钟')],...twilight,...moonEvents])}</div>`;
     hourCard.hidden = false;
+    hourCard.scrollTop = 0;
+    positionHourCard(opening);
   }
   const touchHint = document.createElement('p');
   touchHint.className = 'composite-touch-hint';
@@ -1202,12 +1246,18 @@ function renderComposite(forecast){
   });
   root._hourCardEvents?.abort();
   root._hourCardEvents = new AbortController();
+  const {signal} = root._hourCardEvents;
+  const reposition = () => positionHourCard();
+  for (const target of [window,window.visualViewport]) {
+    target?.addEventListener('resize',reposition,{signal,passive:true});
+    target?.addEventListener('scroll',reposition,{signal,passive:true});
+  }
+  document.addEventListener('keydown',e=>{
+    if (detailsOpen && e.key === 'Escape') clearCursor();
+  },{signal});
   document.addEventListener('click', e => {
-    if (detailsOpen && !e.composedPath().includes(chartFrame)) {
-      clearCursor();
-      touchHint.textContent = '轻点查看小时天气 · 双指缩放';
-    }
-  }, {signal:root._hourCardEvents.signal});
+    if (detailsOpen && !e.composedPath().includes(chartFrame)) clearCursor();
+  }, {signal});
   scroll.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch' && !detailsOpen) clearCursor(); });
   function setWindow(start, end) {
     position = start;
