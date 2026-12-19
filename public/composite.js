@@ -1168,6 +1168,19 @@ function renderComposite(forecast){
   touchHint.className = 'composite-touch-hint';
   touchHint.textContent = '轻点查看小时天气 · 双指缩放';
   readout.parentElement.before(touchHint);
+  const layerPicker = root.querySelector('.composite-layer-picker');
+  function toggleHour(point, touch) {
+    if (detailsOpen) {
+      clearCursor();
+      if (!touch) inspect(point);
+      return;
+    }
+    // The tap handler cancels the click that normally dismisses the layer picker.
+    layerPicker.open = false;
+    detailsOpen = true;
+    if (touch) touchHint.textContent = '左右拖动查看小时天气，再轻点退出';
+    inspect(point);
+  }
   scroll.addEventListener('pointermove', e => {
     if (e.pointerType !== 'touch') inspect(e);
   });
@@ -1223,10 +1236,7 @@ function renderComposite(forecast){
     touchGesture = null;
     if (!tap) return;
     if (e.cancelable) e.preventDefault();
-    detailsOpen = !detailsOpen;
-    touchHint.textContent = detailsOpen ? '左右拖动查看小时天气，再轻点退出' : '轻点查看小时天气 · 双指缩放';
-    if (detailsOpen) inspect(e.changedTouches[0]);
-    else clearCursor();
+    toggleHour(e.changedTouches[0],true);
   }, {passive:false});
   function finishPinch() {
     if (!pinch) return;
@@ -1240,9 +1250,7 @@ function renderComposite(forecast){
   scroll.addEventListener('touchcancel', () => {touchGesture = null; finishPinch();});
   scroll.addEventListener('click', e => {
     if (e.pointerType === 'touch' || e.sourceCapabilities?.firesTouchEvents) return;
-    detailsOpen = !detailsOpen;
-    if (!detailsOpen) hourCard.hidden = true;
-    inspect(e);
+    toggleHour(e,false);
   });
   root._hourCardEvents?.abort();
   root._hourCardEvents = new AbortController();

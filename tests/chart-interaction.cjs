@@ -97,3 +97,30 @@ assert.equal(windBar.left+windBar.width/2,intervalContext.x(14));
 assert.equal(intervalContext.precedingHour('2026-12-06T14:00'),'13:00–14:00');
 assert.equal(intervalContext.precedingHour('2026-12-06T00:00'),'12-05 23:00–12-06 00:00');
 console.log('Centered bars, hit testing, and accumulation period labels verified');
+
+// A mobile chart tap prevents the synthetic click. The layer picker must already
+// be closed when the selected hour is rendered, without a document click.
+const composite = fs.readFileSync('public/composite.js','utf8');
+const plotEvents = {}, picker = {open:true}, shown = [];
+const plot = vm.createContext({
+  root:{querySelector:()=>picker}, scroll:{addEventListener:(name,fn)=>{plotEvents[name]=fn;}},
+  detailsOpen:false, touchGesture:null, pinch:null, touchHint:{},
+  clearCursor(){plot.detailsOpen=false;},
+  inspect(point){if (plot.detailsOpen) shown.push([point.clientX,picker.open]);},
+});
+vm.runInContext(composite.slice(composite.indexOf('  const layerPicker ='),composite.indexOf('  root._hourCardEvents?.abort()')),plot);
+function tapPlot(x) {
+  const finger = touch(x,100);
+  plotEvents.touchstart({touches:[finger]});
+  plotEvents.touchend({touches:[],changedTouches:[finger],cancelable:true,preventDefault(){}});
+}
+tapPlot(85);
+assert.deepEqual(shown,[[85,false]]);
+plotEvents.click({pointerType:'touch'});
+assert.equal(plot.detailsOpen,true);
+tapPlot(85);
+assert.equal(plot.detailsOpen,false);
+picker.open = true;
+plotEvents.click({pointerType:'mouse',clientX:140});
+assert.deepEqual(shown,[[85,false],[140,false]]);
+console.log('Touch and mouse both dismiss layers before opening hourly details');
