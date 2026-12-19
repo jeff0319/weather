@@ -158,7 +158,7 @@ if (Number.isFinite(aqi)) {
   airQuality.append(grade);
 }
 stats.append(airQuality);
-$('days').replaceChildren();d.time.forEach((day,i)=>{const b=document.createElement('button');b.className='day';b.setAttribute('aria-pressed',String(i===selected));b.innerHTML=`<span>${dateLabel(day,i)}</span><span class="date">${day.slice(5).replace('-',' / ')}</span><span class="icon">${weather(d.weather_code[i])[0]}</span><span class="range">${num(d.temperature_2m_max[i])}° <small>${num(d.temperature_2m_min[i])}°</small></span><span class="rain">降水 ${num(d.precipitation_probability_max[i])}%</span>`;b.onclick=()=>{selected=i;selectedHour=null;renderDay();b.scrollIntoView({behavior:'smooth',block:'nearest',inline:'nearest'});};$('days').append(b);});renderDay();$('weather').hidden=false;renderComposite(data);}
+$('days').replaceChildren();d.time.forEach((day,i)=>{const b=document.createElement('button');b.className='day';b.setAttribute('aria-pressed',String(i===selected));b.innerHTML=`<span>${dateLabel(day,i)}</span><span class="date">${day.slice(5).replace('-',' / ')}</span><span class="icon">${weather(d.weather_code[i])[0]}</span><span class="range">${num(d.temperature_2m_max[i])}° <small>${num(d.temperature_2m_min[i])}°</small></span><span class="rain">降水 ${num(d.precipitation_probability_max[i])}%</span>`;b.onclick=()=>{selected=i;selectedHour=null;renderDay();b.scrollIntoView({behavior:'smooth',block:'nearest',inline:'nearest'});};$('days').append(b);});renderDay();$('weather').hidden=false;renderComposite(data,place);}
 let W=1000;
 const L=44,R=48,TOP=16,BOTTOM=130;
 let indices=[];

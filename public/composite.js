@@ -61,16 +61,81 @@ function cloudRibbon(samples,step,id,mini,center,radius) {
 // Sample the midpoint of the preceding hour, once per forecast rather than per zoom.
 function sunshineAngles(h,latitude,longitude,offsetSeconds=0) {
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
-  return h.time.map((time,i) => {
-    if (!(h.sunshine_duration?.[i]>0)) return null;
+  return h.time.map(time => {
     const date = new Date(Date.parse(time+'Z')-(offsetSeconds+1800)*1000);
     const {altitude,azimuth} = SunCalc.getPosition(date,latitude,longitude);
     return {altitude:altitude*180/Math.PI, afternoon:azimuth>0};
   });
 }
 
+// Diffuse daylight is present under cloud even when direct sunshine is zero.
+function ambientLight(h,i,{cover,density},altitude,afternoon) {
+  const mix = (a,b,t) => a.map((v,j)=>Math.round(v+(b[j]-v)*t));
+  const code = h.weather_code?.[i];
+  const snow = h.snowfall?.[i]>0 || (code>=71 && code<=77) || code===85 || code===86;
+  const rain = h.rain?.[i]>0 || h.showers?.[i]>0 || (code>=51 && code<=67) ||
+    (code>=80 && code<=82) || code>=95;
+  const shade = cover*(.5+.5*density);
+  const elevation = Math.max(0,Math.sin(altitude*Math.PI/180));
+  const air = mix([124,199,255],[197,220,243],Math.min(1,cover*1.8));
+  let color = mix(air,[155,175,202],shade*shade);
+  if (snow) color = [224,236,251];
+  else if (rain) color = [137,185,203];
+  const warmth = Math.max(0,1-Math.max(0,altitude)/20)*(1-shade)*(rain||snow ? .12 : .7);
+  const rgb = mix(color,afternoon ? [255,155,103] : [255,206,129],warmth);
+  const opacity = .235*Math.pow(elevation,.64)*(1-.6*shade)*(snow ? .94 : rain ? .8 : 1);
+  return {color:`rgb(${rgb.join(',')})`,opacity};
+}
+
+// A single horizontal gradient follows solar elevation and local weather. The
+// vertical mask keeps the diffuse light near the clouds, away from the bars.
+function daylightLayer(h,daily,clouds,angles,daylightX,width,base,id,mini) {
+  const step=width/h.time.length;
+  const stops=[];
+  const days=new Map();
+  for (const [i,date] of (daily?.time || []).entries()) {
+    const rise=daylightX(daily.sunrise?.[i]), set=daylightX(daily.sunset?.[i]);
+    if (rise===null || set===null || set<=rise) continue;
+    days.set(date,{rise,set});
+    stops.push({x:rise,color:'#ffda9d',opacity:0},{x:set,color:'#ffba90',opacity:0});
+  }
+  for (let i=0;i<h.time.length;i++) {
+    // The preceding hour's midpoint lies half a step before the timestamp.
+    const x=i*step;
+    const day=days.get(h.time[i].slice(0,10));
+    let angle=angles[i];
+    if (day) {
+      const t=(x-day.rise)/(day.set-day.rise);
+      if (t<=0 || t>=1) continue;
+      if (!angle) angle={altitude:45*Math.sin(Math.PI*t),afternoon:t>.5};
+    }
+    if (!angle || !Number.isFinite(angle.altitude)) continue;
+    if (angle.altitude<=0 && day) continue;
+    stops.push({x,...ambientLight(h,i,clouds[i],angle.altitude,angle.afternoon)});
+  }
+  if (!stops.some(stop=>stop.opacity>0)) return '';
+  const gradient=stops.sort((a,b)=>a.x-b.x).map(({x,color,opacity})=>
+    `<stop offset="${(x/width).toFixed(6)}" stop-color="${color}" stop-opacity="${opacity.toFixed(4)}"/>`
+  ).join('');
+  return `<defs>
+    <linearGradient id="${id}-daylight">${gradient}</linearGradient>
+    <linearGradient id="${id}-day-depth" x2="0" y2="1">
+      <stop stop-color="white" stop-opacity=".08"/>
+      <stop offset=".17" stop-color="white"/>
+      <stop offset=".34" stop-color="white" stop-opacity=".82"/>
+      <stop offset=".55" stop-color="white" stop-opacity=".48"/>
+      <stop offset=".78" stop-color="white" stop-opacity=".14"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="${id}-day-mask" maskUnits="userSpaceOnUse" width="${width}" height="${base}" x="0" y="0">
+      <rect width="${width}" height="${base}" fill="url(#${id}-day-depth)"/>
+    </mask>
+  </defs><rect width="${width}" height="${base}" fill="url(#${id}-daylight)" mask="url(#${id}-day-mask)" opacity="${mini ? .6 : 1}"/>`;
+}
+
+const sunshineY = 33;
 function sunshineLayer(durations, clouds, angles, step, id, mini) {
-  const center = mini ? 14 : 33, depth = mini ? 58 : 172;
+  const center = mini ? 14 : sunshineY, depth = mini ? 58 : 172;
   const tones = ['#ffb35f','#ffd366','#fff0a0'];
   let artwork = '<defs>'+tones.map((color,i) => `
     <radialGradient id="${id}-light-${i}">
@@ -100,7 +165,11 @@ function sunshineLayer(durations, clouds, angles, step, id, mini) {
     const strength = Math.min(1,duration/3600)*(1-.88*cover*cover*density);
     const {altitude,afternoon} = angles[i] || {altitude:24,afternoon:false};
     const tone = altitude>30 ? 2 : altitude>12 ? 1 : 0;
-    const x = (i+.5)*step, reach = depth*(.68+.32*strength);
+    // Low-angle sun has a shorter, softer fall. The strip still shows duration.
+    const heightGain = Math.sqrt(Math.min(1,Math.max(0,altitude)/35));
+    const reach = depth*(.68+.32*strength)*(.64+.36*heightGain);
+    const spill = .48+.52*heightGain;
+    const x = (i+.5)*step;
     const light = `url(#${id}-light-${tone})`;
     const lean = (afternoon?-1:1)*Math.min(step*.55,reach*.075);
     const pool = (dx,dy,rx,ry,gain) => {
@@ -108,17 +177,17 @@ function sunshineLayer(durations, clouds, angles, step, id, mini) {
       artwork += `<ellipse cx="${x+dx}" cy="${center+dy}" rx="${rx}" ry="${ry}" opacity="${opacity.toFixed(3)}" fill="${light}"/>`;
     };
     pool(0,0,step*1.15+(mini?1:3),mini?5:10,.88);
-    pool(lean*.3,reach*.13,step*1.6+reach*.054,reach*.25,.36);
-    pool(lean,reach*.4,step*2.1+reach*.18,reach*.6,.32);
+    pool(lean*.3,reach*.13,step*1.6+reach*.054,reach*.25,.36*spill);
+    pool(lean,reach*.4,step*2.1+reach*.18,reach*.6,.32*spill);
     if (!mini && step>3) {
       // Narrow oblique highlights stay tied to the hour as the chart pans.
       const tilt = (afternoon?1:-1)*(3+4*Math.cos(i*1.7));
       artwork += `<ellipse transform="translate(${x} ${center}) rotate(${tilt})" cy="${reach*.31}"
-        rx="${step*.92}" ry="${reach*.39}" opacity="${(.062*strength).toFixed(3)}" fill="${light}"/>`;
+        rx="${step*.92}" ry="${reach*.39}" opacity="${(.062*strength*spill).toFixed(3)}" fill="${light}"/>`;
     }
     stops.push({color:tones[tone],strength});
   }
-  return artwork;
+  return mini ? `<g opacity=".6">${artwork}</g>` : artwork;
 }
 
 // Uniform hourly samples: harmonic tangents preserve extrema and flatten plateaus.
@@ -276,16 +345,17 @@ const chartLayers = {
 };
 const windColor = '#ff7975';
 
-function moonSymbol(time, offsetSeconds, timing = "") {
-  const date = new Date(Date.parse(time + 'Z') - offsetSeconds * 1000);
-  const {phase,fraction} = SunCalc.getMoonIllumination(date);
+function moonSymbol({illumination,rotation}, timing = "") {
+  const {phase,fraction} = illumination;
   const index = Math.round(phase * 8) % 8;
   const name = ['新月','娥眉月','上弦月','盈凸月','满月','亏凸月','下弦月','残月'][index];
   const curve = 1 - 2*fraction;
   const radius = Math.abs(curve) * 8;
   const sweep = curve < 0 ? 1 : 0;
-  return `<title>${name} · 照亮 ${Math.round(fraction*100)}%${timing}</title><circle cx="10" cy="10" r="8" fill="url(#moon-shadow)" stroke="#b8cee4" stroke-width=".6" stroke-opacity=".55"/>
-    <path fill="url(#moon-lit)" transform="rotate(${phase > .5 ? 180 : 0} 10 10)"
+  return `<title>${name} · 照亮 ${Math.round(fraction*100)}%${timing}</title>
+    <circle cx="10" cy="10" r="14" fill="url(#moon-halo)" opacity="${fraction}"/>
+    <circle cx="10" cy="10" r="8" fill="url(#moon-shadow)" stroke="#b8cee4" stroke-width=".6" stroke-opacity=".55"/>
+    <path fill="url(#moon-lit)" transform="rotate(${rotation*180/Math.PI} 10 10)"
       d="M10 2 A8 8 0 0 1 10 18 A${radius} 8 0 0 ${sweep} 10 2Z"/>`;
 }
 
@@ -317,7 +387,16 @@ function lunarPeriods(times, latitude, longitude, offsetSeconds) {
       if (height>highest) {peak=time;highest=height;}
     }
     if (altitude(to)>highest) peak=to;
-    periods.push({from:local(from),to:local(Math.min(to,last-60000)),peak:local(Math.min(peak,last-60000)),
+    // Refine the winning quarter-hour to a minute, including clipped overnight passages.
+    const left=Math.max(from,peak-hour/4), right=Math.min(to,peak+hour/4);
+    highest=altitude(peak);
+    for (let time=left; time<right; time+=60000) {
+      const height=altitude(time);
+      if (height>highest) {peak=time;highest=height;}
+    }
+    peak=Math.floor(Math.min(peak,last-60000)/60000)*60000;
+    const {illumination,rotation}=lunarAppearance(new Date(peak),latitude,longitude);
+    periods.push({from:local(from),to:local(Math.min(to,last-60000)),peak:local(peak),illumination,rotation,
       rise:rise===start ? null : local(rise),set:set===end ? null : local(set)});
   }
   for (const event of events) {
@@ -360,11 +439,79 @@ function temperatureGradient(min,max) {
   return `linear-gradient(90deg,${colors.join(',')})`;
 }
 
-function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h.time.length,daily=null,layers=new Set(Object.keys(chartLayers)),offsetSeconds=0,moonPeriods=[],sunAngles=[]){
+// The Moon and solar events have separate, fixed tracks. A conjunction must not
+// shift either timestamp or change the chart's viewBox when zooming.
+function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours) {
+  const compact = visibleHours>=144 || dayWidth<90;
+  const scale = compact ? .83 : 1;
+  let marks = `<defs><radialGradient id="moon-halo">
+    <stop stop-color="#fff3c9" stop-opacity=".28"/><stop offset="1" stop-color="#fff3c9" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="moon-lit" gradientUnits="userSpaceOnUse" cx="9" cy="8" r="11">
+    <stop stop-color="#fffdf0"/><stop offset=".68" stop-color="#fff1cb"/><stop offset="1" stop-color="#dac397"/>
+  </radialGradient>
+  <radialGradient id="moon-shadow" cx="35%" cy="30%" r="75%">
+    <stop stop-color="#405572"/><stop offset="1" stop-color="#162941"/>
+  </radialGradient></defs>`;
+  for (const period of periods) {
+    const peak=daylightX(period.peak);
+    if (peak===null) continue;
+    const x=Math.max(10,Math.min(width-10,peak));
+    const timing = ` · ${period.peak.slice(5).replace('T',' ')} · 月出 ${period.rise?.slice(11,16) || '—'} · 月落 ${period.set?.slice(11,16) || '—'}`;
+    marks += `<g data-moon-phase transform="translate(${x-10*scale} ${12-10*scale}) scale(${scale})"><g data-moon-disc>${moonSymbol(period,timing)}</g></g>`;
+  }
+  const events=[];
+  for (const key of ['sunrise','sunset']) {
+    const rising=key==='sunrise';
+    const color=rising ? '#ffe395' : '#ffb28c';
+    const rim=rising ? '#ffbf40' : '#ff815d';
+    marks += `<defs>
+      <linearGradient id="${key}-disc" x2="0" y2="1">
+        <stop stop-color="${rising?'#fffad0':'#ffe1ac'}"/>
+        <stop offset="1" stop-color="${rim}"/>
+      </linearGradient>
+      <radialGradient id="${key}-glow">
+        <stop stop-color="${rim}" stop-opacity=".65"/>
+        <stop offset="1" stop-color="${rim}" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="${key}-horizon">
+        <stop stop-color="${color}" stop-opacity="0"/><stop offset=".35" stop-color="${color}"/>
+        <stop offset=".65" stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/>
+      </linearGradient>
+    </defs>`;
+    for (const time of daily?.[key] || []) {
+      const x=daylightX(time);
+      if (x!==null && x>=0 && x<=width) events.push({x,time,key,rising,color});
+    }
+  }
+  events.sort((a,b)=>a.x-b.x);
+  events.forEach(({x,time,key,rising,color},i)=>{
+    // Short winter days or summer nights can bring neighboring times very close.
+    const gap=Math.min(x-(events[i-1]?.x ?? -Infinity),(events[i+1]?.x ?? Infinity)-x);
+    const tick=compact || gap<33;
+    const clock=time.slice(11,16);
+    const quality=twilightQuality(h,time);
+    const title=`${rising?'日出':'日落'} ${clock}${quality===null?'':` · ${rising?'朝霞':'晚霞'}评分 ${Math.round(quality*100)}/100`}`;
+    const radius=6;
+    const symbol=tick
+      ? `<ellipse rx="4.5" ry="10" fill="url(#${key}-glow)"/>
+         <rect x="-1" y="-6" width="2" height="12" rx="1" fill="url(#${key}-disc)"/>`
+      : `<ellipse cy="-2" rx="${radius*1.9}" ry="${radius*1.45}" fill="url(#${key}-glow)" opacity=".55"/>
+         <path d="M${-radius} 0a${radius} ${radius} 0 0 1 ${radius*2} 0Z" fill="url(#${key}-disc)"/>
+         <rect x="${-radius*1.7}" width="${radius*3.4}" height="1.25" rx=".6" fill="url(#${key}-horizon)"/>`;
+    marks += `<g data-solar-event="${key}" data-symbol="${tick?'tick':'disc'}" transform="translate(${x} ${sunshineY})">
+      <title>${title}</title><g data-solar-symbol>${symbol}</g></g>`;
+    if (!tick) marks += `<text data-time-tick x="${x}" y="48" text-anchor="middle" fill="${color}" font-size="10.5"
+      paint-order="stroke" stroke="#142a40" stroke-opacity=".72" stroke-width="2" stroke-linejoin="round" font-weight="500">${clock}</text>`;
+  });
+  return marks;
+}
+
+function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h.time.length,daily=null,layers=new Set(Object.keys(chartLayers)),moonPeriods=[],sunAngles=[]){
   const n=h.time.length, step=width/n, dayWidth=step*24;
   const datesOnly = mini || visibleHours>=144 || dayWidth<74;
-  const compactSky = visibleHours>=144 || dayWidth<94;
-  const height=mini?144:datesOnly?370:392, base=mini?109:338, top=mini?42:106;
+  const showSky = !mini && layers.has('daylight');
+  const height=mini?144:392, base=mini?109:datesOnly?360:338, top=mini?42:showSky?114:106;
   const start = Math.max(0, Math.floor(startHour));
   const end = Math.min(n, Math.ceil(startHour + visibleHours));
   // Keep the overview legible. Retain a secondary series when it is the only selected curve.
@@ -414,7 +561,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     <stop offset=".79" stop-color="#cce5ff" stop-opacity=".75"/>
     <stop offset="1" stop-color="#cce5ff" stop-opacity=".2"/>
   </linearGradient></defs>`;
-  // Draw one daylight interval per date using local timestamps from the API.
+  // Use the same local timeline for the sky symbols and daylight gradients.
   const timeIndices = new Map(h.time.map((time, i) => [time, i]));
   function daylightX(time) {
     if (!time) return null;
@@ -422,83 +569,8 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     return index === undefined ? null : (index + Number(time.slice(14,16)) / 60 + 0.5) * step;
   }
   if (mini) s += `<rect width="${width}" height="${base}" fill="#0a1934" opacity=".25"/>`;
-  (daily?.time || []).forEach((_, i) => {
-    const left = daylightX(daily.sunrise?.[i]);
-    const right = daylightX(daily.sunset?.[i]);
-    if (left === null || right === null || right <= left) return;
-    const length = right - left;
-    const fade = Math.min(0.45, 1.25 * step / length);
-    s += `<defs><linearGradient id="${id}-day-${i}">
-      <stop stop-color="#92c1ed" stop-opacity="0"/>
-      <stop offset="${fade}" stop-color="#92c1ed" stop-opacity=".15"/>
-      <stop offset="${1-fade}" stop-color="#92c1ed" stop-opacity=".15"/>
-      <stop offset="1" stop-color="#92c1ed" stop-opacity="0"/>
-    </linearGradient></defs><rect x="${left}" width="${length}" height="${base}" fill="url(#${id}-day-${i})"/>`;
-  });
-  let moonIcons = '', extraMoonRow = false;
-  if (!mini && layers.has('daylight')) {
-    s += `<defs><radialGradient id="moon-halo">
-      <stop stop-color="#fff3c9" stop-opacity=".28"/><stop offset="1" stop-color="#fff3c9" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="moon-lit" gradientUnits="userSpaceOnUse" cx="9" cy="8" r="11">
-      <stop stop-color="#fffdf0"/><stop offset=".68" stop-color="#fff1cb"/><stop offset="1" stop-color="#dac397"/>
-    </radialGradient>
-    <radialGradient id="moon-shadow" cx="35%" cy="30%" r="75%">
-      <stop stop-color="#405572"/><stop offset="1" stop-color="#162941"/>
-    </radialGradient></defs>`;
-    const occupied = ['sunrise','sunset'].flatMap(key => (daily?.[key] || []).map(daylightX)).filter(x=>x!==null);
-    const upperMoonPositions = [];
-    const moonGap = compactSky ? 15 : 24;
-    for (const period of moonPeriods) {
-      const peak=daylightX(period.peak), from=daylightX(period.from), to=daylightX(period.to);
-      if (peak===null || from===null || to===null) continue;
-      const left=Math.max(12,from), right=Math.min(width-12,to);
-      if (right<left) continue;
-      const candidates=[Math.max(left,Math.min(right,peak)),left,right];
-      for (const x of occupied) candidates.push(x-moonGap,x+moonGap);
-      let x=candidates.filter(value=>value>=left && value<=right &&
-        occupied.every(other=>Math.abs(value-other)>=moonGap)).sort((a,b)=>Math.abs(a-peak)-Math.abs(b-peak))[0];
-      let y=compactSky?4:1, scale=compactSky ? .84 : 1.15;
-      if (x===undefined) {
-        x=Math.max(12,Math.min(width-12,peak));
-        if (upperMoonPositions.some(other=>Math.abs(x-other)<22)) continue;
-        upperMoonPositions.push(x);
-        extraMoonRow=true;
-        y=-22;
-        scale=compactSky ? .8 : .95;
-      } else occupied.push(x);
-      const timing = ` · 月出 ${period.rise?.slice(11,16) || '—'} · 月落 ${period.set?.slice(11,16) || '—'}`;
-      moonIcons += `<g data-moon-phase transform="translate(${x-10*scale} ${y}) scale(${scale})"><g data-moon-disc><circle cx="10" cy="10" r="14" fill="url(#moon-halo)"/>${moonSymbol(period.peak,offsetSeconds,timing)}</g></g>`;
-    }
-    for (const [key,label,direction] of [['sunrise','日出',-1],['sunset','日落',1]]) {
-      const rising = direction < 0;
-      const color = rising ? '#ffe49c' : '#ffbb98';
-      s += `<defs>
-        <linearGradient id="${key}-disc" x2="0%" y2="100%">
-          <stop stop-color="${rising ? '#fffbd6' : '#ffdc96'}"/>
-          <stop offset="1" stop-color="${rising ? '#ffb832' : '#ff7056'}"/>
-        </linearGradient>
-      </defs>`;
-      for (const time of daily?.[key] || []) {
-        const x = daylightX(time);
-        if (x === null || x < 0 || x > width) continue;
-        const clock = time.slice(11,16);
-        const quality = twilightQuality(h,time);
-        const twilightLabel = rising ? '朝霞' : '晚霞';
-        const symbol = compactSky
-          ? `<path d="M-4 14a4 4 0 0 1 8 0Z" fill="url(#${key}-disc)" stroke="none"/><path d="M-5.5 14h11"/>`
-          : `<path d="M-6 14a6 6 0 0 1 12 0Z" fill="url(#${key}-disc)" stroke="none"/>
-            <path d="M-9 14h18M-8 8l1.3 1.3M8 8 6.7 9.3"/>
-            <path d="${rising ? 'M0 6V1.5M-2.3 3.8 0 1.5 2.3 3.8' : 'M0 1.5V6M-2.3 3.7 0 6 2.3 3.7'}"/>`;
-        s += `<g transform="translate(${x} 0)" fill="none" stroke="${color}" stroke-width="${compactSky?1:1.25}" stroke-linecap="round" stroke-linejoin="round">
-            <title>${label} ${clock}${quality === null ? "" : ` · ${twilightLabel}评分 ${Math.round(quality*100)}/100`}</title>
-            ${symbol}</g>`;
-        if (!compactSky && step >= 4) {
-          s += `<text data-time-tick x="${x}" y="25" text-anchor="middle" fill="${color}" font-size="10" paint-order="stroke" stroke="#18334e" stroke-opacity=".55" stroke-width="1.3" font-weight="450">${clock}</text>`;
-        }
-      }
-    }
-  }
+  const clouds = h.time.map((_,i)=>cloudSample(h,i));
+  s += daylightLayer(h,daily,clouds,sunAngles,daylightX,width,base,id,mini);
   h.time.forEach((t,i)=>{
     const hour = Number(t.slice(11,13));
     if (!datesOnly && hour && hour%tickHours===0) {
@@ -526,22 +598,21 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
         const date = mini && dayWidth<30 ? suffix : prefix + (compactDate && (mini || narrowDay) ? '' : ' ') + suffix;
         s += `<rect x="${x}" y="${labelY}" width="0" height="${mini ? 15 : 18}" rx="5"
           fill="${weekend ? '#6fa79e' : '#a6c8ea'}" opacity="${today ? .29 : weekend ? .24 : .095}"/>
-          <text data-date-label data-start="${x}" data-span="${dayWidth}" text-anchor="middle" x="${x+dayWidth/2}" y="${height-5}" fill="${weekend ? '#d1eee5' : '#e4effa'}" font-size="${mini ? (compactDate ? 9 : 10) : (compactDate ? 10 : 11)}" font-weight="${today ? 700 : 500}">${date}</text>`;
+          <text data-date-label data-start="${x}" data-span="${dayWidth}" text-anchor="middle" x="${x+dayWidth/2}" y="${height-5}" fill="${weekend ? '#d1eee5' : '#e4effa'}" font-size="${mini ? 9.5 : 11}" font-weight="${today ? 700 : 500}">${date}</text>`;
         lastDateX = x;
       }
     }
 
   });
-  const cloudCenter = mini ? 23 : 49;
+  const cloudCenter = mini ? 23 : showSky ? 62 : 49;
   const cloudRadius = mini ? 4 : 9;
-  const clouds = h.time.map((_,i)=>cloudSample(h,i));
   if (layers.has('sunshine')) s += sunshineLayer(h.sunshine_duration || [], clouds, sunAngles, step, id, mini);
   if (layers.has('clouds')) s += cloudRibbon(clouds,step,id,mini,cloudCenter,cloudRadius);
   if ((layers.has('temperature') || layers.has('feels')) && values.length && lo <= 0 && hi >= 0) {
     const zeroY = ty(0);
     s += `<path d="M0 ${zeroY}H${width}" stroke="#fff" stroke-opacity=".58" stroke-width=".75" stroke-dasharray="3 5"><title>0°C</title></path>`;
   }
-  s += moonIcons;
+  if (showSky) s += chartSky(h,daily,moonPeriods,daylightX,width,dayWidth,visibleHours);
   const temperatureClip = id + '-temperature-clip';
   s += `<defs><clipPath id="${temperatureClip}"><rect x="0" y="${top-2}" width="${width}" height="${base-top+2}"/></clipPath></defs><g clip-path="url(#${temperatureClip})">`;
   // Keep secondary curves behind the temperature. Reuse the path for a small,
@@ -671,7 +742,8 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
       const fraction = Number(nowTime.slice(14,16))/60;
       const x = tx(i)+step*fraction;
       const y = air?.at(i,fraction);
-      const marker = mini ? `M${x} 0V${base+3}` : `M${x} 0V74M${x} 97V${base+3}`;
+      const tagTop = top-30;
+      const marker = mini ? `M${x} 0V${base+3}` : `M${x} ${showSky?52:0}V${tagTop-2}M${x} ${tagTop+21}V${base+3}`;
       s += `<path d="${marker}" stroke="#aff6f7" stroke-width="${mini ? .75 : 1}" stroke-opacity=".78" stroke-dasharray="3 4">
         <title>现在 ${nowTime.slice(11,16)}</title></path>`;
       if (Number.isFinite(y) && y>=top && y<=temperatureBottom) {
@@ -682,8 +754,8 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
         </g></g>`;
       }
       if (!mini) s += `<g data-now-tag="${x}">
-        <rect x="-20" y="76" width="40" height="19" rx="9.5" fill="#70dcd9" fill-opacity=".2" stroke="#baf9f7" stroke-width=".9" stroke-opacity=".52"/>
-        <text x="0" y="89" text-anchor="middle" fill="#defffd" font-size="11" font-weight="550">现在</text></g>`;
+        <rect x="-20" y="${tagTop}" width="40" height="19" rx="9.5" fill="#70dcd9" fill-opacity=".2" stroke="#baf9f7" stroke-width=".9" stroke-opacity=".52"/>
+        <text x="0" y="${tagTop+13}" text-anchor="middle" fill="#defffd" font-size="11" font-weight="550">现在</text></g>`;
     }
   }
   if (!mini) s += `<line data-hour-cursor visibility="hidden" y1="0" y2="${height}" stroke="#fff" stroke-opacity=".65" stroke-width="1" stroke-dasharray="3 5" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
@@ -715,8 +787,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     }
     return bands;
   }
-  if (extraMoonRow) s=s.replace(`viewBox="0 0 ${width} ${height}"`,`viewBox="0 -26 ${width} ${height+26}"`);
-  return {svg:s+'</svg>',rainMax,snowMax,curveBands};
+  return {svg:s+'</svg>',rainMax,snowMax,curveBands,labelTop:top-9,labelBottom:base-barHeight};
 }
 function upcomingWeather(h, now) {
   const hours = h.time.slice(now, now + 6);
@@ -1013,6 +1084,10 @@ function fitChartOverlays(container) {
   for (const moon of container.querySelectorAll('[data-moon-disc]')) {
     moon.setAttribute('transform',`translate(10 10) scale(${yScale/scale} ${yScale}) translate(-10 -10)`);
   }
+  // Solar symbols are centered on their own origin at the sunshine strip.
+  for (const symbol of container.querySelectorAll('[data-solar-symbol]')) {
+    symbol.setAttribute('transform',`scale(1 ${scale})`);
+  }
   for (const dot of container.querySelectorAll('[data-now-dot]')) {
     dot.setAttribute('transform',`scale(1 ${scale})`);
   }
@@ -1022,7 +1097,7 @@ function fitChartOverlays(container) {
   }
 }
 
-function fitTemperatureLabels(container,curveBands,left=container.scrollLeft) {
+function fitTemperatureLabels(container,{curveBands,labelTop,labelBottom},left=container.scrollLeft) {
   const right = left + container.clientWidth;
   const labels = [...container.querySelectorAll('[data-thermal-label]')];
   const scale = chartTextScale(container);
@@ -1053,11 +1128,11 @@ function fitTemperatureLabels(container,curveBands,left=container.scrollLeft) {
         }
       }
       // The nearest free position is either the preferred baseline or a band edge.
-      const candidates=[box.y,97,285-box.height];
+      const candidates=[box.y,labelTop,labelBottom-box.height];
       for (const band of blocked) candidates.push(band.top-box.height,band.bottom);
       for (const top of candidates) {
         const bottom=top+box.height, dy=top-box.y;
-        if (top<97 || bottom>285 || Math.abs(dy)>(primary ? 68 : 44)) continue;
+        if (top<labelTop || bottom>labelBottom || Math.abs(dy)>(primary ? 68 : 44)) continue;
         const reverse=direction<0 ? bottom>anchor : top<anchor;
         let cost=Math.abs(dy)+Math.abs(dx)*1.5+(reverse ? 12 : 0);
         if (best && cost>=best.cost) continue;
@@ -1117,7 +1192,7 @@ function hourCardPlacement(chart, height, top, bottom) {
   return {side:useTop ? 'above' : 'below', available:Math.max(0,useTop ? above : below), gap};
 }
 
-function renderComposite(forecast){
+function renderComposite(forecast,location=forecast){
   const root=document.getElementById('composite'),h=forecast.hourly,n=h.time.length;
   const layers = new Set(Object.keys(chartLayers));
   try {
@@ -1147,8 +1222,8 @@ function renderComposite(forecast){
   const now=Math.max(0,h.time.findIndex(t=>t.slice(0,13)===forecast.current.time.slice(0,13)));
   root.querySelector('.range-tools').insertAdjacentHTML('beforebegin', rainOutlook(h, now) || upcomingWeather(h, now));
   const daily = forecast.daily;
-  const sunAngles = sunshineAngles(h,forecast.latitude,forecast.longitude,forecast.utc_offset_seconds ?? 0);
-  const moonPeriods = lunarPeriods(h.time,forecast.latitude,forecast.longitude,forecast.utc_offset_seconds ?? 0);
+  const sunAngles = sunshineAngles(h,location.latitude,location.longitude,forecast.utc_offset_seconds ?? 0);
+  const moonPeriods = lunarPeriods(h.time,location.latitude,location.longitude,forecast.utc_offset_seconds ?? 0);
   const today = forecast.current.time.slice(0,10);
   root._hourlyLineObserver?.disconnect();
   const lineObserver = new ResizeObserver(entries => entries.forEach(({target}) => alignHourlyLines(target)));
@@ -1240,11 +1315,11 @@ function renderComposite(forecast){
     const left = Math.min(n-span,Math.max(0,position))*width/n;
     if (key === renderedWindow) {
       fitTimelineEdges();
-      fitTemperatureLabels(scroll,mainChart.curveBands,left);
+      fitTemperatureLabels(scroll,mainChart,left);
       return;
     }
     renderedWindow = key;
-    mainChart = compositeSvg(h, width, false, forecast.current.time, position, span, daily, layers, forecast.utc_offset_seconds ?? 0,moonPeriods,sunAngles);
+    mainChart = compositeSvg(h, width, false, forecast.current.time, position, span, daily, layers,moonPeriods,sunAngles);
     scroll.innerHTML = mainChart.svg;
     for (const [key,series] of [['temperature',h.temperature_2m],['feels',h.apparent_temperature]]) {
       const mark = root.querySelector(`[data-mark="${key}"]`);
@@ -1259,13 +1334,13 @@ function renderComposite(forecast){
     fitDateLabels(scroll);
     fitTimelineEdges();
     fitChartOverlays(scroll);
-    fitTemperatureLabels(scroll,mainChart.curveBands,left);
+    fitTemperatureLabels(scroll,mainChart,left);
     paintCursor();
   }
   function draw(updateMini=true) {
     drawMain();
     if (updateMini) {
-      const small = compositeSvg(h,mini.clientWidth || scroll.clientWidth || 700,true,forecast.current.time,0,n,daily,layers,forecast.utc_offset_seconds ?? 0,[],sunAngles);
+      const small = compositeSvg(h,mini.clientWidth || scroll.clientWidth || 700,true,forecast.current.time,0,n,daily,layers,[],sunAngles);
       mini.querySelector('svg')?.remove();
       mini.insertAdjacentHTML('afterbegin',small.svg);
       fitDateLabels(mini);
@@ -1575,7 +1650,7 @@ function renderComposite(forecast){
     fitDateLabels(scroll);
     fitTimelineEdges();
     fitChartOverlays(scroll);
-    fitTemperatureLabels(scroll,mainChart.curveBands);
+    fitTemperatureLabels(scroll,mainChart);
     fitDateLabels(mini);
   });
 }

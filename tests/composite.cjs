@@ -174,7 +174,7 @@ const edgeLabels = [0,177].map(x => ({
   dataset:{thermalLabel:'-9'}, getBBox:()=>({x,y:120,width:24,height:14}),
   getAttribute:()=>130, setAttribute(key,value){this[key]=value;},
 }));
-ctx.fitTemperatureLabels({clientWidth:200,scrollLeft:0,querySelector:()=>null,querySelectorAll:()=>edgeLabels},()=>[]);
+ctx.fitTemperatureLabels({clientWidth:200,scrollLeft:0,querySelector:()=>null,querySelectorAll:()=>edgeLabels},{curveBands:()=>[],labelTop:97,labelBottom:285});
 assert.match(edgeLabels[0].transform,/translate\(4 /);
 assert.match(edgeLabels[1].transform,/translate\(-5 /);
 console.log('Extrema near both chart edges stay inside the viewport');
@@ -264,3 +264,87 @@ assert.equal(datePill.previousElementSibling.x,55);
 ctx.centerDate(datePill,90,360);
 assert.equal(datePill.visibility,'hidden');
 console.log('Monotone hourly curves, gaps, now markers and centered day labels passed');
+
+const wholeMoonPosition = svg => svg.match(/data-moon-phase transform="([^"]+)"/)[1];
+for (const [latitude,longitude,offset] of [[32.06167,118.77778,28800],[-33.87,151.21,39600],[40.71,-74.01,-18000]]) {
+  const passages=ctx.lunarPeriods(trend.time,latitude,longitude,offset);
+  assert.ok(passages.length>=6);
+  for (const passage of passages) {
+    const instant=new Date(Date.parse(passage.peak+'Z')-offset*1000);
+    const sky=ctx.skyBodies(instant,latitude,longitude);
+    assert.equal(passage.illumination.fraction,sky.illumination.fraction);
+    const symbol=ctx.moonSymbol(passage);
+    const degrees=Number(symbol.match(/rotate\(([^ ]+) 10 10\)/)[1]);
+    assert.ok(Math.abs(degrees*Math.PI/180-sky.rotation)<1e-10);
+    assert.ok(symbol.includes('照亮 '+Math.round(sky.illumination.fraction*100)+'%'));
+    assert.ok(passage.peak>=passage.from && passage.peak<=passage.to);
+  }
+  const passage=passages[1];
+  const day={sunset:[passage.peak]};
+  const layer=new Set(['daylight']);
+  for (const width of [350,1050]) {
+    const {svg}=ctx.compositeSvg(trend,width,false,null,0,168,day,layer,[passage]);
+    const [,x,y,scale]=svg.match(/data-moon-phase transform="translate\((\S+) (\S+)\) scale\(([^)]+)\)/);
+    const hour=(Date.parse(passage.peak+'Z')-Date.parse(trend.time[0]+'Z'))/3600000;
+    assert.equal(Number(y)+10*Number(scale),12,'Moon stays on the same track directly over sunset');
+    assert.match(svg,/data-solar-event="sunset" data-symbol="tick"/);
+    assert.match(svg,/viewBox="0 0 [0-9]+ 392"/);
+    const alone=ctx.compositeSvg(trend,width,false,null,0,168,null,layer,[passage]).svg;
+    assert.equal(wholeMoonPosition(svg),wholeMoonPosition(alone));
+    assert.ok(Math.abs(Number(x)+10*Number(scale)-(hour+.5)*width/168)<1e-6);
+  }
+}
+console.log('Moon illumination, local tilt and chart time agree with the sky across hemispheres and time zones');
+
+const solarDay={sunrise:['2026-12-19T07:00'],sunset:['2026-12-19T17:03']};
+const coincidentMoon={...ctx.lunarPeriods(trend.time,32.06,118.78,28800)[0],peak:solarDay.sunset[0]};
+for (const hours of [24,72,168]) {
+  const width=292*trend.time.length/hours;
+  const renderSky=(daily,layers)=>ctx.compositeSvg(trend,width,false,null,0,hours,daily,new Set(layers),[coincidentMoon]).svg;
+  const sky=renderSky(solarDay,['daylight']);
+  assert.equal(wholeMoonPosition(sky),wholeMoonPosition(renderSky(null,['daylight'])));
+  assert.match(sky,/viewBox="0 0 [\d.]+ 392"/);
+  assert.equal((sky.match(/data-solar-event=/g)||[]).length,2);
+  assert.equal((sky.match(/data-symbol="disc"/g)||[]).length,hours===168?0:2);
+  assert.equal((sky.match(/data-symbol="tick"/g)||[]).length,hours===168?2:0);
+  assert.equal(sky.includes('>17:03</text>'),hours!==168);
+  assert.doesNotMatch(renderSky(solarDay,['sunshine']),/data-solar-event|data-moon-phase/);
+  const shortDay=renderSky({...solarDay,sunset:['2026-12-19T07:20']},['daylight']);
+  assert.doesNotMatch(shortDay,/data-symbol="disc"|>07:20<\/text>/);
+}
+console.log('Fixed Moon and solar tracks, responsive symbols and independent daylight controls passed');
+
+const overcastHours={...lightHours,sunshine_duration:[0,0,0]};
+const skyAngles=ctx.sunshineAngles(overcastHours,32.06,118.78,28800);
+assert.ok(skyAngles[1].altitude>30,'diffuse light also needs solar height on cloudy days');
+const clear={cover:0,density:0}, overcast={cover:1,density:1};
+const noonLight=ctx.ambientLight({},0,clear,35,false);
+const morningLight=ctx.ambientLight({},0,clear,7,false);
+assert.ok(noonLight.opacity>morningLight.opacity);
+assert.notEqual(morningLight.color,ctx.ambientLight({},0,clear,7,true).color);
+assert.equal(ctx.ambientLight({},0,clear,-5,false).opacity,0);
+assert.ok(ctx.ambientLight({},0,overcast,35,false).opacity<noonLight.opacity);
+assert.notEqual(ctx.ambientLight({rain:[1]},0,overcast,30,false).color,
+  ctx.ambientLight({snowfall:[1]},0,overcast,30,false).color);
+const dayHours={...trend,sunshine_duration:trend.time.map(()=>0)};
+const allAngles=ctx.sunshineAngles(dayHours,32.06,118.78,28800);
+const dayTimes={...solarDay,time:['2026-12-19']};
+for (const mini of [false,true]) {
+  const id=mini?'mini':'main';
+  const {svg}=ctx.compositeSvg(dayHours,840,mini,null,0,72,dayTimes,new Set(['daylight']),[],allAngles);
+  assert.ok(svg.includes('fill="url(#'+id+'-daylight)" mask="url(#'+id+'-day-mask)" opacity="'+(mini?'0.6':'1')+'"'));
+  assert.doesNotMatch(svg,/NaN|undefined|Infinity/);
+  const daylight=svg.split('id="'+id+'-daylight">')[1].split('</linearGradient>')[0];
+  const offsets=[...daylight.matchAll(/offset="([^"]+)"/g)].map(m=>Number(m[1]));
+  assert.ok(offsets.every((v,i)=>v>=0 && v<=1 && (!i || v>=offsets[i-1])));
+  assert.ok(Math.abs(offsets[0]-7.5/168)<1e-6);
+}
+for (const hours of [24,72,168]) {
+  const {svg}=ctx.compositeSvg(trend,360*168/hours,false,null,0,hours,dayTimes);
+  assert.match(svg,/data-date-label [^>]+font-size="11"/);
+  if (hours<168) {
+    assert.match(svg,/data-solar-symbol>[^]*?M-6 0a6 6/);
+    assert.match(svg,/data-time-tick [^>]+y="48"[^>]+font-size="10.5"/);
+  }
+}
+console.log('Solar-height shading, weather tints, reduced overview light and consistent type sizes passed');

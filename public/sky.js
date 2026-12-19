@@ -111,15 +111,28 @@ function clearSkyPoint(point, width, height, obstacles, radius) {
   return best;
 }
 
-function skyBodies(now,latitude,longitude) {
+// Both renderers start with a right-lit disc in screen coordinates (y down).
+// Project the Sun onto the local sky plane at the Moon, then turn the lit limb toward it.
+function lunarAppearance(now,latitude,longitude) {
   const sun=SunCalc.getPosition(now,latitude,longitude);
   const moon=SunCalc.getMoonPosition(now,latitude,longitude);
+  const illumination=SunCalc.getMoonIllumination(now);
+  const delta=sun.azimuth-moon.azimuth;
+  const across=Math.cos(sun.altitude)*Math.sin(delta);
+  const up=Math.sin(sun.altitude)*Math.cos(moon.altitude)-
+    Math.cos(sun.altitude)*Math.sin(moon.altitude)*Math.cos(delta);
+  const rotation=Math.atan2(-up,across);
+  return {sun,moon,illumination,rotation};
+}
+
+function skyBodies(now,latitude,longitude) {
+  const appearance=lunarAppearance(now,latitude,longitude);
+  const {sun,moon}=appearance;
   const noon=SunCalc.getTimes(now,latitude,longitude).solarNoon;
   const peak=SunCalc.getPosition(noon,latitude,longitude).altitude;
-  const illumination=SunCalc.getMoonIllumination(now);
   const solar=sun.altitude>0 ? skyPassage(now,latitude,longitude,true) : null;
   const lunar=moon.altitude>0 ? skyPassage(now,latitude,longitude,false) : null;
-  return {now,sun,moon,noon,peak,illumination,solar,lunar};
+  return {now,...appearance,noon,peak,solar,lunar};
 }
 
 // A common angular scale keeps the two discs comparable. Use SunCalc's lunar
@@ -314,14 +327,9 @@ function drawSolarDisc(ctx,radius,rgb) {
   drawOrb(ctx,radius,disc);
 }
 
-function drawLunarDisc(ctx, sun, moon, fraction, radius, rgb) {
+function drawLunarDisc(ctx, rotation, fraction, radius, rgb) {
   // Only the sunlit part is painted. The dark side blends into the sky.
-  // Point the bright limb toward the Sun in the observer's local sky.
-  const delta=sun.azimuth-moon.azimuth;
-  const across=Math.cos(sun.altitude)*Math.sin(delta);
-  const up=Math.sin(sun.altitude)*Math.cos(moon.altitude)-
-    Math.cos(sun.altitude)*Math.sin(moon.altitude)*Math.cos(delta);
-  ctx.rotate(Math.atan2(-up,across));
+  ctx.rotate(rotation);
   const lit=ctx.createRadialGradient(radius*.25,-radius*.17,0,0,0,radius);
   lit.addColorStop(0,`rgb(${rgb.join(',')})`);
   lit.addColorStop(.78,`rgb(${rgb.map(c=>c*.96).join(',')})`);
@@ -345,7 +353,7 @@ function drawLunarDisc(ctx, sun, moon, fraction, radius, rgb) {
   }
 }
 
-function drawSkyBodies(ctx,{sun,moon,illumination},bodies) {
+function drawSkyBodies(ctx,{rotation,illumination},bodies) {
   for (const {center,solar,radius,light} of bodies) {
     if (!light.opacity) continue;
     ctx.save();
@@ -353,7 +361,7 @@ function drawSkyBodies(ctx,{sun,moon,illumination},bodies) {
     ctx.globalAlpha=light.opacity;
     drawDiscGlow(ctx,radius,light);
     if (solar) drawSolarDisc(ctx,radius,light.rgb);
-    else drawLunarDisc(ctx,sun,moon,illumination.fraction,radius,light.rgb);
+    else drawLunarDisc(ctx,rotation,illumination.fraction,radius,light.rgb);
     ctx.restore();
   }
 }
