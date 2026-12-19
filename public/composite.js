@@ -326,7 +326,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
         scale=.95;
       } else occupied.push(x);
       const timing = ` · 月出 ${period.rise?.slice(11,16) || '—'} · 月落 ${period.set?.slice(11,16) || '—'}`;
-      moonIcons += `<g data-moon-phase transform="translate(${x-10*scale} ${y}) scale(${scale})"><circle cx="10" cy="10" r="14" fill="url(#moon-halo)"/>${moonSymbol(period.peak,offsetSeconds,timing)}</g>`;
+      moonIcons += `<g data-moon-phase transform="translate(${x-10*scale} ${y}) scale(${scale})"><g data-moon-disc><circle cx="10" cy="10" r="14" fill="url(#moon-halo)"/>${moonSymbol(period.peak,offsetSeconds,timing)}</g></g>`;
     }
     for (const [key,label,direction] of [['sunrise','日出',-1],['sunset','日落',1]]) {
       const rising = direction < 0;
@@ -816,8 +816,13 @@ function chartTextScale(container) {
   return (svg.clientWidth / viewBox.width) / (svg.clientHeight / viewBox.height);
 }
 
-function fitChartText(container) {
+function fitChartOverlays(container) {
   const scale = chartTextScale(container);
+  // Undo nonuniform viewBox scaling around the moon's center without moving its time.
+  const yScale = Math.min(scale,1.24);
+  for (const moon of container.querySelectorAll('[data-moon-disc]')) {
+    moon.setAttribute('transform',`translate(10 10) scale(${yScale/scale} ${yScale}) translate(-10 -10)`);
+  }
   for (const label of container.querySelectorAll('svg text:not([data-thermal-label])')) {
     const y = Number(label.getAttribute('y'));
     label.setAttribute('transform',`translate(0 ${y*(1-scale)}) scale(1 ${scale})`);
@@ -1023,7 +1028,7 @@ function renderComposite(forecast){
     }
     fitDateLabels(scroll);
     fitTimelineEdges();
-    fitChartText(scroll);
+    fitChartOverlays(scroll);
     fitTemperatureLabels(scroll,mainChart.curveBands,left);
     paintCursor();
   }
@@ -1331,7 +1336,7 @@ function renderComposite(forecast){
     if (!scroll.isConnected || !mainChart) return;
     fitDateLabels(scroll);
     fitTimelineEdges();
-    fitChartText(scroll);
+    fitChartOverlays(scroll);
     fitTemperatureLabels(scroll,mainChart.curveBands);
     fitDateLabels(mini);
   });

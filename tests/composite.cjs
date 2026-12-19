@@ -2,6 +2,71 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const ctx=vm.createContext({SunCalc:require('../public/vendor/suncalc-1.9.0.js'),windFactor:()=>1,windUnit:'m/s'});
 vm.runInContext(fs.readFileSync('public/sky.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('public/composite.js','utf8'),ctx);
+const winterNoon = ctx.SunCalc.getTimes(new Date('2026-12-19T04:00Z'),32.06,118.78).solarNoon;
+const winterSun = ctx.SunCalc.getPosition(winterNoon,32.06,118.78);
+const titleGap = {left:210,right:260,y:34};
+const noonPoint = ctx.skyPoint(winterSun,winterSun.altitude,362,180,titleGap);
+assert.equal(noonPoint.y,titleGap.y);
+assert.ok(noonPoint.x>=titleGap.left && noonPoint.x<=titleGap.right);
+const horizonPoint = ctx.skyPoint({altitude:0,azimuth:-1},winterSun.altitude,362,180,titleGap);
+assert.equal(horizonPoint.y,155);
+const windLabel = {left:0,right:106,top:146,bottom:163};
+const shifted = ctx.clearSkyPoint(horizonPoint,362,180,[windLabel],14);
+assert.ok(shifted.x>=windLabel.right+14);
+assert.equal(shifted.y,horizonPoint.y);
+assert.equal(ctx.twilightIntensity(30,1,0,false),0);
+assert.equal(ctx.twilightIntensity(-12,1,0,false),0);
+const clearGlow = ctx.twilightIntensity(-2,.9,0,false);
+assert.ok(clearGlow>.8);
+assert.ok(ctx.twilightIntensity(-2,.9,1,true)<clearGlow*.05);
+assert.ok(ctx.twilightIntensity(-2,.2,0,false)<clearGlow);
+console.log('Winter sun reaches the city row, avoids readings, and twilight follows weather');
+
+const lunarMidnight=new Date('2026-12-25T00:00:00+08:00');
+for (const [now,day] of [[winterNoon,true],[lunarMidnight,false]]) {
+  const passage=ctx.skyPassage(now,32.06,118.78,day);
+  const {samples,index}=passage;
+  assert.equal(samples[index].time,+now);
+  assert.equal(samples[0].progress,0);
+  assert.equal(samples.at(-1).progress,1);
+  assert.ok(samples.slice(1,-1).every((p,i)=>p.altitude>0 && p.time>samples[i].time));
+  const position=day ? ctx.SunCalc.getPosition : ctx.SunCalc.getMoonPosition;
+  for (const end of [samples[0],samples.at(-1)]) {
+    assert.ok(Math.abs(position(new Date(end.time),32.06,118.78).altitude)<.001);
+  }
+  const peak=day ? winterSun.altitude : Math.PI/2;
+  const center=ctx.skyPoint(samples[index],peak,362,180,titleGap);
+  const paths=[];
+  const canvas={
+    globalAlpha:1,save(){},restore(){},beginPath(){},stroke(){},setLineDash(){},
+    createLinearGradient:()=>({addColorStop(){}}),
+    moveTo(x,y){paths.push([[x,y]]);},lineTo(x,y){paths.at(-1).push([x,y]);},
+  };
+  center.x+=12;
+  ctx.drawSkyTrack(canvas,passage,peak,362,180,titleGap,[],center,day);
+  assert.equal(paths.length,2);
+  for (const path of paths) {
+    assert.deepEqual(path[0],[center.x,center.y]);
+    assert.ok(path.flat().every(Number.isFinite));
+  }
+  assert.ok(paths[0].at(-1)[0]<center.x && paths[1].at(-1)[0]>center.x);
+}
+assert.equal(ctx.skyPassage(lunarMidnight,32.06,118.78,true),null);
+assert.equal(ctx.skyPassage(new Date('2026-06-21T12:00Z'),85,0,true),null);
+console.log('Solar and overnight lunar tracks meet at the disc and stop at the horizon');
+
+for (const [width,height] of [[1080,320],[1080,285],[670,415]]) {
+  const chart = {clientWidth:width,clientHeight:height,viewBox:{baseVal:{width:1080,height:392}}};
+  const disc = {setAttribute(key,value){this[key]=value;}};
+  ctx.fitChartOverlays({
+    querySelector:()=>chart,
+    querySelectorAll:selector=>selector==='[data-moon-disc]' ? [disc] : [],
+  });
+  const [,sx,sy] = disc.transform.match(/scale\((\S+) ([^)]*)\)/);
+  assert.ok(Math.abs(width/1080*sx-height/392*sy)<1e-6,'the Moon stays round after resizing');
+}
+console.log('Lunar disc aspect ratio preserved on compressed and expanded charts');
+
 const h={time:['2026-12-13T00:00','2026-12-13T01:00','2026-12-13T02:00'],temperature_2m:[1,null,-1],cloud_cover:[100,null,0],sunshine_duration:[0,null,1800],rain:[1,0,null],showers:[.5,0,0],snowfall:[0,2,null],wind_direction_10m:[0,null,180],wind_speed_10m:[2,null,3],is_day:[0,0,1]};
 assert.equal(ctx.compositeRain(h,0),1.5);
 assert.equal(ctx.compositeRain(h,2),null,'missing rain must not be presented as dry');
