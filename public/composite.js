@@ -121,17 +121,43 @@ function sunshineLayer(durations, clouds, angles, step, id, mini) {
   return artwork;
 }
 
-function seriesPath(values, x, y) {
-  let path = '';
-  let connected = false;
-  values.forEach((value, i) => {
-    if (Number.isFinite(value)) path += `${connected ? 'L' : 'M'}${x(i)},${y(value)} `;
-    connected = Number.isFinite(value);
+// Uniform hourly samples: harmonic tangents preserve extrema and flatten plateaus.
+// Use the same cubic for painting, locating "now", and clearing labels.
+function hourlyCurve(values, x, y, baseline) {
+  const ys = values.map(value => Number.isFinite(value) ? y(value) : null);
+  const tangents = ys.map((v,i) => {
+    if (v == null) return 0;
+    const prev = ys[i-1], next = ys[i+1];
+    if (prev == null) return next == null ? 0 : next-v;
+    if (next == null) return v-prev;
+    const a = v-prev, b = next-v;
+    return a*b > 0 ? 2*a*b/(a+b) : 0;
   });
-  return path;
+  let path = '', area = '';
+  const point = (x,y) => x.toFixed(2)+' '+y.toFixed(2);
+  ys.forEach((v,i) => {
+    if (v == null) return;
+    if (ys[i-1] == null) {
+      path += 'M'+point(x(i),v);
+      if (baseline != null) area += 'M'+point(x(i),baseline)+'L'+point(x(i),v);
+    } else {
+      const dx = (x(i)-x(i-1))/3;
+      const cubic = 'C'+point(x(i-1)+dx,ys[i-1]+tangents[i-1]/3)+' '+
+        point(x(i)-dx,v-tangents[i]/3)+' '+point(x(i),v);
+      path += cubic;
+      if (baseline != null) area += cubic;
+    }
+    if (baseline != null && ys[i+1] == null) area += 'L'+point(x(i),baseline)+'Z';
+  });
+  function at(i,t) {
+    const a = ys[i], b = ys[i+1];
+    if (t===0) return a;
+    if (a == null || b == null) return null;
+    const u = 1-t;
+    return a+(b-a)*t*t*(3-2*t)+t*u*(u*tangents[i]-t*tangents[i+1]);
+  }
+  return {path,area,at};
 }
-
-
 
 // Open-Meteo uses 7 cm of new snow per 10 mm of water equivalent.
 const snowWaterMm = cm => cm * 10 / 7;
@@ -335,7 +361,10 @@ function temperatureGradient(min,max) {
 }
 
 function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h.time.length,daily=null,layers=new Set(Object.keys(chartLayers)),offsetSeconds=0,moonPeriods=[],sunAngles=[]){
-  const n=h.time.length,step=width/n,height=mini?144:392,base=mini?109:338,top=mini?42:106;
+  const n=h.time.length, step=width/n, dayWidth=step*24;
+  const datesOnly = mini || visibleHours>=144 || dayWidth<74;
+  const compactSky = visibleHours>=144 || dayWidth<94;
+  const height=mini?144:datesOnly?370:392, base=mini?109:338, top=mini?42:106;
   const start = Math.max(0, Math.floor(startHour));
   const end = Math.min(n, Math.ceil(startHour + visibleHours));
   // Keep the overview legible. Retain a secondary series when it is the only selected curve.
@@ -352,8 +381,9 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   const temperatureBottom = base - barHeight - (mini ? 0 : 10);
   const tx = i => (i + 0.5) * step;
   const ty = value => temperatureBottom - (value - lo) / (hi - lo) * (temperatureBottom - top);
-  const tickHours = [1, 2, 3, 6, 12, 24].find(hours => hours * step >= 45) || 24;
-  let lastDateX = -Infinity, lastHourX = -Infinity;
+  const shortHours = visibleHours > 36;
+  const tickHours = [1,2,3,6,12].find(hours => hours*step >= (shortHours ? 24 : 36)) || 12;
+  let lastDateX = -Infinity;
   const rainMax=Math.max(1,...h.time.map((_,i)=>compositeRain(h,i)).filter(Number.isFinite));
   const snowMax=Math.max(.1,...(h.snowfall||[]).filter(Number.isFinite));
   const precipMax = Math.max(rainMax,...(h.snowfall || []).filter(Number.isFinite).map(snowWaterMm));
@@ -362,14 +392,22 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   const gradientStops = temperatureStops.map(([degrees,color]) =>
     `<stop offset="${(degrees-coldest)/(hottest-coldest)}" stop-color="${color}"/>`
   ).join('');
+  const air = layers.has('temperature') ? hourlyCurve(h.temperature_2m,tx,ty,base) : null;
+  const feels = layers.has('feels') ? hourlyCurve(h.apparent_temperature || [],tx,ty) : null;
   const id=mini?'mini':'main';let s=`<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="none" role="img" aria-label="${mini?'全部日期缩略图':'云量、日照、气温、雨雪与风向趋势'}"><defs><linearGradient id="${id}-temp" gradientUnits="userSpaceOnUse" x1="0" y1="${ty(coldest)}" x2="0" y2="${ty(hottest)}">${gradientStops}</linearGradient><linearGradient id="${id}-fade" gradientUnits="userSpaceOnUse" x1="0" y1="${top}" x2="0" y2="${base}">
-    <stop stop-color="white" stop-opacity=".21"/>
-    <stop offset=".4" stop-color="white" stop-opacity=".11"/>
-    <stop offset=".7" stop-color="white" stop-opacity=".045"/>
+    <stop stop-color="white" stop-opacity=".19"/>
+    <stop offset=".4" stop-color="white" stop-opacity=".09"/>
+    <stop offset=".7" stop-color="white" stop-opacity=".035"/>
     <stop offset="1" stop-color="white" stop-opacity="0"/>
-  </linearGradient><mask id="${id}-fill" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${base}">
-    <rect width="${width}" height="${base}" fill="url(#${id}-fade)"/>
-  </mask>
+  </linearGradient>
+  ${air ? `<path id="${id}-air" d="${air.path}"/>
+    <mask id="${id}-fill" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${base}">
+      <rect width="${width}" height="${base}" fill="url(#${id}-fade)"/>
+      <g fill="none" stroke="white" stroke-linejoin="round">
+        <use href="#${id}-air" stroke-width="${mini?14:36}" stroke-opacity=".025"/>
+        <use href="#${id}-air" stroke-width="${mini?7:18}" stroke-opacity=".04"/>
+      </g>
+    </mask>` : ''}
   <linearGradient id="${id}-midnight" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="${height}">
     <stop stop-color="#cce5ff" stop-opacity=".12"/>
     <stop offset=".23" stop-color="#cce5ff" stop-opacity=".75"/>
@@ -410,23 +448,24 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     </radialGradient></defs>`;
     const occupied = ['sunrise','sunset'].flatMap(key => (daily?.[key] || []).map(daylightX)).filter(x=>x!==null);
     const upperMoonPositions = [];
+    const moonGap = compactSky ? 15 : 24;
     for (const period of moonPeriods) {
       const peak=daylightX(period.peak), from=daylightX(period.from), to=daylightX(period.to);
       if (peak===null || from===null || to===null) continue;
       const left=Math.max(12,from), right=Math.min(width-12,to);
       if (right<left) continue;
       const candidates=[Math.max(left,Math.min(right,peak)),left,right];
-      for (const x of occupied) candidates.push(x-25,x+25);
+      for (const x of occupied) candidates.push(x-moonGap,x+moonGap);
       let x=candidates.filter(value=>value>=left && value<=right &&
-        occupied.every(other=>Math.abs(value-other)>=24)).sort((a,b)=>Math.abs(a-peak)-Math.abs(b-peak))[0];
-      let y=1, scale=1.15;
+        occupied.every(other=>Math.abs(value-other)>=moonGap)).sort((a,b)=>Math.abs(a-peak)-Math.abs(b-peak))[0];
+      let y=compactSky?4:1, scale=compactSky ? .84 : 1.15;
       if (x===undefined) {
         x=Math.max(12,Math.min(width-12,peak));
         if (upperMoonPositions.some(other=>Math.abs(x-other)<22)) continue;
         upperMoonPositions.push(x);
         extraMoonRow=true;
         y=-22;
-        scale=.95;
+        scale=compactSky ? .8 : .95;
       } else occupied.push(x);
       const timing = ` · 月出 ${period.rise?.slice(11,16) || '—'} · 月落 ${period.set?.slice(11,16) || '—'}`;
       moonIcons += `<g data-moon-phase transform="translate(${x-10*scale} ${y}) scale(${scale})"><g data-moon-disc><circle cx="10" cy="10" r="14" fill="url(#moon-halo)"/>${moonSymbol(period.peak,offsetSeconds,timing)}</g></g>`;
@@ -446,40 +485,48 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
         const clock = time.slice(11,16);
         const quality = twilightQuality(h,time);
         const twilightLabel = rising ? '朝霞' : '晚霞';
-        s += `<g transform="translate(${x} 0)" fill="none" stroke="${color}" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
-            <title>${label} ${clock}${quality === null ? "" : ` · ${twilightLabel}评分 ${Math.round(quality*100)}/100`}</title>
-            <path d="M-6 14a6 6 0 0 1 12 0Z" fill="url(#${key}-disc)" stroke="none"/>
+        const symbol = compactSky
+          ? `<path d="M-4 14a4 4 0 0 1 8 0Z" fill="url(#${key}-disc)" stroke="none"/><path d="M-5.5 14h11"/>`
+          : `<path d="M-6 14a6 6 0 0 1 12 0Z" fill="url(#${key}-disc)" stroke="none"/>
             <path d="M-9 14h18M-8 8l1.3 1.3M8 8 6.7 9.3"/>
-            <path d="${rising ? 'M0 6V1.5M-2.3 3.8 0 1.5 2.3 3.8' : 'M0 1.5V6M-2.3 3.7 0 6 2.3 3.7'}"/>
-          </g>`;
-        if (step >= 4) {
+            <path d="${rising ? 'M0 6V1.5M-2.3 3.8 0 1.5 2.3 3.8' : 'M0 1.5V6M-2.3 3.7 0 6 2.3 3.7'}"/>`;
+        s += `<g transform="translate(${x} 0)" fill="none" stroke="${color}" stroke-width="${compactSky?1:1.25}" stroke-linecap="round" stroke-linejoin="round">
+            <title>${label} ${clock}${quality === null ? "" : ` · ${twilightLabel}评分 ${Math.round(quality*100)}/100`}</title>
+            ${symbol}</g>`;
+        if (!compactSky && step >= 4) {
           s += `<text data-time-tick x="${x}" y="25" text-anchor="middle" fill="${color}" font-size="10" paint-order="stroke" stroke="#18334e" stroke-opacity=".55" stroke-width="1.3" font-weight="450">${clock}</text>`;
         }
       }
     }
   }
   h.time.forEach((t,i)=>{
-    if (!mini && Number(t.slice(11,13)) % tickHours === 0 && tx(i)-lastHourX >= 44) {
-      s += `<path d="M${tx(i)} 0V${base}" stroke="#d6eaff" stroke-opacity=".09" stroke-width=".75"/><path d="M${tx(i)} ${base+4}v5" stroke="#bed7ee" stroke-opacity=".7"/><text data-time-tick x="${tx(i)}" y="${base+24}" font-weight="450" text-anchor="middle" fill="#bcd1e7" font-size="11">${t.slice(11,16)}</text>`;
-      lastHourX = tx(i);
+    const hour = Number(t.slice(11,13));
+    if (!datesOnly && hour && hour%tickHours===0) {
+      const time = t.slice(11,shortHours?13:16);
+      s += `<path d="M${tx(i)} 0V${base}" stroke="#d6eaff" stroke-opacity=".075" stroke-width=".75"/>
+        <path d="M${tx(i)} ${base+3}v4" stroke="#bed7ee" stroke-opacity=".56"/>
+        <text data-time-tick x="${tx(i)}" y="${base+22}" font-weight="450" text-anchor="middle" fill="#bcd1e7" font-size="10.5">${time}</text>`;
     }
     if (i === 0 || t.slice(0,10) !== h.time[i-1].slice(0,10)) {
       const x = i * step;
-      s += `<path d="M${x} 0V${mini ? base+9 : height-3}" stroke="url(#${id}-midnight)" stroke-width="${mini ? .8 : 1.2}" opacity="${mini ? .65 : 1}"/>
-        <path d="M${x} ${base+3}v7" stroke="#c3dff7" stroke-width="${mini ? 1 : 1.5}" stroke-linecap="round"/>`;
+      const divider = `M${x} 0V${mini ? base+9 : height-3}`;
+      s += `<g stroke="url(#${id}-midnight)">
+        <path d="${divider}" stroke-width="${mini?3:6}" opacity=".07"/>
+        <path d="${divider}" stroke-width="${mini ? .75 : 1.1}" opacity="${mini ? .62 : .92}"/></g>
+        <path d="M${x} ${base+2}v6" stroke="#c3dff7" stroke-opacity=".8" stroke-width="${mini?1:1.4}" stroke-linecap="round"/>`;
       const compactDate = step * 24 < (mini ? 53 : 78);
-      const narrowDay = !mini && step*24 < 46;
-      if (x - lastDateX >= (compactDate ? (mini ? 27 : narrowDay ? 30 : 44) : (mini ? 52 : 78))) {
+      const narrowDay = !mini && dayWidth < 52;
+      if (x-lastDateX >= (mini ? 18 : 30)) {
         const labelY = height - (mini ? 17 : 19);
         const weekday = shortWeekday(t);
         const weekend = weekday === '六' || weekday === '日';
-        const today = !mini && t.slice(0,10) === nowTime?.slice(0,10);
-        const prefix = narrowDay || mini ? weekday : today ? '今天' : '周' + weekday;
+        const today = t.slice(0,10) === nowTime?.slice(0,10);
+        const prefix = narrowDay || mini ? (today ? '今' : weekday) : today ? '今天' : '周' + weekday;
         const suffix = compactDate ? t.slice(8,10) : t.slice(5,10).replace('-','/');
-        const date = prefix + (compactDate && (mini || step*24 < 52) ? '' : ' ') + suffix;
+        const date = mini && dayWidth<30 ? suffix : prefix + (compactDate && (mini || narrowDay) ? '' : ' ') + suffix;
         s += `<rect x="${x}" y="${labelY}" width="0" height="${mini ? 15 : 18}" rx="5"
-          fill="${weekend ? '#6fa79e' : '#a6c8ea'}" opacity="${today ? .36 : weekend ? .32 : .12}"/>
-          <text data-date-label data-start="${x}" data-span="${24*step}" x="${x+5}" y="${height-5}" fill="${weekend ? '#d1eee5' : '#e4effa'}" font-size="${mini ? (compactDate ? 9 : 10) : (compactDate ? 10 : 11)}" font-weight="${today ? 700 : 500}">${date}</text>`;
+          fill="${weekend ? '#6fa79e' : '#a6c8ea'}" opacity="${today ? .29 : weekend ? .24 : .095}"/>
+          <text data-date-label data-start="${x}" data-span="${dayWidth}" text-anchor="middle" x="${x+dayWidth/2}" y="${height-5}" fill="${weekend ? '#d1eee5' : '#e4effa'}" font-size="${mini ? (compactDate ? 9 : 10) : (compactDate ? 10 : 11)}" font-weight="${today ? 700 : 500}">${date}</text>`;
         lastDateX = x;
       }
     }
@@ -497,31 +544,39 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   s += moonIcons;
   const temperatureClip = id + '-temperature-clip';
   s += `<defs><clipPath id="${temperatureClip}"><rect x="0" y="${top-2}" width="${width}" height="${base-top+2}"/></clipPath></defs><g clip-path="url(#${temperatureClip})">`;
-  let segment=[];const flushTemp=()=>{if(!segment.length)return;const d=segment.map(i=>`${tx(i)},${ty(h.temperature_2m[i])}`).join('L');s+=`<path d="M${tx(segment[0])},${base}L${d}L${tx(segment[segment.length-1])},${base}Z" fill="url(#${id}-temp)" mask="url(#${id}-fill)"/><path d="M${d}" fill="none" stroke="url(#${id}-temp)" stroke-width="${mini?2:2.8}" stroke-linejoin="round"/>`;segment=[];};
-  if (layers.has('temperature')) h.time.forEach((_,i)=>{if(Number.isFinite(h.temperature_2m[i]))segment.push(i);else flushTemp();});flushTemp();
-  if (layers.has('feels')) {
-    const path = seriesPath(h.apparent_temperature || [],tx,ty);
-    s += `<path d="${path}" fill="none" stroke="url(#${id}-temp)" stroke-opacity=".85" stroke-width="${mini ? .85 : 1.4}" stroke-linejoin="round"/>`;
+  // Keep secondary curves behind the temperature. Reuse the path for a small,
+  // soft rim without running a blur filter across the whole scrollable SVG.
+  if (air) {
+    s += `<path d="${air.area}" fill="url(#${id}-temp)" mask="url(#${id}-fill)"/>`;
+  }
+  if (feels) {
+    s += `<path d="${feels.path}" fill="none" stroke="url(#${id}-temp)" stroke-opacity="${air ? .67 : .92}" stroke-width="${mini ? .9 : air?1.15:1.8}"/>`;
   }
   s += '</g>';
   const humidityY = value => top + (base-top) * (.88 - .78 * Math.max(0,Math.min(100,value))/100);
   if (layers.has('humidity')) {
-    const path = seriesPath(h.relative_humidity_2m || [],tx,humidityY);
-    const dots = `d="${path}" fill="none" stroke-linecap="round" stroke-dasharray="0 ${mini ? 5 : 8}"`;
+    const {path} = hourlyCurve(h.relative_humidity_2m || [],tx,humidityY);
+    const dots = `d="${path}" fill="none" stroke-linecap="round" stroke-dasharray="0 ${mini?5:8}"`;
     s += `<defs><mask id="${id}-humidity" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${base}">
       <rect width="${width}" height="${base}" fill="white"/>
-      <path ${dots} stroke="black" stroke-width="${mini ? .9 : 1.9}"/>
+      <path ${dots} stroke="black" stroke-width="${mini ? .9 : 1.55}"/>
     </mask></defs>
-    <path ${dots} stroke="#70baff" stroke-width="${mini ? 2.1 : 3.8}" stroke-opacity="${mini ? .5 : .66}" mask="url(#${id}-humidity)"/>`;
+    <path ${dots} stroke="#70baff" stroke-width="${mini?2.1:3.25}" stroke-opacity="${air ? .52 : .78}" mask="url(#${id}-humidity)"/>`;
   }
   if (layers.has('pressure')) {
     const pressureValues = (h.pressure_msl || []).slice(start,end).filter(Number.isFinite);
     const pressureLow = pressureValues.length ? Math.min(...pressureValues)-1 : 990;
     const pressureHigh = pressureValues.length ? Math.max(...pressureValues)+1 : 1040;
     const pressureY = value => temperatureBottom - (value-pressureLow)/(pressureHigh-pressureLow)*(temperatureBottom-top);
-    const path = seriesPath(h.pressure_msl || [],tx,pressureY);
-    s += `<path d="${path}" fill="none" stroke="#d5adff" stroke-linejoin="round" stroke-dasharray="${mini ? '3 2' : '5 4'}"
-      stroke-width="${mini ? .8 : 1.35}" stroke-opacity="${mini ? .5 : .65}"/>`;
+    const {path} = hourlyCurve(h.pressure_msl || [],tx,pressureY);
+    s += `<path d="${path}" fill="none" stroke="#d5adff" stroke-linecap="round" stroke-dasharray="${mini?'3 3':'4 5'}"
+      stroke-width="${mini ? .8 : 1.15}" stroke-opacity="${air ? .5 : .78}"/>`;
+  }
+  if (air) {
+    s += `<g clip-path="url(#${temperatureClip})" fill="none" stroke="url(#${id}-temp)" stroke-linecap="round">
+      <use href="#${id}-air" stroke-width="${mini?5:11}" stroke-opacity=".045"/>
+      <use href="#${id}-air" stroke-width="${mini?3:6}" stroke-opacity=".1"/>
+      <use href="#${id}-air" stroke-width="${mini?1.8:2.65}"/></g>`;
   }
   const speeds = h.wind_speed_10m || [];
   const validSpeeds = speeds.filter(Number.isFinite);
@@ -604,20 +659,31 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
           const value = series[i];
           const color = temperatureColor(value);
           if (i < start || i >= end || value < lo || value > hi) continue;
-          s += `<text data-thermal-label="${offset}" data-series="${feels ? 'feels' : 'temperature'}" data-day="${h.time[i].slice(0,10)}" paint-order="stroke" stroke="#142c44" stroke-opacity=".84" stroke-linejoin="round" x="${tx(i)}" y="${ty(value)+offset}" text-anchor="middle" fill="${color}" font-weight="500" fill-opacity="${feels ? .86 : 1}" font-size="${(feels ? 11 : 12) - (step*24<70 ? 1 : 0)}">${value.toFixed(1)}°</text>`;
+          s += `<text data-thermal-label="${offset}" data-series="${feels ? 'feels' : 'temperature'}" data-day="${h.time[i].slice(0,10)}" paint-order="stroke" stroke="#142c44" stroke-opacity=".84" stroke-linejoin="round" x="${tx(i)}" y="${ty(value)+offset}" text-anchor="middle" fill="${color}" font-weight="500" fill-opacity="${feels ? .76 : 1}" font-size="${(feels ? 11 : 12) - (step*24<70 ? 1 : 0)}">${value.toFixed(1)}°</text>`;
         }
       }
     }
   }
+  let nowPoint = null;
   if (nowTime) {
     const i = h.time.findIndex(t => t.slice(0,13) === nowTime.slice(0,13));
     if (i >= 0) {
-      const x = tx(i) + step * Number(nowTime.slice(14,16))/60;
-      const tagX = Math.max(2,Math.min(width-47,x-22));
-      s += `<path d="M${x} 0V${base+3}" stroke="#fff" stroke-width="${mini ? .75 : 1}" stroke-opacity=".72" stroke-dasharray="4 3"/>
-        <circle cx="${x}" cy="${base+3}" r="${mini ? 2 : 3}" fill="#fff" stroke="#c9f6ff" stroke-width="5" stroke-opacity=".25"><title>现在 ${nowTime.slice(11,16)}</title></circle>`;
-      if (!mini) s += `<rect x="${tagX}" y="76" width="45" height="19" rx="9" fill="#163852" fill-opacity=".76" stroke="#ddf5ff" stroke-opacity=".45"/>
-        <text x="${tagX+22.5}" y="89" text-anchor="middle" fill="#f7faff" font-size="11" font-weight="550">现在</text>`;
+      const fraction = Number(nowTime.slice(14,16))/60;
+      const x = tx(i)+step*fraction;
+      const y = air?.at(i,fraction);
+      const marker = mini ? `M${x} 0V${base+3}` : `M${x} 0V74M${x} 97V${base+3}`;
+      s += `<path d="${marker}" stroke="#aff6f7" stroke-width="${mini ? .75 : 1}" stroke-opacity=".78" stroke-dasharray="3 4">
+        <title>现在 ${nowTime.slice(11,16)}</title></path>`;
+      if (Number.isFinite(y) && y>=top && y<=temperatureBottom) {
+        nowPoint = {x,y};
+        s += `<g transform="translate(${x} ${y})"><g data-now-dot>
+          <circle r="${mini?4:8}" fill="#96ffef" opacity=".13"/>
+          <circle r="${mini?2:3.6}" fill="#ecffff" stroke="#65dfdc" stroke-width="${mini ? .8 : 1.5}"/>
+        </g></g>`;
+      }
+      if (!mini) s += `<g data-now-tag="${x}">
+        <rect x="-20" y="76" width="40" height="19" rx="9.5" fill="#70dcd9" fill-opacity=".2" stroke="#baf9f7" stroke-width=".9" stroke-opacity=".52"/>
+        <text x="0" y="89" text-anchor="middle" fill="#defffd" font-size="11" font-weight="550">现在</text></g>`;
     }
   }
   if (!mini) s += `<line data-hour-cursor visibility="hidden" y1="0" y2="${height}" stroke="#fff" stroke-opacity=".65" stroke-width="1" stroke-dasharray="3 5" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
@@ -625,15 +691,17 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   function curveBands(left,right) {
     const bands = [];
     const first = Math.max(0,Math.floor(left/step-.5));
-    for (const [key,series] of [['temperature',h.temperature_2m],['feels',h.apparent_temperature]]) {
-      if (!layers.has(key) || !series) continue;
+    if (nowPoint && left <= nowPoint.x+6 && right >= nowPoint.x-6) {
+      bands.push({top:nowPoint.y-8,bottom:nowPoint.y+8});
+    }
+    for (const curve of [air,feels]) {
+      if (!curve) continue;
       for (let i=first; i+1<n && tx(i)<=right; i++) {
-        if (!Number.isFinite(series[i]) || !Number.isFinite(series[i+1])) continue;
-        const y = ty(series[i]);
-        const slope = (ty(series[i+1])-y)/step;
-        const a = y + slope*Math.max(0,left-tx(i));
-        const b = y + slope*Math.min(step,right-tx(i));
-        bands.push({top:Math.min(a,b)-4,bottom:Math.max(a,b)+4,secondary:key==='feels' && layers.has('temperature')});
+        // Each interval is monotone, so its clipped endpoints bound the whole curve.
+        const a = curve.at(i,Math.max(0,(left-tx(i))/step));
+        const b = curve.at(i,Math.min(1,(right-tx(i))/step));
+        if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+        bands.push({top:Math.min(a,b)-4,bottom:Math.max(a,b)+4,secondary:curve===feels && !!air});
       }
     }
     for (const [i,point] of windPoints.entries()) {
@@ -803,7 +871,9 @@ function bindMetricPicker(panel,initial,onChange) {
     const rect=summary.getBoundingClientRect();
     const below=window.innerHeight-rect.bottom;
     const above=rect.top;
-    const up=below<menu.scrollHeight+18 && above>below;
+    // Keep today's forecast visible when the weekly menu fits above its button.
+    const needed=menu.scrollHeight+18;
+    const up=(picker.closest('.week-metric') && above>=needed) || (below<needed && above>below);
     menu.classList.toggle('above',up);
     menu.style.maxHeight=Math.max(80,(up ? above : below)-16)+'px';
     const current=menu.querySelector('[aria-pressed=true]');
@@ -943,6 +1013,9 @@ function fitChartOverlays(container) {
   for (const moon of container.querySelectorAll('[data-moon-disc]')) {
     moon.setAttribute('transform',`translate(10 10) scale(${yScale/scale} ${yScale}) translate(-10 -10)`);
   }
+  for (const dot of container.querySelectorAll('[data-now-dot]')) {
+    dot.setAttribute('transform',`scale(1 ${scale})`);
+  }
   for (const label of container.querySelectorAll('svg text:not([data-thermal-label])')) {
     const y = Number(label.getAttribute('y'));
     label.setAttribute('transform',`translate(0 ${y*(1-scale)}) scale(1 ${scale})`);
@@ -1009,12 +1082,29 @@ function fitTemperatureLabels(container,curveBands,left=container.scrollLeft) {
   });
 }
 
+function centerDate(label,left,right) {
+  const start = Number(label.dataset.start);
+  const from = Math.max(start,left);
+  const to = Math.min(start+Number(label.dataset.span),right);
+  const width = Number(label.dataset.fullWidth);
+  const rect = label.previousElementSibling;
+  const visibility = to-from+.01>=width ? 'visible' : 'hidden';
+  label.setAttribute('visibility',visibility);
+  rect.setAttribute('visibility',visibility);
+  const center = (from+to)/2;
+  label.setAttribute('x',center);
+  rect.setAttribute('x',center-width/2);
+}
+
 function fitDateLabels(container) {
   const labels = [...container.querySelectorAll('[data-date-label]')];
   const widths = labels.map(label => label.getComputedTextLength());
   labels.forEach((label,i) => {
-    label.dataset.fullWidth = String(Math.ceil(widths[i])+10);
+    const span = Number(label.dataset.span);
+    const padding = span<40 ? 4 : span<56 ? 6 : 10;
+    label.dataset.fullWidth = String(Math.ceil(widths[i])+padding);
     label.previousElementSibling.setAttribute('width',label.dataset.fullWidth);
+    centerDate(label,0,Infinity);
   });
 }
 
@@ -1130,19 +1220,17 @@ function renderComposite(forecast){
     const left = scroll.scrollLeft, right = left + scroll.clientWidth;
     for (const tick of scroll.querySelectorAll('[data-time-tick]')) {
       const x = Number(tick.getAttribute('x'));
-      tick.setAttribute('visibility',x < left+17 || x > right-17 ? 'hidden' : 'visible');
+      const inset = tick.textContent.length===2 ? 9 : 17;
+      tick.setAttribute('visibility',x < left+inset || x > right-inset ? 'hidden' : 'visible');
     }
-    // Keep each day label inside its visible portion, even after dragging partway through a date.
+    const tag=scroll.querySelector('[data-now-tag]');
+    if (tag) {
+      const x=Number(tag.dataset.nowTag);
+      tag.setAttribute('visibility',x>=left && x<=right ? 'visible' : 'hidden');
+      tag.setAttribute('transform',`translate(${Math.max(left+22,Math.min(right-22,x))} 0)`);
+    }
     for (const label of scroll.querySelectorAll('[data-date-label]')) {
-      const rect = label.previousElementSibling;
-      const start = Number(label.dataset.start);
-      const x = Math.max(start,left+1);
-      const room = Math.min(right-1,start+Number(label.dataset.span))-x;
-      const fits = room >= Number(label.dataset.fullWidth);
-      label.setAttribute('visibility',fits ? 'visible' : 'hidden');
-      rect.setAttribute('visibility',fits ? 'visible' : 'hidden');
-      label.setAttribute('x',x+5);
-      rect.setAttribute('x',x);
+      centerDate(label,left,right);
     }
   }
   function drawMain() {

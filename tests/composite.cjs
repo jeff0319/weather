@@ -221,3 +221,46 @@ for (const mini of [false,true]) {
 assert.ok(ctx.uvRatio(3)<ctx.uvRatio(9));
 assert.equal(ctx.uvRatio(16),1);
 console.log('Cloud gaps, solar colors, attenuation and fixed UV scales passed in both charts');
+
+const readings=[4,4,5,12,-3,1,1,null,0,2];
+const curve=ctx.hourlyCurve(readings,i=>i*10,t=>t,20);
+assert.equal(curve.path.split('M').length-1,2);
+assert.equal(curve.area.split('Z').length-1,2);
+assert.equal(curve.at(6,.5),null);
+assert.equal(curve.at(7,.5),null);
+for (let i=0;i<readings.length-1;i++) {
+  const a=readings[i],b=readings[i+1];
+  if (a===null || b===null) continue;
+  assert.equal(curve.at(i,0),a);
+  assert.equal(curve.at(i,1),b);
+  for (let j=1;j<100;j++) {
+    const t=curve.at(i,j/100);
+    assert.ok(t>=Math.min(a,b) && t<=Math.max(a,b),'curve cannot invent a new extreme');
+  }
+}
+const trend={
+  time:Array.from({length:168},(_,i)=>new Date(Date.UTC(2026,11,19,i)).toISOString().slice(0,16)),
+  temperature_2m:Array.from({length:168},(_,i)=>Math.sin(i*Math.PI/12)*6),
+};
+const nowTime=trend.time[9].slice(0,14)+'30';
+const weekChart=ctx.compositeSvg(trend,360,false,nowTime);
+assert.doesNotMatch(weekChart.svg,/data-time-tick/);
+assert.equal((weekChart.svg.match(/data-date-label/g)||[]).length,7);
+assert.equal((weekChart.svg.match(/data-series="temperature"/g)||[]).length,14);
+assert.match(weekChart.svg,/data-now-dot/);
+assert.match(weekChart.svg,/id="main-air" d="M[^"]*C/);
+const smallChart=ctx.compositeSvg(trend,320,true,nowTime);
+assert.match(smallChart.svg,/id="mini-air" d="M[^"]*C/);
+assert.match(smallChart.svg,/data-now-dot/);
+assert.doesNotMatch(smallChart.svg,/data-now-tag/);
+assert.doesNotMatch(ctx.compositeSvg(trend,360,false,nowTime,0,168,null,new Set(['wind'])).svg,/data-now-dot|id="main-air"/);
+const threeDays=ctx.compositeSvg(trend,840,false,nowTime,0,72);
+assert.match(threeDays.svg,/data-time-tick [^>]*>06<\/text>/);
+assert.doesNotMatch(threeDays.svg,/>00:00<\/text>/);
+const datePill={dataset:{start:'0',span:'120',fullWidth:'50'},setAttribute(k,v){this[k]=v;},previousElementSibling:{setAttribute(k,v){this[k]=v;}}};
+ctx.centerDate(datePill,40,360);
+assert.equal(datePill.x,80);
+assert.equal(datePill.previousElementSibling.x,55);
+ctx.centerDate(datePill,90,360);
+assert.equal(datePill.visibility,'hidden');
+console.log('Monotone hourly curves, gaps, now markers and centered day labels passed');
