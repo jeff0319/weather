@@ -551,17 +551,23 @@ function lunarPeriods(times, latitude, longitude, offsetSeconds) {
       if (height>highest) {peak=time;highest=height;}
     }
     if (altitude(to)>highest) peak=to;
-    // Refine the winning quarter-hour to a minute, including clipped overnight passages.
-    const left=Math.max(from,peak-hour/4), right=Math.min(to,peak+hour/4);
-    highest=altitude(peak);
-    for (let time=left; time<right; time+=60000) {
+    // Compare whole local minutes, not samples carrying the seconds of moonrise.
+    // Near the zenith the apparent tilt can change several degrees in one minute.
+    const minute=60000;
+    const left=Math.ceil(Math.max(from,peak-hour/4)/minute)*minute;
+    const right=Math.min(to,peak+hour/4,last-minute);
+    peak=Math.floor(Math.min(peak,last-minute)/minute)*minute;
+    highest=-Infinity;
+    for (let time=left; time<=right; time+=minute) {
       const height=altitude(time);
       if (height>highest) {peak=time;highest=height;}
     }
-    peak=Math.floor(Math.min(peak,last-60000)/60000)*60000;
+    // A rising or setting arc cut by the forecast boundary has no peak to label.
+    const peakClipped=(peak===first && altitude(peak-minute)>highest) ||
+      (peak===last-minute && altitude(peak+minute)>highest);
     const {illumination,rotation,moon}=lunarAppearance(new Date(peak),latitude,longitude);
     periods.push({from:local(from),to:local(Math.min(to,last-60000)),peak:local(peak),
-      illumination,rotation,peakHeight:skyElevation(moon.clearance,Math.PI/2),
+      illumination,rotation,peakClipped,peakHeight:skyElevation(moon.clearance,Math.PI/2),
       rise:rise===start ? null : local(rise),set:set===end ? null : local(set)});
   }
   for (const event of events) {
@@ -646,7 +652,7 @@ function phaseForPassage(period,sky,localTime) {
   if (localTime && localTime>=period.from && localTime<=period.to) {
     return {time:localTime,appearance:sky?.illumination ? sky : period};
   }
-  return {time:period.peak,appearance:period};
+  return period.peakClipped ? null : {time:period.peak,appearance:period};
 }
 
 function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sky,localTime,id) {
@@ -659,7 +665,9 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
     <stop stop-color="#f9f6ec"/><stop offset=".78" stop-color="#efede3"/><stop offset="1" stop-color="#d6d4cb"/>
   </radialGradient></defs>`;
   for (const period of periods) {
-    const {time,appearance}=phaseForPassage(period,sky,localTime);
+    const position=phaseForPassage(period,sky,localTime);
+    if (!position) continue;
+    const {time,appearance}=position;
     const anchor=daylightX(time);
     if (anchor===null) continue;
     const point=lunar?.at(anchor);
@@ -668,7 +676,7 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
     const inset=mini?5:9;
     const x=active ? 0 : Math.max(inset,Math.min(width-inset,anchor));
     const y=active ? 0 : Math.max(mini?5:11,(point?.y ?? horizon)-16*scale);
-    const timing = ` · ${time.slice(5).replace('T',' ')} · 月出 ${period.rise?.slice(11,16) || '—'} · 月落 ${period.set?.slice(11,16) || '—'}`;
+    const timing = ` · ${time===localTime?'当前':'月弧最高点'} ${time.slice(5).replace('T',' ')} · 月出 ${period.rise?.slice(11,16) || '—'} · 月落 ${period.set?.slice(11,16) || '—'}`;
     // Keep the curve and dashed guide out of the Moon's unlit side.
     const disc=active ? '<circle cx="10" cy="10" r="8" fill="#1b3751"/>' : '';
     const phase=`<g data-moon-phase transform="translate(${x-10*scale} ${y-10*scale}) scale(${scale})"><g data-moon-disc>${disc}${moonSymbol(appearance,timing,id)}</g></g>`;

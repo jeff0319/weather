@@ -48,6 +48,12 @@ const night=palette(clear,-20), noon=palette(clear,60), cloudy=palette(dim,60);
 assert.ok(night.stars>palette(clear,-20,1).stars);
 assert.equal(noon.stars,0);
 assert.ok(palette(clear,-20,1).top[2]>night.top[2]);
+const moonlit=palette(clear,-27,.8);
+for (const color of [moonlit.top,moonlit.horizon,moonlit.base]) {
+  assert.ok(Math.max(...color)<=25 && Math.max(...color)-Math.min(...color)<=6);
+}
+assert.ok(palette(clear,-6).top[2]>moonlit.top[2]+40,'blue light fades after twilight');
+assert.ok(palette(cloud,-27).horizon[0]>moonlit.horizon[0],'cloudy sky retains scattered light');
 assert.ok(noon.top[2]-noon.top[0]>cloudy.top[2]-cloudy.top[0]);
 assert.ok(palette(clear,3).horizon[0]>noon.horizon[0]);
 assert.ok(palette(scene({weather_code:95}),40).top[1]<cloudy.top[1]);

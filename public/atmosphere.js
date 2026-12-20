@@ -61,34 +61,37 @@ function skyPalette(weather,altitude,moonlight,dawn,twilight) {
     top=mix(top,[113,129,143],(haze-.5)*2);
     horizon=mix(horizon,[184,192,193],(haze-.5)*2);
   }
-  const nightTop=mix([4,10,31],[16,34,70],moonlight);
-  const nightEdge=mix([24,44,83],[55,80,122],moonlight);
-  top=mix(mix(nightTop,[24,34,51],muted),top,daylight);
-  horizon=mix(mix(nightEdge,[50,64,81],muted),horizon,daylight);
-  const blueHour=smoothSkyFade(altitude,-13,-5)*(1-smoothSkyFade(altitude,-5,6))*(1-.83*muted);
+  // Clear darkness is nearly neutral. Keep most moonlight close to the disc;
+  // mist and low cloud scatter more light back toward the observer.
+  const nightTop=mix([2,3,5],[6,8,11],moonlight);
+  const nightEdge=mix([10,11,14],[19,21,25],moonlight);
+  top=mix(mix(nightTop,[19,22,27],muted),top,daylight);
+  horizon=mix(mix(nightEdge,[45,46,50],muted),horizon,daylight);
+  const blueHour=smoothSkyFade(altitude,-16,-5)*(1-smoothSkyFade(altitude,-5,6))*(1-.83*muted);
   top=mix(top,[38,54,114],blueHour);
   horizon=mix(horizon,dawn?[169,132,161]:[164,101,139],blueHour);
   const amber=smoothSkyFade(altitude,-7,1)*(1-smoothSkyFade(altitude,1,19))*(1-muted);
   horizon=mix(horizon,dawn?[255,190,134]:[255,150,95],.6*amber);
-  const shadow=mix([26,37,60],storm?[29,40,60]:rain?[51,71,87]:[85,113,143],daylight);
-  let rim=mix([67,89,127],storm?[102,119,144]:rain?[143,168,182]:[244,250,255],daylight);
+  const shadow=mix([15,17,22],storm?[29,40,60]:rain?[51,71,87]:[85,113,143],daylight);
+  let rim=mix([52,57,65],storm?[102,119,144]:rain?[143,168,182]:[244,250,255],daylight);
   rim=mix(rim,dawn?[255,202,151]:[255,159,107],Math.min(1,twilight*1.7+amber*.55));
   const stars=(1-smoothSkyFade(altitude,-14,-5))*(1-cover)**1.7*(1-haze)*(1-.55*moonlight);
-  return {top,horizon,shadow,rim,stars};
+  const base=mix([9,11,15],[32,60,91],smoothSkyFade(altitude,-16,0));
+  return {top,horizon,base,shadow,rim,stars};
 }
 
 // Broad scattered light sits behind the clouds. The sharp disc stays in the hero.
-function skyBackground({top,horizon},bodies,width) {
+function skyBackground({top,horizon,base},bodies,width) {
   const layers=[];
   for (const {center,light,solar} of bodies) {
-    const weight=light.opacity*(solar ? .24 : .16*light.glow);
+    const weight=light.opacity*(solar ? .24 : .075*light.glow);
     if (weight<.01) continue;
-    const color=solar ? light.rgb : [118,169,255];
-    const extent=solar ? 260 : 185;
+    const color=solar ? light.rgb : [186,199,218];
+    const extent=solar ? 260 : 110;
     const at=`calc(50% + ${center.x-width/2}px) ${center.y}px`;
     layers.push(`radial-gradient(circle ${extent}px at ${at},rgba(${color},${weight}),rgba(${color},${weight*.35}) 38%,rgba(${color},0))`);
   }
-  layers.push(`linear-gradient(rgb(${top}),rgb(${horizon}) 46%,#203c5b)`);
+  layers.push(`linear-gradient(rgb(${top}),rgb(${horizon}) 46%,rgb(${base}))`);
   return layers.join(',');
 }
 

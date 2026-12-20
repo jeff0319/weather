@@ -42,6 +42,7 @@ function skyPosition(date, observer, body) {
   const rad = Math.PI / 180;
   return {
     azimuth: (azimuth - 180) * rad,
+    airlessAltitude: altitude * rad,
     altitude: (altitude + Astronomy.Refraction('normal', altitude)) * rad,
     clearance: (altitude + 34/60) * rad + angularRadius,
     angularRadius, distance
@@ -98,14 +99,19 @@ function lunarAppearance(now,latitude,longitude) {
   const observer = new Astronomy.Observer(latitude,longitude,0);
   const sun = skyPosition(now,observer,'Sun');
   const moon = skyPosition(now,observer,'Moon');
+  // Project the actual light direction before atmospheric refraction. In particular,
+  // refraction of a below-horizon Sun must not rotate the Moon's bright limb.
+  const s=sun.airlessAltitude, m=moon.airlessAltitude;
+  const delta=sun.azimuth-moon.azimuth;
+  const across=Math.cos(s)*Math.sin(delta);
+  const up=Math.sin(s)*Math.cos(m)-Math.cos(s)*Math.sin(m)*Math.cos(delta);
+  const along=Math.sin(s)*Math.sin(m)+Math.cos(s)*Math.cos(m)*Math.cos(delta);
+  // Moon-to-Sun component toward the observer, in units of observer-to-Sun distance.
+  const toward=moon.distance/sun.distance-along;
   const illumination = {
     phase: Astronomy.MoonPhase(now)/360,
-    fraction: Astronomy.Illumination('Moon',now).phase_fraction
+    fraction: (1+toward/Math.hypot(across,up,toward))/2
   };
-  const delta=sun.azimuth-moon.azimuth;
-  const across=Math.cos(sun.altitude)*Math.sin(delta);
-  const up=Math.sin(sun.altitude)*Math.cos(moon.altitude)-
-    Math.cos(sun.altitude)*Math.sin(moon.altitude)*Math.cos(delta);
   const rotation=Math.atan2(-up,across);
   return {sun,moon,illumination,rotation};
 }
@@ -281,7 +287,7 @@ function skyLight({sun,moon,illumination},solar,clarity,visibility) {
 // Keep the Moon's scattered light concentrated around the illuminated limb.
 function drawMoonGlow(ctx,radius,{rgb,glow,haze,opacity},rotation,fraction) {
   if (!glow) return;
-  const tint=[148,195,255];
+  const tint=[193,207,226];
   const color=rgb.map((v,i)=>Math.round(v*.42+tint[i]*.58)).join(',');
   const extent=radius*(4.2+haze);
   const offset=radius*(1-fraction)*.82;
@@ -403,7 +409,7 @@ function loadLunarMap() {
 
 // Project the lunar pole onto the observer's screen independently of the bright limb.
 // Astronomy Engine's local axes point north, west and up.
-function lunarView(now,observer,{azimuth,altitude}) {
+function lunarView(now,observer,{azimuth,airlessAltitude:altitude}) {
   const axis=Astronomy.RotationAxis('Moon',now).north;
   const pole=Astronomy.RotateVector(Astronomy.Rotation_EQJ_HOR(now,observer),axis);
   const right=pole.x*Math.sin(azimuth)+pole.y*Math.cos(azimuth);

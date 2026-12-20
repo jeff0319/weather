@@ -375,7 +375,7 @@ for (const [latitude,longitude,offset] of [[32.06167,118.77778,28800],[-33.87,15
 console.log('Moon illumination, local tilt and chart time agree with the sky across hemispheres and time zones');
 
 const solarDay={sunrise:['2026-12-19T07:00'],sunset:['2026-12-19T17:03']};
-const coincidentMoon={...ctx.lunarPeriods(trend.time,32.06,118.78,28800)[0],peak:solarDay.sunset[0]};
+const coincidentMoon={...ctx.lunarPeriods(trend.time,32.06,118.78,28800)[1],peak:solarDay.sunset[0]};
 for (const hours of [24,72,168]) {
   const width=292*trend.time.length/hours;
   const renderSky=(daily,layers)=>ctx.compositeSvg(trend,width,false,null,0,hours,daily,new Set(layers),[coincidentMoon]).svg;
@@ -456,6 +456,11 @@ for (const hours of [24,72,168]) {
 console.log('Solar-height shading, weather tints, reduced overview light and consistent type sizes passed');
 
 const periods=ctx.lunarPeriods(trend.time,32.06,118.78,28800);
+const completeArcs=periods.filter(p=>!p.peakClipped);
+assert.ok(periods[0].peakClipped && periods.at(-1).peakClipped);
+assert.equal(ctx.phaseForPassage(periods[0],null,null),null);
+assert.equal(ctx.phaseForPassage(periods.at(-1),null,null),null);
+assert.equal(ctx.phaseForPassage(periods[0],null,trend.time[0]).time,trend.time[0]);
 const lunarX=time=>{
   const hour=(Date.parse(time+'Z')-Date.parse(trend.time[0]+'Z'))/3600000;
   return hour>=0 && hour<trend.time.length ? (hour+.5)*5 : null;
@@ -463,6 +468,19 @@ const lunarX=time=>{
 const arc=ctx.lunarCurve(allAngles,periods,lunarX,5);
 const crossing=periods.findIndex(p=>p.rise.startsWith('2026-12-20'));
 const passage=periods[crossing];
+// JPL Horizons, 118.77778 E / 32.06167 N, airless AZ/EL and illuminated fraction,
+// 2026-12-20 UTC+8. Bright limb measured clockwise from screen right.
+const tonight=ctx.lunarPeriods(trend.time,32.06167,118.77778,28800)[crossing];
+assert.equal(tonight.peak,'2026-12-20T20:31');
+const beforePeak=ctx.lunarAppearance(new Date('2026-12-20T19:16+08:00'),32.06167,118.77778);
+for (const [appearance,degrees,fraction] of [[beforePeak,-32.1273,.8226836],[tonight,16.1229,.8255535]]) {
+  assert.ok(Math.abs(appearance.rotation*180/Math.PI-degrees)<.02);
+  assert.ok(Math.abs(appearance.illumination.fraction-fraction)<.0001);
+}
+const peakSvg=ctx.compositeSvg(dayHours,840,false,'2026-12-20T12:00',0,72,dayTimes,
+  new Set(['daylight','moon']),[tonight],allAngles).svg;
+assert.match(peakSvg,/月弧最高点 12-20 20:31/);
+assert.match(peakSvg,/rotate\(16\.12\d+ 10 10\)/);
 assert.equal(arc.horizon,ctx.solarCurve(allAngles,dayTimes,toX,5,false).horizon);
 assert.equal(arc.at(lunarX(passage.rise)).y,arc.horizon);
 assert.equal(arc.at(lunarX(passage.set)).y,arc.horizon);
@@ -528,7 +546,7 @@ for (const mini of [false,true]) {
     }
     assert.ok(svg.includes('url(#'+id+'-lunar-silver)'));
     assert.ok(svg.includes('url(#'+id+'-moon-lit)'));
-    assert.equal((svg.match(/data-moon-phase/g)||[]).length,periods.length);
+    assert.equal((svg.match(/data-moon-phase/g)||[]).length,completeArcs.length);
     assert.equal((svg.match(/data-solar-event/g)||[]).length,2);
     assert.doesNotMatch(svg,/NaN|Infinity|undefined/);
   }
@@ -589,8 +607,8 @@ for (const time of [during,'2026-12-21T01:30']) {
   assert.ok(Math.abs(+miniX/336-lunarX(time)/840)<1e-8);
   assertMoonAtMarker(mini);
   assert.ok(!live.includes('moon-shadow'));
-  assert.equal((live.match(/data-moon-phase/g)||[]).length,periods.length);
-  assert.equal(ctx.phaseForPassage(periods[0],sky,time).time,periods[0].peak);
+  assert.equal((live.match(/data-moon-phase/g)||[]).length,completeArcs.length);
+  assert.equal(ctx.phaseForPassage(completeArcs[0],sky,time).time,completeArcs[0].peak);
 }
 const skyHeight=180;
 const backgroundMoon=ctx.skyLayout(dec20,362,skyHeight).find(body=>!body.solar);

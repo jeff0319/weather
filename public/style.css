@@ -291,7 +291,10 @@ body[data-sky=snow]{
   --sky-opacity:.67;--panel-tint:#102b4259;--secondary:#e2edf8;--caption:#c8daea;
   --glass:#102b4759;--rain-text:#9de7ff
 }
-body[data-sky=night]{--sky-opacity:1;--panel-tint:#26456422;--glass:#adccef13}
+body[data-sky=night]{
+  background:#090b0f;
+  --sky-opacity:1;--panel-tint:#a7bdd00e;--glass:#adccef13
+}
 button,select,input{font-family:inherit;font-variant-numeric:inherit}
 button:focus-visible,summary:focus-visible,select:focus-visible{
   outline:2px solid #b9e4ff;outline-offset:2px
