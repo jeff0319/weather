@@ -350,7 +350,7 @@ function solarMarker(curve,x,mini,id) {
   return `<g data-solar-now transform="translate(${x} ${y})"><title>${label}</title><g data-now-dot>
     <radialGradient id="${id}-sun-now"><stop stop-color="${color}" stop-opacity=".75"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient>
     <circle r="${r*3.3}" fill="url(#${id}-sun-now)"/>
-    <circle r="${r}" fill="${night?'#1b3751':color}" stroke="${night?color:'#fff7d7'}" stroke-width="${mini ? .7 : 1.1}"/>
+    <circle data-sun-core r="${r}" fill="${night?'#1b3751':color}" stroke="${night?color:'#fff7d7'}" stroke-width="${mini ? .7 : 1.1}"/>
   </g></g>`;
 }
 
@@ -672,7 +672,7 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
     // Keep the curve and dashed guide out of the Moon's unlit side.
     const disc=active ? '<circle cx="10" cy="10" r="8" fill="#1b3751"/>' : '';
     const phase=`<g data-moon-phase transform="translate(${x-10*scale} ${y-10*scale}) scale(${scale})"><g data-moon-disc>${disc}${moonSymbol(appearance,timing,id)}</g></g>`;
-    if (active) currentMoon=phase;
+    if (active) currentMoon=`<g data-moon-offset data-radius="${8*scale}">${phase}</g>`;
     else marks+=phase;
   }
   const events=[];
@@ -968,6 +968,9 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
       const marker = mini ? `M${x} 0V${base+3}` : `M${x} 0V${tagTop-2}M${x} ${tagTop+21}V${base+3}`;
       s += `<path d="${marker}" stroke="#aff6f7" stroke-width="${mini ? .75 : 1}" stroke-opacity=".78" stroke-dasharray="3 4">
         <title>现在 ${nowTime.slice(11,16)}</title></path>`;
+      if (solar && sky.currentMoon) {
+        s+=`<line data-moon-leader stroke="#e1ebf5" stroke-opacity=".72" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+      }
       if (solar) s+=solarMarker(solar,x,mini,id);
       if (lunar) s+=lunarMarker(lunar,x,mini,sky.currentMoon);
       if (Number.isFinite(y) && y>=top && y<=temperatureBottom) {
@@ -1302,10 +1305,43 @@ function chartTextScale(container) {
   return (svg.clientWidth / viewBox.width) / (svg.clientHeight / viewBox.height);
 }
 
+// Distances use horizontal SVG units after the chart's aspect correction.
+function moonMarkerShift(x,dy,sunRadius,moonRadius,left,right,mini) {
+  if (x<left || x>right) return 0;
+  const gap=sunRadius+moonRadius+(mini?1.5:3);
+  if (Math.abs(dy)>=gap) return 0;
+  const dx=Math.sqrt(gap*gap-dy*dy);
+  return x+dx+moonRadius+1>right ? -dx : dx;
+}
+
+const moonYScale=scale=>Math.min(scale,1.24);
+
+// Both anchors stay on "now". Only the phase moves sideways, at its actual altitude.
+function fitMoonMarker(container,mini=false) {
+  const leader=container.querySelector('[data-moon-leader]');
+  if (!leader) return;
+  const sun=container.querySelector('[data-solar-now]');
+  const moon=container.querySelector('[data-lunar-now]');
+  const offset=moon?.querySelector('[data-moon-offset]');
+  if (!sun || !offset) return;
+  const scale=chartTextScale(container);
+  const {e:x,f:y}=moon.transform.baseVal.getItem(0).matrix;
+  const sunY=sun.transform.baseVal.getItem(0).matrix.f;
+  const sunRadius=sun.querySelector('[data-sun-core]').r.baseVal.value;
+  const moonRadius=Number(offset.dataset.radius)*moonYScale(scale)/scale;
+  const left=container.scrollLeft;
+  const shift=moonMarkerShift(x,(sunY-y)/scale,sunRadius,moonRadius,left,left+container.clientWidth,mini);
+  offset.setAttribute('transform',`translate(${shift} 0)`);
+  leader.setAttribute('x1',x);
+  leader.setAttribute('x2',x+shift);
+  leader.setAttribute('y1',y);
+  leader.setAttribute('y2',y);
+}
+
 function fitChartOverlays(container) {
   const scale = chartTextScale(container);
   // Undo nonuniform viewBox scaling around the moon's center without moving its time.
-  const yScale = Math.min(scale,1.24);
+  const yScale = moonYScale(scale);
   for (const moon of container.querySelectorAll('[data-moon-disc]')) {
     moon.setAttribute('transform',`translate(10 10) scale(${yScale/scale} ${yScale}) translate(-10 -10)`);
   }
@@ -1523,6 +1559,7 @@ function renderComposite(forecast,location=forecast){
   let mainChart;
   function fitTimelineEdges() {
     const left = scroll.scrollLeft, right = left + scroll.clientWidth;
+    fitMoonMarker(scroll);
     for (const tick of scroll.querySelectorAll('[data-time-tick]')) {
       const x = Number(tick.getAttribute('x'));
       const inset = tick.textContent.length===2 ? 9 : 17;
@@ -1576,6 +1613,7 @@ function renderComposite(forecast,location=forecast){
       mini.insertAdjacentHTML('afterbegin',small.svg);
       fitDateLabels(mini);
       fitChartOverlays(mini);
+      fitMoonMarker(mini,true);
     }
     go(position);
   }

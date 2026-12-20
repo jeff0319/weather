@@ -520,7 +520,12 @@ for (const mini of [false,true]) {
       const marker=svg.split('data-lunar-now')[1].split('</g>')[0];
       assert.match(marker,/data-now-dot><circle [^>]+stroke="#e1ebf5"/);
       assert.doesNotMatch(marker,/data-moon-phase/);
-    } else assertMoonAtMarker(svg);
+      assert.doesNotMatch(svg,/data-moon-leader|data-moon-offset/);
+    } else {
+      assertMoonAtMarker(svg);
+      assert.match(svg,/data-moon-leader/);
+      assert.match(svg,/data-moon-offset data-radius=/);
+    }
     assert.ok(svg.includes('url(#'+id+'-lunar-silver)'));
     assert.ok(svg.includes('url(#'+id+'-moon-lit)'));
     assert.equal((svg.match(/data-moon-phase/g)||[]).length,periods.length);
@@ -528,6 +533,7 @@ for (const mini of [false,true]) {
     assert.doesNotMatch(svg,/NaN|Infinity|undefined/);
   }
   assert.doesNotMatch(lunarSvg(['sunshine','daylight'],during,mini),/data-lunar-/);
+  assert.doesNotMatch(lunarSvg(['moon','daylight'],during,mini),/data-moon-leader/);
   assert.doesNotMatch(lunarSvg(['moon'],during,mini),/data-solar-|data-moon-phase/);
   assert.match(lunarSvg(['moon'],during,mini),/data-horizon d="M0 /);
   assert.ok(lunarSvg(['moon'],during,mini).includes('data-horizon d="M0 '+curve.horizon+'H'));
@@ -541,6 +547,22 @@ for (const [,y,scale] of both.split('data-lunar-now')[0].matchAll(/data-moon-pha
   assert.ok(+y+10*scale-8.3*scale*1.24>0,'phase fits after aspect correction');
 }
 console.log('Continuous lunar arc, horizon crossings, phase margins and layer controls passed');
+
+for (const mini of [false,true]) {
+  const sun=mini?2.3:4.6, moon=8*(mini ? .43 : .86);
+  const gap=sun+moon+(mini?1.5:3);
+  for (const dy of [0,3,-3,gap-.01,gap,gap+1,-gap-1]) {
+    const dx=ctx.moonMarkerShift(135,dy,sun,moon,100,440,mini);
+    if (Math.abs(dy)>=gap) assert.equal(dx,0,'separate bodies stay on the now line');
+    else {
+      assert.ok(dx>0);
+      assert.ok(Math.abs(Math.hypot(dx,dy)-gap)<1e-8,'minimum horizontal clearance');
+      assert.equal(ctx.moonMarkerShift(437,dy,sun,moon,100,440,mini),-dx,'flip at the right edge');
+    }
+  }
+  assert.equal(ctx.moonMarkerShift(99,0,sun,moon,100,440,mini),0,'no detached phase after scrolling');
+}
+console.log('Sun and Moon collision clearance and viewport edges passed');
 
 for (const fraction of [0,.1,.5,.74,1]) {
   const symbol=ctx.moonSymbol({illumination:{phase:.2,fraction},rotation:.7});
