@@ -11,7 +11,7 @@
 - **天气趋势**　在同一张图上浏览过去 3 天和含今天在内的未来 7 天。可独立开关 11 个图层，用下方缩略图移动或缩放时间范围。
 - **未来七天**　对比每天的天气和所选指标。展开某一天可查看逐小时变化，点「在主图查看」跳到当天。
 - **未来逐小时**　可选 24、48 或 72 小时。左侧的天气色条跨天连续，右侧的数值随大小左右移动，切换指标时平滑过渡。
-- **动态天空**　背景随昼夜、云量、雨雪和雷暴变化。太阳和月亮同时在地平线上方时，两条轨迹一起显示。晴天可见太阳星芒和细微的镜头反光，月光沿月相亮面扩散。日出、日落前后，天空会根据预估的霞光强度逐渐变色。
+- **动态天空**　背景随太阳高度、直射光、分层云量和能见度变化。高云和低云分层飘动，风向和降水强度会影响雨雪的方向与密度。太阳和月亮同时在地平线上方时，两条轨迹一起显示。晴天可见太阳星芒和细微的镜头反光，月光沿月相亮面扩散。日出、日落前后，天空会根据预估的霞光强度逐渐变色。
 
 ## 快速启动
 
@@ -64,7 +64,9 @@ python3 server.py
 
 **顶部的日迹线和月迹线怎么看？** 淡金色代表太阳，银蓝色代表月亮。实线表示已经走过的路径，点线表示接下来的路径。日月位置根据所选地点和当前时间每分钟更新，月迹跨过午夜仍然连续。厚云或浓雾遮住日月时，只保留轨迹，实线和点线的交界处就是当前位置。
 
-浏览器用随项目提供的 Astronomy Engine 计算日月位置、升落和月相，无需额外的天文服务。日月大小按视直径同比例放大，靠近地平线时光色偏暖。白天的月亮更淡。光晕、星芒和云层遮挡是结合天体高度、分层云量、能见度与雨雪绘制的视觉效果。
+浏览器用随项目提供的 Astronomy Engine 计算日月位置、升落和月相，无需额外的天文服务。日月大小按视直径同比例放大，靠近地平线时光色偏暖。白天的月亮更淡。顶部月亮使用本地月表贴图，结合月球天平动和观测地看到的月球北极方向投影，再按月相裁出亮面。贴图不可用时仍绘制月相轮廓。
+
+天空亮度参考当前预报时间前后两个整点的瞬时辐射、分层云量和能见度。太阳接近地平线或辐射数据缺失时，按云量估算透光程度。日月位置和光照配色每分钟更新。云的形态、风吹雨雪和光晕是示意效果，云层位置不代表实况卫星图。
 
 轨迹横向表示本次升落之间的时间进度，纵向按天体高度投影。太阳高度按当地当日中天高度缩放，月亮按天顶高度缩放。日月轨迹绘制在今日和当前天气的背景中。文字位置固定，仅保留轻微阴影。日月经过文字时亮度不变。升落时间按海平面、标准大气折射及天体上缘估算。
 
@@ -155,6 +157,8 @@ python3 -m unittest discover -s tests
 node --check public/app.js
 node --check public/composite.js
 node --check public/sky.js
+node --check public/atmosphere.js
+node tests/sky.cjs
 node tests/composite.cjs
 node tests/chart-interaction.cjs
 ```
@@ -164,4 +168,5 @@ node tests/chart-interaction.cjs
 - 天气与空气质量数据来自 [Open-Meteo](https://open-meteo.com/) 和 [CAMS](https://atmosphere.copernicus.eu/)。页面保留 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 署名链接。部署前请核对数据提供方的使用条件与配额。
 - 地点搜索、坐标转换和地址解析使用[高德地图](https://lbs.amap.com/)。搜索结果的坐标转换参考 [wandergis/coordtransform](https://github.com/wandergis/coordtransform)，许可声明见 [server.py](server.py)。
 - 日月位置、升落与月相计算使用 [Astronomy Engine 2.1.19](https://github.com/cosinekitty/astronomy)，MIT 许可见[本地库文件](public/vendor/astronomy-2.1.19.min.js)。
+- [月球表面颜色贴图](public/vendor/lroc_color_poles_1k.jpg)来自 [NASA Scientific Visualization Studio · CGI Moon Kit](https://science.nasa.gov/svs/cgi-moon-kit/)，由 Ernie Wright 制作，使用 LRO 任务的 LROC WAC 和 LOLA 数据。
 - 朝霞和晚霞评分算法改编自 [r-ayin/sunset-prediction](https://github.com/r-ayin/sunset-prediction)，参见[许可声明](public/vendor/sunset-prediction-LICENSE.txt)。

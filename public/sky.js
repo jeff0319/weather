@@ -121,16 +121,17 @@ function skyBodies(now,latitude,longitude) {
   const {noon,peak}=solarCulmination(now,observer);
   const solar = skyPassage(now,latitude,longitude,true);
   const lunar = skyPassage(now,latitude,longitude,false);
-  return {now,...appearance,noon,peak,solar,lunar};
+  const view=lunar ? lunarView(now,observer,appearance.moon) : null;
+  return {now,...appearance,noon,peak,solar,lunar,view};
 }
 
 // Magnify both apparent radii equally so a crescent remains legible on a phone.
 function skyRadii({sun,moon},width) {
-  const scale=Math.max(7,Math.min(10.5,width*.023))/.00465;
+  const scale=Math.max(10,Math.min(13.8,width*.034))/.00465;
   return {solar:scale*sun.angularRadius,lunar:scale*moon.angularRadius};
 }
 
-function skyLayout(astronomy,width,height,clarity=1,visibility=24000) {
+function skyLayout(astronomy,width,height,clarity=1,visibility=24000,sunlight=clarity) {
   const radii=skyRadii(astronomy,width);
   const bodies=[];
   for (const key of ['solar','lunar']) {
@@ -142,7 +143,7 @@ function skyLayout(astronomy,width,height,clarity=1,visibility=24000) {
     const horizon=height-21;
     const top=solar ? 28 : horizon-(horizon-28)*lunarTrackRatio;
     const center=skyPoint(passage.samples[passage.index],peak,width,height,top);
-    const light=skyLight(astronomy,solar,clarity,visibility);
+    const light=skyLight(astronomy,solar,solar ? sunlight : clarity,visibility);
     bodies.push({solar,passage,peak,top,center,radius,light});
   }
   return bodies;
@@ -377,34 +378,90 @@ function lunarDiscPath(fraction,radius,cx=0,cy=0) {
   return `M${cx} ${cy-radius} A${radius} ${radius} 0 0 1 ${cx} ${cy+radius} ${edge} ${cx} ${cy-radius}Z`;
 }
 
-function drawLunarDisc(ctx, rotation, fraction, radius, {rgb,glow}) {
-  // Only the sunlit part is painted. The dark side blends into the sky.
+// NASA SVS CGI Moon Kit, LROC WAC color mosaic, centered on 0° longitude.
+// Only load it when the Moon is visible. Keep the vector phase if it fails.
+let lunarMap, lunarMapRequest;
+function loadLunarMap() {
+  if (!lunarMapRequest) lunarMapRequest=new Promise(resolve=>{
+    const image=new Image();
+    image.onload=()=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=image.naturalWidth;
+      canvas.height=image.naturalHeight;
+      const ctx=canvas.getContext('2d');
+      try {
+        ctx.drawImage(image,0,0);
+        lunarMap=ctx.getImageData(0,0,canvas.width,canvas.height);
+      } catch { /* A local file preview may not allow canvas pixel reads. */ }
+      resolve(lunarMap);
+    };
+    image.onerror=()=>resolve(null);
+    image.src='/vendor/lroc_color_poles_1k.jpg';
+  });
+  return lunarMapRequest;
+}
+
+// Project the lunar pole onto the observer's screen independently of the bright limb.
+// Astronomy Engine's local axes point north, west and up.
+function lunarView(now,observer,{azimuth,altitude}) {
+  const axis=Astronomy.RotationAxis('Moon',now).north;
+  const pole=Astronomy.RotateVector(Astronomy.Rotation_EQJ_HOR(now,observer),axis);
+  const right=pole.x*Math.sin(azimuth)+pole.y*Math.cos(azimuth);
+  const up=pole.z*Math.cos(altitude)+Math.sin(altitude)*(pole.x*Math.cos(azimuth)-pole.y*Math.sin(azimuth));
+  const {elat,elon}=Astronomy.Libration(now);
+  return {tilt:Math.atan2(right,up),lat:elat*Math.PI/180,lon:elon*Math.PI/180};
+}
+
+// Inverse orthographic projection. Rebuild only on a new sky calculation.
+function lunarSurface(map,{tilt,lat,lon},rotation,fraction,rgb) {
+  const size=112, layer=document.createElement('canvas');
+  layer.width=layer.height=size;
+  const ctx=layer.getContext('2d');
+  const pixels=ctx.createImageData(size,size);
+  const sin=Math.sin(tilt-rotation), cos=Math.cos(tilt-rotation);
+  const b=Math.sin(lat), c=Math.cos(lat);
+  const sunZ=2*fraction-1, sunX=Math.sqrt(1-sunZ*sunZ);
+  for (let j=0;j<size;j++) for (let i=0;i<size;i++) {
+    const x=(2*i+1)/size-1, y=(2*j+1)/size-1;
+    const z=Math.sqrt(Math.max(0,1-x*x-y*y));
+    const east=x*cos+y*sin, north=x*sin-y*cos;
+    const longitude=lon+Math.atan2(east,z*c-north*b);
+    const latitude=Math.asin(Math.max(-1,Math.min(1,north*c+z*b)));
+    const u=Math.floor((1.5+longitude/(2*Math.PI))%1*map.width);
+    const v=Math.min(map.height-1,Math.floor((.5-latitude/Math.PI)*map.height));
+    const source=(v*map.width+u)*4, dest=(j*size+i)*4;
+    const incidence=Math.max(0,x*sunX+z*sunZ);
+    const light=(.58+.42*smoothSkyFade(incidence,0,.33))*(.84+.16*Math.sqrt(z));
+    for (let k=0;k<3;k++) {
+      const albedo=Math.min(1.1,.38+map.data[source+k]/246);
+      pixels.data[dest+k]=rgb[k]*light*albedo;
+    }
+    pixels.data[dest+3]=255;
+  }
+  ctx.putImageData(pixels,0,0);
+  ctx.globalCompositeOperation='destination-in';
+  ctx.fill(new Path2D(lunarDiscPath(fraction,size/2,size/2,size/2)));
+  return layer;
+}
+
+function drawLunarDisc(ctx,sky,radius,{rgb,glow}) {
+  const {rotation,illumination:{fraction}}=sky;
   ctx.rotate(rotation);
-  const lit=ctx.createRadialGradient(radius*.25,-radius*.17,0,0,0,radius);
-  lit.addColorStop(0,`rgb(${rgb.join(',')})`);
-  lit.addColorStop(.78,`rgb(${rgb.map(c=>c*.96).join(',')})`);
-  lit.addColorStop(1,`rgb(${rgb.map(c=>c*.86).join(',')})`);
-  const outline=new Path2D(lunarDiscPath(fraction,radius));
-  // Blur the illuminated silhouette itself so the dark limb stays dark.
-  ctx.save();
-  const transform = ctx.getTransform();
-  ctx.shadowBlur = radius*.62*Math.hypot(transform.a,transform.b);
-  ctx.shadowColor = `rgba(202,225,255,${.6*Math.sqrt(glow)})`;
-  ctx.fillStyle=lit;
-  ctx.fill(outline);
-  ctx.restore();
-  ctx.clip(outline);
-  ctx.scale(radius/16,radius/16);
-  for (const [x,y,r] of [[6,-6,4],[-4,-5,5],[2,-1,3],[-7,3,3],[9,5,2],[-2,8,2]]) {
-    const sea=ctx.createRadialGradient(x,y,0,x,y,r);
-    sea.addColorStop(0,'#7b829532');
-    sea.addColorStop(1,'#7b829500');
-    ctx.fillStyle=sea;
-    ctx.fillRect(x-r,y-r,2*r,2*r);
+  const transform=ctx.getTransform();
+  ctx.shadowBlur=radius*.54*Math.hypot(transform.a,transform.b);
+  ctx.shadowColor=`rgba(202,225,255,${.54*Math.sqrt(glow)})`;
+  if (lunarMap && sky.view) {
+    sky.surface ??= lunarSurface(lunarMap,sky.view,rotation,fraction,rgb);
+    ctx.imageSmoothingQuality='high';
+    ctx.drawImage(sky.surface,-radius,-radius,2*radius,2*radius);
+  } else {
+    ctx.fillStyle=`rgb(${rgb.join(',')})`;
+    ctx.fill(new Path2D(lunarDiscPath(fraction,radius)));
   }
 }
 
-function drawSkyBodies(ctx,{rotation,illumination},bodies) {
+function drawSkyBodies(ctx,sky,bodies) {
+  const {rotation,illumination}=sky;
   for (const {center,solar,radius,light} of bodies) {
     if (!light.opacity) continue;
     ctx.save();
@@ -413,33 +470,23 @@ function drawSkyBodies(ctx,{rotation,illumination},bodies) {
     if (solar) drawSolarDisc(ctx,radius,light);
     else {
       drawMoonGlow(ctx,radius,light,rotation,illumination.fraction);
-      drawLunarDisc(ctx,rotation,illumination.fraction,radius,light);
+      drawLunarDisc(ctx,sky,radius,light);
     }
     ctx.restore();
   }
 }
 
 function updateSky(current, location, forecast) {
-  const code = current.weather_code;
-  const storm = code >= 95;
-  const snow = current.snowfall > 0 || (code >= 71 && code <= 77) || code === 85 || code === 86;
-  const rain = current.rain > 0 || current.showers > 0 || (code >= 51 && code <= 67) || (code >= 80 && code <= 82);
-  const mode = storm ? 'storm' : snow ? 'snow' : rain ? 'rain' : code >= 3 ? 'cloudy' : 'clear';
-  const canvas = document.getElementById('sky');
-  const night = !current.is_day;
-  document.body.dataset.sky = night ? 'night' : mode;
-  const latitude = location.latitude, longitude = location.longitude;
-  const cover = Number.isFinite(current.cloud_cover) ? current.cloud_cover/100 : mode === 'clear' ? 0 : 1;
-  const lowCloud = Number.isFinite(current.cloud_cover_low) ? current.cloud_cover_low/100 : cover;
-  const midCloud = Number.isFinite(current.cloud_cover_mid) ? current.cloud_cover_mid/100 : cover;
-  const highCloud = Number.isFinite(current.cloud_cover_high) ? current.cloud_cover_high/100 : cover;
-  const visibility=Number.isFinite(current.visibility) ? current.visibility : 24000;
+  const weather=skyWeather(current,forecast.hourly);
+  const {mode,rain,snow,storm,wet,low,mid,high,cover,haze,visibility,clarity,sunlight,wind,drift,strength}=weather;
+  const canvas=document.getElementById('sky');
+  const {latitude,longitude}=location;
   const twilightEvents = ['sunrise','sunset'].flatMap(kind =>
     (forecast.daily?.[kind] || []).filter(Boolean).map(time => ({
       kind,date:Date.parse(time+'Z')-(forecast.utc_offset_seconds || 0)*1000,
       score:twilightQuality(forecast.hourly,time)
     })));
-  const key = [mode,night,rain,snow,code,latitude,longitude,cover,lowCloud,midCloud,highCloud,visibility,
+  const key = [latitude,longitude,...Object.values(weather),
     ...twilightEvents.flatMap(event=>[event.date,event.score])].join('/');
   if (canvas.dataset.weather === key) return;
   canvas.dataset.weather = key;
@@ -448,49 +495,17 @@ function updateSky(current, location, forecast) {
   const celestialCanvas = document.getElementById('celestial-sky');
   const celestialContext = celestialCanvas.getContext('2d');
   if (!ctx || !celestialContext) return;
-  const colors = {
-    clear: ['#11639e','#61b4da','#101e49','#354b78'],
-    cloudy: ['#43627e','#8297a8','#162840','#374d63'],
-    rain: ['#254561','#548396','#101f36','#315367'],
-    snow: ['#567894','#9dbacc','#213654','#526781'],
-    storm: ['#202940','#485671','#101729','#323857']
-  };
-  const palette = colors[mode];
-  canvas.style.background = night
-    ? `linear-gradient(${palette[2]},${palette[3]})`
-    : `linear-gradient(${palette[0]},${palette[1]})`;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const particles = Array.from({length:180},()=>({
+  const particles = Array.from({length:260},()=>({
     x:Math.random(), y:Math.random(), z:.25+Math.random()*.75
   }));
-  const clouds = document.createElement('canvas');
-  clouds.width = 900;
-  clouds.height = 360;
-  const cloud = clouds.getContext('2d');
-  const coverage = mode === 'clear' ? [0,16,45][code] || 0 : 100;
-  for (let i=0; i<coverage; i++) {
-    const x = Math.random()*900, y = Math.random()*270;
-    const radius = 36+Math.random()*110;
-    const gradient = cloud.createRadialGradient(x,y,0,x,y,radius);
-    const tint = storm || night ? '139,162,202' : '237,247,255';
-    gradient.addColorStop(0,`rgba(${tint},.14)`);
-    gradient.addColorStop(1,`rgba(${tint},0)`);
-    cloud.fillStyle = gradient;
-    cloud.fillRect(x-radius,y-radius,radius*2,radius*2);
-  }
-  const fade = cloud.createLinearGradient(0,220,0,360);
-  fade.addColorStop(0,'#fff');
-  fade.addColorStop(1,'transparent');
-  cloud.globalCompositeOperation = 'destination-in';
-  cloud.fillStyle = fade;
-  cloud.fillRect(0,0,clouds.width,clouds.height);
-  let frame, minuteTimer, width, height, last = 0;
-  const clamp = value => Math.max(0,Math.min(1,value));
+  const clouds=[
+    cloudBank(Math.max(high,.24*mid),true,739),
+    cloudBank(Math.max(low,.77*mid,cover*(1-.7*high),wet ? .72 : 0),false,294)
+  ].filter(Boolean);
+  let frame, minuteTimer, width, height, last=0, stopped=false;
   const degrees = radians => radians*180/Math.PI;
-  const transmission = (1-clamp(cover))**1.35;
-  const wet = rain || snow || storm;
-  const clarity=skyClarity(cover,lowCloud,midCloud,highCloud,wet);
-  let astronomy, astronomyMinute, twilight, twilightLayer;
+  let astronomy, astronomyMinute, twilight, twilightLayer, palette, waitingForMap=false;
   let celestialWidth=0, celestialHeight=0, celestialScale=0;
 
   function resizeCelestial() {
@@ -518,22 +533,21 @@ function updateSky(current, location, forecast) {
       celestialCanvas.dispatchEvent(new Event('skychange'));
       const {sun,noon}=astronomy;
       const sunAltitude = degrees(sun.altitude);
-      const daylight = clamp((sunAltitude+10)/14);
-      const blend = (dark,light) => {
-        const rgb = [1,3,5].map(i => Math.round(parseInt(dark.slice(i,i+2),16)*(1-daylight) +
-          parseInt(light.slice(i,i+2),16)*daylight));
-        return `rgb(${rgb.join(',')})`;
-      };
-      canvas.style.background = `linear-gradient(${blend(palette[2],palette[0])},${blend(palette[3],palette[1])})`;
+      document.body.dataset.sky=sunAltitude < -3 ? 'night' : mode;
       const nearest = twilightEvents.reduce((best,event) =>
         !best || Math.abs(event.date-now.getTime()) < Math.abs(best.date-now.getTime()) ? event : best,null);
       const event = nearest && Math.abs(nearest.date-now.getTime()) < 2*3600000 ? nearest : null;
-      const fallback = (1-clamp(lowCloud))**1.4*(1-.55*clamp(midCloud))*(.55+.45*clamp(highCloud));
-      twilight = twilightIntensity(sunAltitude,event?.score ?? fallback,lowCloud,wet);
-      twilightLayer = twilight>.015 ? twilightSky(event ? event.kind==='sunrise' : now<noon,highCloud) : null;
+      const dawn=event ? event.kind==='sunrise' : now<noon;
+      const fallback=(1-low)**1.4*(1-.55*mid)*(.55+.45*high);
+      twilight=twilightIntensity(sunAltitude,event?.score ?? fallback,low,wet)*
+        (1-.85*haze)*(.25+.75*smoothSkyFade(sunAltitude,-8,-1));
+      twilightLayer=twilight>.015 ? twilightSky(dawn,high) : null;
+      const moonlight=clarity*astronomy.illumination.fraction*Math.max(0,Math.sin(astronomy.moon.altitude));
+      palette=skyPalette(weather,sunAltitude,moonlight,dawn,twilight);
+      canvas.style.background=skyBackground(palette,[],0);
+      for (const bank of clouds) bank.light(palette,dawn,haze);
       drawSunAndMoon(astronomy);
     }
-    const sunAltitude = degrees(astronomy.sun.altitude);
     if (twilightLayer) {
       ctx.save();
       ctx.globalAlpha=Math.pow(twilight,.8);
@@ -541,10 +555,12 @@ function updateSky(current, location, forecast) {
       ctx.drawImage(twilightLayer,0,0,width,extent);
       ctx.restore();
     }
-    if (sunAltitude < -6 && transmission > .03) {
-      const horizon = Math.min(height*.43,390);
-      ctx.fillStyle = `rgba(242,248,255,${transmission*.6*clamp((-sunAltitude-6)/8)})`;
-      for (const star of particles) ctx.fillRect(star.x*width,star.y*horizon,star.z*1.5,star.z*1.5);
+    if (palette.stars>.02) {
+      const horizon=Math.min(height*.43,390);
+      for (const star of particles) {
+        ctx.fillStyle=`rgba(229,240,255,${palette.stars*star.z*.85})`;
+        ctx.fillRect(star.x*width,star.y*horizon,star.z*1.35,star.z*1.35);
+      }
     }
   }
 
@@ -552,7 +568,14 @@ function updateSky(current, location, forecast) {
     const ctx=celestialContext, width=celestialWidth, height=celestialHeight;
     if (!width || !height) return;
     ctx.clearRect(0,0,width,height);
-    const bodies=skyLayout(astronomy,width,height,clarity,visibility);
+    const bodies=skyLayout(astronomy,width,height,clarity,visibility,sunlight);
+    canvas.style.background=skyBackground(palette,bodies,width);
+    if (!lunarMap && !waitingForMap && bodies.some(body=>!body.solar && body.light.opacity)) {
+      waitingForMap=true;
+      loadLunarMap().then(map=>{
+        if (map && !stopped) resizeCelestial();
+      });
+    }
     drawSkyTracks(ctx,bodies,width,height);
     drawLensFlare(ctx,bodies,width,height);
     drawSkyBodies(ctx,astronomy,bodies);
@@ -562,13 +585,8 @@ function updateSky(current, location, forecast) {
     const t = time/1000;
     ctx.clearRect(0,0,width,height);
     drawCelestialSky();
-    if (coverage) {
-      ctx.save();
-      ctx.globalAlpha=1-.7*twilight;
-      ctx.drawImage(clouds,-width*.15+width*.12*Math.sin(t*.055),-30,width*1.3,Math.min(height,480));
-      ctx.restore();
-    }
-    if (storm) {
+    for (const bank of clouds) bank.draw(ctx,width,height,t,drift*Math.min(7,.6+.55*wind));
+    if (storm && !motion.matches) {
       const phase = t%12;
       if (phase < .8) {
         ctx.globalAlpha = .52*(1-phase/.8);
@@ -583,22 +601,26 @@ function updateSky(current, location, forecast) {
         ctx.globalAlpha = 1;
       }
     }
-    if (rain || snow || storm) {
-      for (const p of particles) {
+    if (wet) {
+      const count=Math.min(particles.length,Math.ceil((25+strength*(snow?245:160))*width/425));
+      const slant=drift*Math.min(.55,wind*.045);
+      for (let i=0;i<count;i++) {
+        const p=particles[i];
         const flake = snow && (!rain || p.z < .65);
-        const y = (p.y*height+t*(flake ? 32 : 320)*p.z)%height;
-        const drift = flake ? 12*Math.sin(t+p.y*40) : -y*.17;
-        const x = (p.x*width+drift+width)%width;
+        const y = (p.y*height+t*(flake ? 32 : 230+strength*190)*p.z)%height;
+        const dx = y*slant+(flake ? 12*Math.sin(t+p.y*40) : 0);
+        const x = ((p.x*width+dx)%width+width)%width;
         if (flake) {
           ctx.fillStyle = `rgba(247,251,255,${p.z*.85})`;
           ctx.beginPath();
-          ctx.arc(x,y,p.z*2,0,Math.PI*2);
+          ctx.arc(x,y,p.z*2.45,0,Math.PI*2);
           ctx.fill();
         } else {
           ctx.strokeStyle = `rgba(203,233,255,${p.z*.48})`;
           ctx.beginPath();
           ctx.moveTo(x,y);
-          ctx.lineTo(x-2*p.z,y+12*p.z);
+          const length=(7+strength*12)*p.z;
+          ctx.lineTo(x+slant*length,y+length);
           ctx.stroke();
         }
       }
@@ -627,7 +649,7 @@ function updateSky(current, location, forecast) {
     cancelAnimationFrame(frame);
     clearTimeout(minuteTimer);
     if (document.hidden) return;
-    if (motion.matches) {
+    if (motion.matches || (!wet && (!clouds.length || !drift))) {
       paint(1000);
       minuteTimer=setTimeout(updatePlayback,60000-Date.now()%60000);
     } else frame = requestAnimationFrame(animate);
@@ -641,6 +663,7 @@ function updateSky(current, location, forecast) {
   document.addEventListener('visibilitychange',updatePlayback);
   motion.addEventListener('change',updatePlayback);
   canvas.stop = () => {
+    stopped=true;
     heroObserver.disconnect();
     clearTimeout(minuteTimer);
     cancelAnimationFrame(frame);

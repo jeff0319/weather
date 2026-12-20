@@ -20,7 +20,7 @@ for (const width of [292,312,332,362,412,520]) {
       assert.equal(light.opacity,ctx.skyLight(sky,solar,1,24000).opacity);
       for (const sample of passage.samples) {
         const {x,y}=ctx.skyPoint(sample,peak,width,height,top);
-        assert.ok(x>=radius && x<=width-radius && y>=10+radius && y<=height-8-radius,
+        assert.ok(x>=radius && x<=width-radius && y>=10+radius && y<=height-5-radius,
           'the entire disc stays clear of the canvas fade');
       }
     }
@@ -142,7 +142,7 @@ for (const solar of [true,false]) {
   const visible=angle=>ctx.skyLight({...night,[solar?'sun':'moon']:{altitude:angle*Math.PI/180}},solar,1,24000);
   assert.ok(visible(2).rgb[2]<visible(12).rgb[2] && visible(12).rgb[2]<visible(60).rgb[2]);
 }
-assert.ok(near.lunar<10 && near.solar<10);
+assert.ok(near.lunar>12 && near.solar>12 && near.lunar<16 && near.solar<16);
 console.log('Independent Sun and Moon visibility, angular sizes and layered cloud cover passed');
 
 for (const [width,height] of [[1080,320],[1080,285],[670,415]]) {

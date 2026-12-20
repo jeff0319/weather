@@ -1,0 +1,85 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const Astronomy=require('../public/vendor/astronomy-2.1.19.min.js');
+const ctx=vm.createContext({Date,Astronomy});
+for (const file of ['sky','atmosphere']) {
+  vm.runInContext(fs.readFileSync('public/'+file+'.js','utf8'),ctx);
+}
+
+const current={time:'2026-12-20T12:30',weather_code:2,cloud_cover:48,wind_speed_10m:4};
+const hourly={
+  time:['2026-12-20T12:00','2026-12-20T13:00'],
+  cloud_cover_low:[10,30],cloud_cover_mid:[5,15],cloud_cover_high:[55,65],
+  visibility:[16000,22000],wind_direction_10m:[90,90],
+  direct_radiation_instant:[240,360],shortwave_radiation_instant:[410,500],
+  terrestrial_radiation_instant:[700,800]
+};
+const scene=(values={},hour=hourly)=>ctx.skyWeather({...current,...values},hour);
+const cloud=scene();
+assert.equal(cloud.low,.2);
+assert.equal(cloud.mid,.1);
+assert.equal(cloud.high,.6);
+assert.equal(cloud.visibility,19000);
+assert.equal(cloud.drift,-1);
+const dim=scene({}, {...hourly,direct_radiation_instant:[0,0],shortwave_radiation_instant:[80,80]});
+assert.ok(cloud.sunlight>dim.sunlight && cloud.dim<dim.dim);
+assert.equal(cloud.clarity,dim.clarity,'daytime direct radiation does not light the Moon');
+for (const incident of [null,0,25]) {
+  const lowSun=scene({}, {...hourly,terrestrial_radiation_instant:[incident,incident]});
+  assert.equal(lowSun.sunlight,lowSun.clarity);
+}
+const missing=scene({cloud_cover:null},{time:[]});
+assert.equal(missing.cover,.58);
+assert.equal(missing.visibility,24000);
+assert.ok(Number.isFinite(missing.sunlight));
+assert.equal(scene({weather_code:45}).mode,'fog');
+assert.ok(scene({weather_code:48}).haze>.95);
+assert.equal(scene({weather_code:95}).mode,'storm');
+assert.equal(scene({snowfall:.02}).mode,'snow');
+assert.ok(scene({rain:1.5}).strength>scene({rain:.05}).strength);
+assert.ok(scene({showers:.7}).rain);
+assert.equal(scene({wind_speed_10m:9},{...hourly,wind_direction_10m:[270,270]}).drift,1);
+console.log('Hourly light interpolation, cloud fallback, wind, fog and precipitation passed');
+
+const clear=scene({weather_code:0,cloud_cover:0},{time:[]});
+const palette=(sky,altitude,moon=0)=>ctx.skyPalette(sky,altitude,moon,false,0);
+const night=palette(clear,-20), noon=palette(clear,60), cloudy=palette(dim,60);
+assert.ok(night.stars>palette(clear,-20,1).stars);
+assert.equal(noon.stars,0);
+assert.ok(palette(clear,-20,1).top[2]>night.top[2]);
+assert.ok(noon.top[2]-noon.top[0]>cloudy.top[2]-cloudy.top[0]);
+assert.ok(palette(clear,3).horizon[0]>noon.horizon[0]);
+assert.ok(palette(scene({weather_code:95}),40).top[1]<cloudy.top[1]);
+const noise=ctx.skyNoise(739);
+for (const f of [4,16,256]) {
+  assert.ok(Math.abs(noise(.42,3.1,f)-noise(f+.42,3.1,f))<1e-10);
+}
+console.log('Daylight, twilight, moonlight and seamless cloud drift passed');
+
+const surface=fs.readFileSync('public/vendor/lroc_color_poles_1k.jpg');
+assert.equal(surface.readUInt16BE(0),0xffd8);
+const a=ctx.skyBodies(new Date('2026-12-24T23:30+08:00'),32.06,118.78);
+const b=ctx.skyBodies(new Date('2026-12-25T03:30+08:00'),32.06,118.78);
+assert.ok(Number.isFinite(a.view.tilt) && Math.abs(a.view.tilt-b.view.tilt)>.3);
+assert.ok(Math.abs(a.view.lat)<.15 && Math.abs(a.view.lon)<.15);
+const {solar,lunar}=ctx.skyRadii(a,362);
+assert.ok(Math.abs(solar/lunar-a.sun.angularRadius/a.moon.angularRadius)<1e-8);
+
+// Use a synthetic east/west albedo gradient to check the projection independently
+// of the real map's colors. The projected disk must rotate with the lunar pole.
+let pixels, silhouette;
+ctx.Path2D=class {constructor(path){silhouette=path;}};
+ctx.document={createElement:()=>({getContext:()=>({
+  createImageData:(w,h)=>({width:w,data:new Uint8ClampedArray(w*h*4)}),
+  putImageData:image=>{pixels=image;}, fill(){}
+})})};
+const map={width:256,height:128,data:new Uint8ClampedArray(256*128*4)};
+for (let i=0;i<map.data.length;i+=4) map.data[i]=i/4%256;
+for (const tilt of [0,Math.PI]) {
+  ctx.lunarSurface(map,{tilt,lat:0,lon:0},0,1,[255,255,255]);
+  const r=pixels.width/2, center=4*(r*pixels.width+r);
+  assert.equal(pixels.data[center+2*r]>pixels.data[center-2*r],tilt===0);
+  assert.equal(silhouette,ctx.lunarDiscPath(1,r,r,r));
+}
+console.log('Lunar surface projection, local tilt and common phase silhouette passed');
