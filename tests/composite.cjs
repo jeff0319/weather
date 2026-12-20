@@ -484,6 +484,14 @@ assert.ok(arc.points[0].y<arc.horizon,'a Moon already up at the start has no art
 assert.ok(arc.points.at(-1).y<arc.horizon,'do not invent a set at the right edge');
 const lunarSvg=(layers,now,mini=false)=>ctx.compositeSvg(dayHours,840,mini,now,0,72,dayTimes,new Set(layers),periods,allAngles).svg;
 const during='2026-12-20T16:32';
+function assertMoonAtMarker(svg) {
+  const marker=svg.split('data-lunar-now')[1].split('</g>')[0];
+  assert.doesNotMatch(marker,/data-now-dot/);
+  const [,x,y,scale]=marker.match(/data-moon-phase transform="translate\((\S+) (\S+)\) scale\(([^)]+)\)/);
+  assert.equal(+x,-10*scale);
+  assert.equal(+y,-10*scale);
+  assert.match(marker,/data-moon-disc/);
+}
 const both=lunarSvg(['sunshine','moon','daylight'],during);
 assert.equal((both.match(/data-horizon/g)||[]).length,1);
 assert.match(both,/data-solar-now/);
@@ -508,7 +516,11 @@ for (const mini of [false,true]) {
     const below=time<passage.rise || time>passage.set;
     assert.equal(+y>curve.horizon,below);
     assert.equal(svg.includes('月亮在地平线下'),below);
-    assert.match(svg,/data-lunar-now[^]*?<circle [^>]+stroke="#e1ebf5"/);
+    if (below) {
+      const marker=svg.split('data-lunar-now')[1].split('</g>')[0];
+      assert.match(marker,/data-now-dot><circle [^>]+stroke="#e1ebf5"/);
+      assert.doesNotMatch(marker,/data-moon-phase/);
+    } else assertMoonAtMarker(svg);
     assert.ok(svg.includes('url(#'+id+'-lunar-silver)'));
     assert.ok(svg.includes('url(#'+id+'-moon-lit)'));
     assert.equal((svg.match(/data-moon-phase/g)||[]).length,periods.length);
@@ -524,7 +536,8 @@ const overview=lunarSvg(['sunshine','moon','daylight'],during,true);
 const mainIds=new Set([...both.matchAll(/ id="([^"]+)"/g)].map(m=>m[1]));
 for (const [,id] of overview.matchAll(/ id="([^"]+)"/g)) assert.ok(!mainIds.has(id),id);
 assert.doesNotMatch(overview,/data-time-tick/);
-for (const [,y,scale] of both.matchAll(/data-moon-phase transform="translate\(\S+ (\S+)\) scale\(([^)]+)\)/g)) {
+// Only the other passages have absolute positions above their arcs.
+for (const [,y,scale] of both.split('data-lunar-now')[0].matchAll(/data-moon-phase transform="translate\(\S+ (\S+)\) scale\(([^)]+)\)/g)) {
   assert.ok(+y+10*scale-8.3*scale*1.24>0,'phase fits after aspect correction');
 }
 console.log('Continuous lunar arc, horizon crossings, phase margins and layer controls passed');
@@ -542,14 +555,17 @@ for (const time of [during,'2026-12-21T01:30']) {
   assert.equal(phase.time,time);
   assert.ok(live.includes('rotate('+sky.rotation*180/Math.PI+' 10 10)'));
   assert.ok(live.includes(ctx.lunarDiscPath(sky.illumination.fraction,8,10,10)));
-  assert.ok(live.includes('data-moon-phase transform="translate('+(lunarX(time)-8.6)+' '));
+  assertMoonAtMarker(live);
+  const [,liveX,liveY]=live.match(/data-lunar-now transform="translate\((\S+) (\S+)\)"/);
+  assert.equal(+liveX,lunarX(time));
+  assert.equal(+liveY,arc.at(+liveX).y);
   const mini=ctx.compositeSvg(dayHours,336,true,time,0,168,dayTimes,
     new Set(['sunshine','moon','daylight']),periods,allAngles,sky).svg;
   assert.ok(mini.includes('rotate('+sky.rotation*180/Math.PI+' 10 10)'));
   assert.ok(mini.includes(ctx.lunarDiscPath(sky.illumination.fraction,8,10,10)));
   const [,miniX]=mini.match(/data-lunar-now transform="translate\((\S+) /);
   assert.ok(Math.abs(+miniX/336-lunarX(time)/840)<1e-8);
-  assert.ok(mini.includes('data-moon-phase transform="translate('+(+miniX-4.3)+' '));
+  assertMoonAtMarker(mini);
   assert.ok(!live.includes('moon-shadow'));
   assert.equal((live.match(/data-moon-phase/g)||[]).length,periods.length);
   assert.equal(ctx.phaseForPassage(periods[0],sky,time).time,periods[0].peak);

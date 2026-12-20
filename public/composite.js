@@ -597,14 +597,15 @@ function lunarLayer({path,horizon},id,mini) {
   </g>`;
 }
 
-function lunarMarker(curve,x,mini) {
+function lunarMarker(curve,x,mini,currentMoon) {
   const sample=curve.at(x);
   if (!sample) return '';
   const below=sample.y>curve.horizon;
+  const marker=!below && currentMoon ? currentMoon :
+    `<g data-now-dot><circle r="${mini?1.9:below?3.1:2.6}" fill="${below?'#1b3751':'none'}" stroke="#e1ebf5" stroke-width="${mini ? .85 : 1.1}"/></g>`;
   const label=below?'月亮在地平线下':sample.rising?'月亮上升中':'月亮下降中';
   return `<g data-lunar-now transform="translate(${x} ${sample.y})">
-    <title>${label}</title>
-    <g data-now-dot><circle r="${mini?1.9:below?3.1:2.6}" fill="${below?'#1b3751':'none'}" stroke="#e1ebf5" stroke-width="${mini ? .85 : 1.1}"/></g>
+    <title>${label}</title>${marker}
   </g>`;
 }
 
@@ -642,8 +643,8 @@ function temperatureGradient(min,max) {
 
 // Use the sky's actual instant for the active passage, including after midnight.
 function phaseForPassage(period,sky,localTime) {
-  if (sky?.lunar && localTime>=period.from && localTime<=period.to) {
-    return {time:localTime,appearance:sky};
+  if (localTime && localTime>=period.from && localTime<=period.to) {
+    return {time:localTime,appearance:sky?.illumination ? sky : period};
   }
   return {time:period.peak,appearance:period};
 }
@@ -653,6 +654,7 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
   const horizon=mini?miniHorizonY:horizonY;
   const compact = visibleHours>=144 || dayWidth<90;
   const scale = mini ? .43 : compact ? .72 : .86;
+  let currentMoon = '';
   let marks = `<defs><radialGradient id="${id}-moon-lit" gradientUnits="userSpaceOnUse" cx="12" cy="8.6" r="9">
     <stop stop-color="#f9f6ec"/><stop offset=".78" stop-color="#efede3"/><stop offset="1" stop-color="#d6d4cb"/>
   </radialGradient></defs>`;
@@ -660,13 +662,18 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
     const {time,appearance}=phaseForPassage(period,sky,localTime);
     const anchor=daylightX(time);
     if (anchor===null) continue;
-    const inset=mini?5:9;
-    const x=Math.max(inset,Math.min(width-inset,anchor));
-    // A fixed gap above the lunar arc keeps the phase anchored to its time.
     const point=lunar?.at(anchor);
-    const y=Math.max(mini?5:11,(point?.y ?? horizon)-16*scale);
+    // Place the active phase inside the marker so it shares the exact "now" coordinates.
+    const active=time===localTime && point && point.y<=horizon;
+    const inset=mini?5:9;
+    const x=active ? 0 : Math.max(inset,Math.min(width-inset,anchor));
+    const y=active ? 0 : Math.max(mini?5:11,(point?.y ?? horizon)-16*scale);
     const timing = ` · ${time.slice(5).replace('T',' ')} · 月出 ${period.rise?.slice(11,16) || '—'} · 月落 ${period.set?.slice(11,16) || '—'}`;
-    marks += `<g data-moon-phase transform="translate(${x-10*scale} ${y-10*scale}) scale(${scale})"><g data-moon-disc>${moonSymbol(appearance,timing,id)}</g></g>`;
+    // Keep the curve and dashed guide out of the Moon's unlit side.
+    const disc=active ? '<circle cx="10" cy="10" r="8" fill="#1b3751"/>' : '';
+    const phase=`<g data-moon-phase transform="translate(${x-10*scale} ${y-10*scale}) scale(${scale})"><g data-moon-disc>${disc}${moonSymbol(appearance,timing,id)}</g></g>`;
+    if (active) currentMoon=phase;
+    else marks+=phase;
   }
   const events=[];
   for (const key of ['sunrise','sunset']) {
@@ -699,7 +706,7 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
       <text data-time-tick x="${x}" y="${y}" text-anchor="middle" fill="${color}" font-size="${compact?9.5:10.5}"
       paint-order="stroke" stroke="#142a40" stroke-opacity=".72" stroke-width="2" stroke-linejoin="round" font-weight="500">${clock}</text></g>`;
   });
-  return {marks,stacked};
+  return {marks,stacked,currentMoon};
 }
 
 function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h.time.length,daily=null,layers=new Set(Object.keys(chartLayers)),moonPeriods=[],angles=[],liveSky=null){
@@ -951,7 +958,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     const i = h.time.findIndex(t => t.slice(0,13) === nowTime.slice(0,13));
     if (i >= 0) {
       const fraction = Number(nowTime.slice(14,16))/60;
-      const x = tx(i)+step*fraction;
+      const x = daylightX(nowTime);
       const y = air?.at(i,fraction);
       let tagTop = top-30;
       for (const icon of icons) {
@@ -962,7 +969,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
       s += `<path d="${marker}" stroke="#aff6f7" stroke-width="${mini ? .75 : 1}" stroke-opacity=".78" stroke-dasharray="3 4">
         <title>现在 ${nowTime.slice(11,16)}</title></path>`;
       if (solar) s+=solarMarker(solar,x,mini,id);
-      if (lunar) s+=lunarMarker(lunar,x,mini);
+      if (lunar) s+=lunarMarker(lunar,x,mini,sky.currentMoon);
       if (Number.isFinite(y) && y>=top && y<=temperatureBottom) {
         nowPoint = {x,y};
         s += `<g transform="translate(${x} ${y})"><g data-now-dot>
@@ -1676,11 +1683,6 @@ function renderComposite(forecast,location=forecast){
     const cells = list => list.map(([label,value]) =>
       `<span class="hour-metric"><small>${label}</small><strong style="color:${colors[label] || 'inherit'}">${value}</strong></span>`).join('');
     const time = h.time[i];
-    // Daily API summaries may include extremes between the hourly samples.
-    const date=time.slice(0,10);
-    const samples=h.temperature_2m.filter((value,j)=>Number.isFinite(value) && h.time[j].startsWith(date));
-    const dayRange=samples.length
-      ? [['当日逐时',Math.min(...samples).toFixed(1)+'°–'+Math.max(...samples).toFixed(1)+'°']] : [];
     const dayLabel = time.startsWith(today) ? '今天' : '周' + shortWeekday(time);
     const glyph = weatherGlyph(h.weather_code?.[i],h.is_day?.[i] !== 0,'hour') || icon;
     const moonEvents = moonPeriods.filter(period => time.slice(0,13)>=period.from.slice(0,13) &&
@@ -1700,7 +1702,7 @@ function renderComposite(forecast,location=forecast){
       ${rain > 0 || snow > 0 ? `<div class="composite-hour-group hour-core">
         <span><small>降水</small> ${cells(precipitation)}</span>
       </div>` : ''}
-      <div class="composite-hour-group hour-secondary">${cells([['云量',fmt(h.cloud_cover?.[i],0,'%')],['风速',fmt(Number.isFinite(speed) ? speed * windFactor() : null,1,' '+windUnit)],['风向',compass],['UV',uvLabel ? `${fmt(uv,1)} · ${uvLabel}` : '—'],['日照',fmt(h.sunshine_duration?.[i]/60,0,' 分钟')],...dayRange,...twilight,...moonEvents])}</div>`;
+      <div class="composite-hour-group hour-secondary">${cells([['云量',fmt(h.cloud_cover?.[i],0,'%')],['风速',fmt(Number.isFinite(speed) ? speed * windFactor() : null,1,' '+windUnit)],['风向',compass],['UV',uvLabel ? `${fmt(uv,1)} · ${uvLabel}` : '—'],['日照',fmt(h.sunshine_duration?.[i]/60,0,' 分钟')],...twilight,...moonEvents])}</div>`;
     hourCard.hidden = false;
     hourCard.scrollTop = 0;
     positionHourCard(opening);
