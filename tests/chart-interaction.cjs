@@ -67,7 +67,7 @@ listeners.touchmove(event(150,100));
 assert.equal(updates,beforeMultiTouch,'multi-touch must not inspect an arbitrary finger');
 console.log('Mobile scrolling, 50-move scrubbing, native takeover prevention, and tap checks passed');
 
-const airContext=vm.createContext({});
+const airContext=vm.createContext({URLSearchParams});
 vm.runInContext(source.slice(source.indexOf('function mergeAir('),source.indexOf('async function load(')),airContext);
 const forecast={hourly:{time:['a','b','c']}};
 airContext.mergeAir(forecast,{hourly:{time:['b','c'],cn_aqi:[10,null],pm10:[20,30],pm2_5:[5,7]},current:{cn_aqi:10}});
@@ -75,6 +75,17 @@ assert.deepEqual(Array.from(forecast.hourly.cn_aqi),[null,10,null]);
 assert.deepEqual(Array.from(forecast.hourly.pm10),[null,20,30]);
 airContext.mergeAir(forecast,null);
 assert.deepEqual(Array.from(forecast.hourly.pm2_5),[null,null,null]);
+const gpsQuery=new URLSearchParams(airContext.airQuery({name:'我的位置',autoLocated:true,latitude:32,longitude:118},'Asia/Shanghai'));
+assert.equal(gpsQuery.has('gps'),false);
+assert.equal(gpsQuery.get('timezone'),'Asia/Shanghai');
+assert.equal(gpsQuery.has('city'),false);
+const cityQuery=new URLSearchParams(airContext.airQuery({name:'南京市',adcode:'320106',country:'中国',latitude:32,longitude:118}));
+assert.equal(cityQuery.get('adcode'),'320106');
+assert.equal(cityQuery.get('city'),'南京市');
+assert.equal(cityQuery.has('gps'),false);
+airContext.mergeAir(forecast,{source:'cnemc',current:{cn_aqi:50},hourly:{time:['b'],cn_aqi:[50],pm2_5:[29]}});
+assert.deepEqual(Array.from(forecast.hourly.pm2_5),[null,29,null]);
+assert.equal(forecast.air.current.cn_aqi,50);
 console.log('Air quality timestamp alignment and unavailable-data checks passed');
 
 const nowContext=vm.createContext({});

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#0c1525"><title>晴间 · Weather Canvas</title><link rel="stylesheet" href="/style.css?v=138"><script defer src="/composite.js?v=121"></script><script defer src="/vendor/astronomy-2.1.19.min.js"></script><script defer src="/atmosphere.js?v=4"></script><script defer src="/sky.js?v=25"></script><script defer src="/app.js?v=46"></script></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#0c1525"><title>晴间 · Weather Canvas</title><link rel="stylesheet" href="/style.css?v=139"><script defer src="/composite.js?v=121"></script><script defer src="/vendor/astronomy-2.1.19.min.js"></script><script defer src="/atmosphere.js?v=4"></script><script defer src="/sky.js?v=25"></script><script defer src="/app.js?v=47"></script></head>
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
 <main>
@@ -41,7 +41,7 @@
     <section id="composite" class="composite" aria-label="天气综合趋势"></section>
     <section id="weather-details" class="detail" hidden><div class="section-title detail-title"><div><div class="eyebrow">HOURLY FORECAST</div><h2 id="selected-date"></h2></div><div class="chart-options"><div class="unit-toggle" role="group" aria-label="图表密度"><button id="view-overview" type="button" aria-pressed="false">概览</button><button id="view-detail" type="button" aria-pressed="true">详细</button></div><div class="unit-toggle" role="group" aria-label="风速单位"><button id="unit-ms" type="button" aria-pressed="true">m/s</button><button id="unit-kmh" type="button" aria-pressed="false">km/h</button></div></div></div><p id="timezone" class="location-clock"></p><div id="chart-scroll" class="chart-scroll"><div id="charts"></div></div></section>
   </section>
-  <footer><span>天气 <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a> · 空气 <a href="https://atmosphere.copernicus.eu/" target="_blank" rel="noreferrer">CAMS</a> · <a href="https://lbs.amap.com/" target="_blank" rel="noreferrer">高德地图</a><span id="updated"></span></span></footer>
+  <footer><span>天气 <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a><span id="air-credit" hidden> · 空气 <a id="air-source" target="_blank" rel="noreferrer"></a><span id="air-detail"></span></span> · <a href="https://lbs.amap.com/" target="_blank" rel="noreferrer">高德地图</a><span id="updated"></span></span></footer>
 </main><div id="hour-detail" class="hour-popup" role="tooltip" aria-label="小时天气详情" hidden><div id="hour-content"></div></div><nav class="floating-weather-actions" aria-label="天气快捷操作">
   <button id="back-today" hidden><span id="now-direction" aria-hidden="true"></span><span>今天</span></button>
   <button id="refresh" type="button" aria-label="刷新天气" title="刷新天气">

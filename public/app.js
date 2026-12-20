@@ -31,8 +31,58 @@ function status(message,error=false,target='status'){
   if(error&&message)statusTimers.set(target,setTimeout(()=>status('',false,target),3000));
 }
 async function api(url){const response=await fetch(url,{signal:AbortSignal.timeout(25000)});const body=await response.json();if(!response.ok)throw Error(body.error || '请求失败');return body;}
-function mergeAir(weatherData,air){const timeline=new Map((air?.hourly?.time||[]).map((time,i)=>[time,i]));for(const key of ['cn_aqi','pm10','pm2_5'])weatherData.hourly[key]=weatherData.hourly.time.map(time=>{const i=timeline.get(time);return i===undefined?null:air.hourly[key]?.[i]??null;});weatherData.airCurrent=air?.current||{};}
-async function load(next=place){const id=++requestId;status('正在获取天气…');$('refresh').disabled=true;try{const coord=`lat=${next.latitude}&lon=${next.longitude}`;const [forecast,air,address]=await Promise.allSettled([api(`/api/weather?${coord}`),api(`/api/air?${coord}`),next.autoLocated&&next.addressProvider!=='amap'?api(`/api/reverse?${coord}`):Promise.resolve(null)]);if(id!==requestId)return;if(forecast.status==='rejected')throw forecast.reason;const result=forecast.value;if(!result.hourly?.time?.length||!result.daily?.time?.length)throw Error('天气数据不完整，请重试');mergeAir(result,air.status==='fulfilled'?air.value:null);data=result;place=address.status==='fulfilled'&&address.value?{...next,...address.value,addressResolved:true}:next;selected=0;selectedHour=null;try{localStorage.setItem('weather-place',JSON.stringify(place));}catch{}render();$('weather').hidden=false;scrollToNow();const notices=[];if(air.status==='rejected')notices.push('空气质量暂时不可用');if(address.status==='rejected')notices.push(address.reason?.message||'地址解析暂不可用，已保留定位坐标');status(notices.join(' · '));$('updated').textContent=`更新于 ${new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}`;}catch(e){if(id===requestId)status(`${e.message}。可点击刷新重试。`,true);}finally{if(id===requestId){$('refresh').disabled=false;}}}
+function mergeAir(weatherData,air){
+  const timeline=new Map((air?.hourly?.time||[]).map((time,i)=>[time,i]));
+  for(const key of ['cn_aqi','pm10','pm2_5'])weatherData.hourly[key]=weatherData.hourly.time.map(time=>{
+    const i=timeline.get(time);
+    return i===undefined?null:air.hourly[key]?.[i]??null;
+  });
+  weatherData.air=air;
+}
+function airQuery(location,timezone){
+  const params=new URLSearchParams({lat:location.latitude,lon:location.longitude});
+  if(location.country)params.set('country',location.country);
+  if(location.adcode)params.set('adcode',location.adcode);
+  if(location.name && location.name!=='我的位置')params.set('city',location.name);
+  if(timezone)params.set('timezone',timezone);
+  return params.toString();
+}
+async function load(next=place){
+  const id=++requestId;
+  status('正在获取天气…');
+  $('refresh').disabled=true;
+  try{
+    const coord=`lat=${next.latitude}&lon=${next.longitude}`;
+    const [forecast,address]=await Promise.allSettled([
+      api(`/api/weather?${coord}`),
+      next.autoLocated&&next.addressProvider!=='amap'?api(`/api/reverse?${coord}`):Promise.resolve(null)
+    ]);
+    if(id!==requestId)return;
+    if(forecast.status==='rejected')throw forecast.reason;
+    const result=forecast.value;
+    if(!result.hourly?.time?.length||!result.daily?.time?.length)throw Error('天气数据不完整，请重试');
+    place=address.status==='fulfilled'&&address.value?{...next,...address.value,addressResolved:true}:next;
+    try{localStorage.setItem('weather-place',JSON.stringify(place));}catch{}
+    const notices=[];
+    if(address.status==='rejected')notices.push(address.reason?.message||'地址解析暂不可用，已保留定位坐标');
+    status(notices.join(' · '));
+    // Show weather immediately. A slow observation must not block the chart or replace a newer location.
+    data=result;
+    mergeAir(data,null);
+    selected=0;selectedHour=null;
+    render();
+    $('weather').hidden=false;
+    scrollToNow();
+    $('updated').textContent=`更新于 ${new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}`;
+    const air=await api('/api/air?'+airQuery(place,data.timezone)).catch(()=>null);
+    if(id!==requestId)return;
+    mergeAir(data,air);
+    renderAir();
+    if(!$('weather-details').hidden)renderDay();
+    if(!air)status(['空气质量暂时不可用',...notices].join(' · '));
+  }catch(e){if(id===requestId)status(`${e.message}。可点击刷新重试。`,true);}
+  finally{if(id===requestId)$('refresh').disabled=false;}
+}
 $('search').addEventListener('submit',async e=>{e.preventDefault();const q=$('city-input').value.trim();if(q.length<2)return;const id=++searchId;const button=e.submitter||$('search').querySelector('button');button.disabled=true;status('正在搜索城市…');$('results').replaceChildren();try{const result=await api(`/api/search?name=${encodeURIComponent(q)}`);if(id!==searchId)return;if(!result.results?.length){status('没有找到地点，请尝试省、市或区县的完整名称。');return;}status('请选择城市');for(const item of result.results){const b=document.createElement('button');b.type='button';b.textContent=item.label||[item.name,item.admin1,item.country].filter(Boolean).join(' · ');b.onclick=()=>{$('results').replaceChildren();$('city-input').value='';closeLocationSearch();load(item);};$('results').append(b);}}catch(e){status(e.message,true);}finally{button.disabled=false;}});
 function closeLocationSearch() {
   if ($('search').hidden) return;
@@ -103,9 +153,40 @@ function weatherGlyph(code, day, id) {
   </svg>`;
 }
 
+function renderAir(){
+  const air=data.air;
+  const measured=air?.source==='cnemc';
+  if(!air)return;
+  const {cn_aqi:aqi,pm2_5:pm,time}=air.current||{};
+  const stats=$('today-stats');
+  const particle=stats.querySelector('[data-metric="PM2.5"]');
+  const amount=particle.querySelector('strong');
+  amount.replaceChildren(num(pm,measured?0:1),amount.querySelector('small'));
+  const row=stats.querySelector('.stat-aqi');
+  row.querySelector('strong').textContent=num(aqi);
+  if(Number.isFinite(aqi)){
+    const grade=document.createElement('span');
+    grade.textContent=aqiLabel(aqi);
+    const colors=['#a2f4c7','#ffe085','#ffae75','#ff8986','#e6abff','#ff9cb5'];
+    grade.style.color=colors[[50,100,150,200,300,Infinity].findIndex(limit=>aqi<=limit)];
+    row.append(grade);
+  }
+  const source=$('air-source');
+  source.textContent=measured?'中国环境监测总站':'CAMS';
+  source.href=measured?'https://air.cnemc.cn:18007/':'https://atmosphere.copernicus.eu/';
+  $('air-credit').hidden=false;
+  const detail=measured?`${air.city} · ${time.replace('T',' ')}`:'模型估算';
+  $('air-detail').textContent='（'+detail+'）';
+  particle.title=row.title=source.textContent+' · '+detail;
+  const note=document.createElement('small');
+  note.className='air-note';
+  note.textContent=measured?`${time.slice(11,16)} · ${air.city}`:'估算';
+  row.append(note);
+}
+
 function render(){const c=data.current,d=data.daily;const today=todayIndex();
 updateSky(c,place,data);
-const low=d.temperature_2m_min?.[today],high=d.temperature_2m_max?.[today];const hasRange=Number.isFinite(low)&&Number.isFinite(high);$('today-range').hidden=!hasRange;const dailyCondition=d.weather_code?.[today];$('today-icon').innerHTML=weatherGlyph(dailyCondition,true,'daily');$('today-condition').textContent=Number.isFinite(dailyCondition)?`今日 ${weather(dailyCondition)[1]}`:'今日';$('today-range-value').textContent=hasRange?`${num(low)}–${num(high)}°C`:'';const nextHour=data.hourly.time.findIndex(time=>time>c.time);const currentRain=Number.isFinite(c.rain)&&Number.isFinite(c.showers)?c.rain+c.showers:null;const [,label]=weather(c.weather_code);$('city').textContent=place.name;if(place.autoLocated){const marker=document.createElement('span');marker.className='location-marker';marker.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.7 3.3a1 1 0 0 1 .2 1.1l-7 16a1 1 0 0 1-1.9-.2l-1.4-6.8-6.8-1.4a1 1 0 0 1-.2-1.9l16-7a1 1 0 0 1 1.1.2Z"/></svg>';marker.title='自动定位';marker.setAttribute('aria-label','自动定位');$('city').prepend(marker);}$('address-detail').textContent=[place.district,place.street].filter(Boolean).join(' · ');$('coordinates').hidden=!place.autoLocated;$('coordinates').textContent=place.autoLocated?`${Math.abs(place.latitude).toFixed(4)}°${place.latitude<0?'S':'N'}  ${Math.abs(place.longitude).toFixed(4)}°${place.longitude<0?'W':'E'}`:'';$('region').textContent=[place.admin1,place.country].filter(Boolean).join(' · ');$('local-time').dateTime=c.time;$('local-time').textContent=c.time.slice(5,16).replace('-','/').replace('T',' ');$('temperature').textContent=`${num(c.temperature_2m)}°`;$('condition').textContent=label;$('feels').innerHTML = `<span>体感 ${num(c.apparent_temperature)}°</span><span>风速 ${num(c.wind_speed_10m*windFactor(),1)} ${windUnit}</span>`;const hour=Math.max(0,(nextHour<0?data.hourly.time.length:nextHour)-1);const pressure=c.pressure_msl??data.hourly.pressure_msl?.[hour];const aqi=data.airCurrent.cn_aqi;
+const low=d.temperature_2m_min?.[today],high=d.temperature_2m_max?.[today];const hasRange=Number.isFinite(low)&&Number.isFinite(high);$('today-range').hidden=!hasRange;const dailyCondition=d.weather_code?.[today];$('today-icon').innerHTML=weatherGlyph(dailyCondition,true,'daily');$('today-condition').textContent=Number.isFinite(dailyCondition)?`今日 ${weather(dailyCondition)[1]}`:'今日';$('today-range-value').textContent=hasRange?`${num(low)}–${num(high)}°C`:'';const nextHour=data.hourly.time.findIndex(time=>time>c.time);const currentRain=Number.isFinite(c.rain)&&Number.isFinite(c.showers)?c.rain+c.showers:null;const [,label]=weather(c.weather_code);$('city').textContent=place.name;if(place.autoLocated){const marker=document.createElement('span');marker.className='location-marker';marker.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.7 3.3a1 1 0 0 1 .2 1.1l-7 16a1 1 0 0 1-1.9-.2l-1.4-6.8-6.8-1.4a1 1 0 0 1-.2-1.9l16-7a1 1 0 0 1 1.1.2Z"/></svg>';marker.title='自动定位';marker.setAttribute('aria-label','自动定位');$('city').prepend(marker);}$('address-detail').textContent=[place.district,place.street].filter(Boolean).join(' · ');$('coordinates').hidden=!place.autoLocated;$('coordinates').textContent=place.autoLocated?`${Math.abs(place.latitude).toFixed(4)}°${place.latitude<0?'S':'N'}  ${Math.abs(place.longitude).toFixed(4)}°${place.longitude<0?'W':'E'}`:'';$('region').textContent=[place.admin1,place.country].filter(Boolean).join(' · ');$('local-time').dateTime=c.time;$('local-time').textContent=c.time.slice(5,16).replace('-','/').replace('T',' ');$('temperature').textContent=`${num(c.temperature_2m)}°`;$('condition').textContent=label;$('feels').innerHTML = `<span>体感 ${num(c.apparent_temperature)}°</span><span>风速 ${num(c.wind_speed_10m*windFactor(),1)} ${windUnit}</span>`;const hour=Math.max(0,(nextHour<0?data.hourly.time.length:nextHour)-1);const pressure=c.pressure_msl??data.hourly.pressure_msl?.[hour];
 const probability=data.hourly.precipitation_probability?.[nextHour];
 const precipitation = [['降水',Number.isFinite(probability)?`${num(probability)}%`:'—']];
 if (currentRain > 0) precipitation.push(['雨',`${num(currentRain,currentRain < .05 ? 2 : 1)} mm`]);
@@ -130,7 +211,7 @@ function reading(label,value) {
 }
 for (const [label,value] of [
   ['气压',Number.isFinite(pressure)?`${num(pressure)} hPa`:'—'],
-  ['PM2.5',`${num(data.airCurrent.pm2_5,1)} µg/m³`],
+  ['PM2.5','— µg/m³'],
   ['UV',num(data.hourly.uv_index?.[hour],1)],
   ['湿度',`${num(c.relative_humidity_2m)}%`],
   ['云量',`${num(c.cloud_cover)}%`],
@@ -144,17 +225,11 @@ for (const [label,value] of precipitation) {
   precipitationRow.append(cell);
 }
 stats.append(precipitationRow);
-const airQuality = reading('AQI',num(aqi));
+const airQuality=reading('AQI','—');
 airQuality.classList.add('stat-aqi');
-airQuality.title = '中国 AQI（估算）';
-if (Number.isFinite(aqi)) {
-  const grade = document.createElement('span');
-  grade.textContent = aqiLabel(aqi);
-  const colors = ['#a2f4c7','#ffe085','#ffae75','#ff8986','#e6abff','#ff9cb5'];
-  grade.style.color = colors[[50,100,150,200,300,Infinity].findIndex(limit => aqi <= limit)];
-  airQuality.append(grade);
-}
 stats.append(airQuality);
+$('air-credit').hidden=true;
+if(data.air)renderAir();
 $('days').replaceChildren();d.time.forEach((day,i)=>{const b=document.createElement('button');b.className='day';b.setAttribute('aria-pressed',String(i===selected));b.innerHTML=`<span>${dateLabel(day,i)}</span><span class="date">${day.slice(5).replace('-',' / ')}</span><span class="icon">${weather(d.weather_code[i])[0]}</span><span class="range">${num(d.temperature_2m_max[i])}° <small>${num(d.temperature_2m_min[i])}°</small></span><span class="rain">降水 ${num(d.precipitation_probability_max[i])}%</span>`;b.onclick=()=>{selected=i;selectedHour=null;renderDay();b.scrollIntoView({behavior:'smooth',block:'nearest',inline:'nearest'});};$('days').append(b);});renderDay();$('weather').hidden=false;renderComposite(data,place);}
 let W=1000;
 const L=44,R=48,TOP=16,BOTTOM=130;
@@ -172,7 +247,7 @@ const headers=d.time.map((day,i)=>{const count=indices.filter(j=>data.hourly.tim
 data.hourly.liquid_rain = data.hourly.time.map((_, i) => compositeRain(data.hourly, i));
 const vals=key=>indices.map(i=>data.hourly[key]?.[i]);const temp=[...vals('temperature_2m'),...vals('apparent_temperature')].filter(Number.isFinite);let min=Math.floor(Math.min(...temp)-1),max=Math.ceil(Math.max(...temp)+1);
 $('charts').style.width=`${W}px`;
-$('charts').innerHTML=`<div class="timeline-days" style="padding-left:${L}px;padding-right:${R}px">${headers}</div>`+chart('气温与体感',[{key:'temperature_2m',name:'气温',color:'#f6db75'},{key:'apparent_temperature',name:'体感',color:'#70ebf3',dash:true}],min,max,'°C')+chart('降雨与降水概率',[{key:'liquid_rain',name:'降雨 · mm',color:'#26c9f5',bar:true},{key:'precipitation_probability',name:'概率 · %',color:'#b7a9f1',right:true}],0,barMax(vals('liquid_rain'),0.1),'mm')+chart('降雪',[{key:'snowfall',name:'降雪 · cm',color:'#f5f9ff',bar:true}],0,barMax(vals('snowfall'),0.1),'cm')+chart('日照与云量',[{key:'sunshine_duration',name:'日照 · 分钟/小时',color:'#f6ce7d',bar:true,convert:v=>v/60},{key:'cloud_cover',name:'云量 · %',color:'#a1b4cb',right:true}],0,barMax(vals('sunshine_duration').map(v=>Number.isFinite(v)?v/60:null),1),'min')+chart('风速与阵风',[{key:'wind_speed_10m',name:'风速',color:'#ff7773',bar:true,convert:v=>v*windFactor()},{key:'wind_gusts_10m',name:'阵风',color:'#ffb4aa',dash:true,convert:v=>v*windFactor()}],0,barMax(vals('wind_gusts_10m').map(v=>Number.isFinite(v)?v*windFactor():null),0.5),windUnit)+chart('海平面气压',[{key:'pressure_msl',name:'气压',color:'#e8a8d4'}],...bounds(vals('pressure_msl'),0.5,1000,1030),'hPa')+chart('相对湿度',[{key:'relative_humidity_2m',name:'相对湿度',color:'#75c9ed'}],...bounds(vals('relative_humidity_2m'),1,0,100,0,100),'%')+chart('空气质量 · CN AQI（估算）',[{key:'cn_aqi',name:'CN AQI',color:'#d4c786'}],...bounds(vals('cn_aqi'),2,0,100,0),'AQI')+chart('颗粒物 · PM',[{key:'pm2_5',name:'PM2.5',color:'#f3b596'},{key:'pm10',name:'PM10',color:'#92cbe8',dash:true}],...bounds([...vals('pm2_5'),...vals('pm10')],1,0,50,0),'µg/m³');
+$('charts').innerHTML=`<div class="timeline-days" style="padding-left:${L}px;padding-right:${R}px">${headers}</div>`+chart('气温与体感',[{key:'temperature_2m',name:'气温',color:'#f6db75'},{key:'apparent_temperature',name:'体感',color:'#70ebf3',dash:true}],min,max,'°C')+chart('降雨与降水概率',[{key:'liquid_rain',name:'降雨 · mm',color:'#26c9f5',bar:true},{key:'precipitation_probability',name:'概率 · %',color:'#b7a9f1',right:true}],0,barMax(vals('liquid_rain'),0.1),'mm')+chart('降雪',[{key:'snowfall',name:'降雪 · cm',color:'#f5f9ff',bar:true}],0,barMax(vals('snowfall'),0.1),'cm')+chart('日照与云量',[{key:'sunshine_duration',name:'日照 · 分钟/小时',color:'#f6ce7d',bar:true,convert:v=>v/60},{key:'cloud_cover',name:'云量 · %',color:'#a1b4cb',right:true}],0,barMax(vals('sunshine_duration').map(v=>Number.isFinite(v)?v/60:null),1),'min')+chart('风速与阵风',[{key:'wind_speed_10m',name:'风速',color:'#ff7773',bar:true,convert:v=>v*windFactor()},{key:'wind_gusts_10m',name:'阵风',color:'#ffb4aa',dash:true,convert:v=>v*windFactor()}],0,barMax(vals('wind_gusts_10m').map(v=>Number.isFinite(v)?v*windFactor():null),0.5),windUnit)+chart('海平面气压',[{key:'pressure_msl',name:'气压',color:'#e8a8d4'}],...bounds(vals('pressure_msl'),0.5,1000,1030),'hPa')+chart('相对湿度',[{key:'relative_humidity_2m',name:'相对湿度',color:'#75c9ed'}],...bounds(vals('relative_humidity_2m'),1,0,100,0,100),'%')+chart(data.air?.source==='cnemc'?'空气质量 · CN AQI（实测）':'空气质量 · CN AQI（估算）',[{key:'cn_aqi',name:'CN AQI',color:'#d4c786'}],...bounds(vals('cn_aqi'),2,0,100,0),'AQI')+chart('颗粒物 · PM',[{key:'pm2_5',name:'PM2.5',color:'#f3b596'},{key:'pm10',name:'PM10',color:'#92cbe8',dash:true}],...bounds([...vals('pm2_5'),...vals('pm10')],1,0,50,0),'µg/m³');
 $('charts').querySelectorAll('.plot-svg').forEach(bindChartGestures);closeDetail();}
 
 function x(i){return L+(i+.5)*hourWidth();}

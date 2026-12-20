@@ -413,7 +413,10 @@ main>.toolbar{
 .hero #today-stats [data-metric="PM2.5"]{grid-column:1/3;grid-row:2}
 .hero #today-stats [data-metric="云量"]{grid-column:3;grid-row:2}
 .hero #today-stats .stat-aqi{grid-column:1/-1;grid-row:4}
-.hero #today-stats .stat-aqi span:last-child{margin-left:2px;font-weight:500}
+.hero #today-stats .stat-aqi span:last-of-type{margin-left:2px;font-weight:500}
+.hero #today-stats .stat-aqi .air-note{
+  margin-left:3px;flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
 .hero #today-stats .stat-precipitation{
   display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;
   grid-column:1/-1;grid-row:3

@@ -1,4 +1,5 @@
-"""Dependency-free weather server with a bounded Open-Meteo proxy."""
+"""Dependency-free weather server with bounded upstream caches."""
+import cnemc
 import json
 import math
 import os
@@ -6,6 +7,7 @@ import time
 import threading
 from decimal import Decimal, ROUND_HALF_EVEN, ROUND_CEILING
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.client import HTTPException
 from urllib.parse import urlsplit, parse_qs, urlencode
 from urllib.request import urlopen, Request
 from urllib.error import URLError
@@ -97,9 +99,10 @@ def upstream_url(path, query):
     return 'https://api.open-meteo.com/v1/forecast?' + urlencode(dict(latitude=round(lat, 4), longitude=round(lon, 4), timezone='auto', forecast_days=7, past_days=3, wind_speed_unit='ms', hourly=HOURLY, current='temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m,precipitation,rain,showers,snowfall,cloud_cover', daily='temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum,precipitation_probability_max,sunrise,sunset,sunshine_duration,uv_index_max,wind_direction_10m_dominant'))
 
 
-def cached_fetch(url, reverse=False):
+def cached_fetch(url, reverse=False, *, ttl=600, timeout=20):
     global REVERSE_LAST
-    ttl = 86400 if reverse else 600
+    if reverse:
+        ttl = 86400
     def cached():
         with LOCK:
             item = CACHE.get(url)
@@ -108,9 +111,9 @@ def cached_fetch(url, reverse=False):
     if result is not None:
         return result
     def fetch():
-        with urlopen(Request(url, headers={'User-Agent': USER_AGENT}), timeout=20) as response:
+        with urlopen(Request(url, headers={'User-Agent': USER_AGENT}), timeout=timeout) as response:
             data = json.load(response)
-        if data.get('status') == '0':
+        if isinstance(data, dict) and data.get('status') == '0':
             code = data.get('infocode')
             message = {'10001': '高德 Key 无效，请检查 Web 服务 API Key', '10003': '高德接口调用额度已用完', '10004': '高德接口调用过于频繁，请稍后重试', '10005': '高德 Key 的 IP 白名单限制了当前服务器', '10009': '高德 Key 的服务类型不匹配，请使用 Web 服务 API Key'}.get(code, '高德地址服务请求失败，请检查 Key、权限及配额')
             raise AddressServiceError(message)
@@ -120,7 +123,17 @@ def cached_fetch(url, reverse=False):
             CACHE[url] = (time.monotonic(), data)
         return data
     if not reverse:
-        return fetch()
+        try:
+            return fetch()
+        except (OSError, HTTPException, ValueError) as error:
+            # CNEMC timestamps are checked again before serving a cached reading.
+            if url.startswith(cnemc.BASE):
+                with LOCK:
+                    previous = CACHE.get(url)
+                if previous:
+                    return previous[1]
+                raise ValueError('CNEMC unavailable') from error
+            raise
     with REVERSE_LOCK:
         result = cached()
         if result is not None:
@@ -141,7 +154,8 @@ def address_fields(data):
     number = number if isinstance(number, dict) else {}
     road = text(number.get('street')) + text(number.get('number'))
     street = ' · '.join(dict.fromkeys(part for part in [text(address.get('township')), road] if part and part != district))
-    return dict(name=city, admin1=province, country=text(address.get('country')), district=district, street=street, addressProvider='amap')
+    return dict(name=city, admin1=province, country=text(address.get('country')), adcode=text(address.get('adcode')),
+                district=district, street=street, addressProvider='amap')
 
 
 def amap_reverse(converted):
@@ -222,6 +236,15 @@ def search_fields(data):
     return {'results': results}
 
 
+def air_quality(query, model_url):
+    # Legacy coordinate-only requests can reuse the weather lookup for the time zone.
+    def weather_timezone():
+        return cached_fetch(upstream_url('/api/weather', query)).get('timezone')
+    if cnemc.applies(query, weather_timezone):
+        return cnemc.air(query, cached_fetch)
+    return dict(add_cn_aqi(cached_fetch(model_url)), source='cams')
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=ROOT, **kwargs)
@@ -231,21 +254,22 @@ class Handler(SimpleHTTPRequestHandler):
         if not parsed.path.startswith('/api/'):
             return super().do_GET()
         try:
-            url = upstream_url(parsed.path, parse_qs(parsed.query))
+            query = parse_qs(parsed.query)
+            url = upstream_url(parsed.path, query)
         except AddressServiceError as error:
             return self.respond(503, {'error': str(error)})
         except (ValueError, TypeError):
             return self.respond(400, {'error': '城市名或经纬度无效'})
         try:
-            data = cached_fetch(url, reverse=parsed.path == '/api/reverse')
             if parsed.path == '/api/air':
-                data = add_cn_aqi(data)
+                return self.respond(200, air_quality(query, url))
+            data = cached_fetch(url, reverse=parsed.path == '/api/reverse')
             if parsed.path == '/api/search':
                 data = search_fields(data)
             self.respond(200, amap_reverse(data) if parsed.path == '/api/reverse' else data)
         except AddressServiceError as error:
             self.respond(503, {'error': str(error)})
-        except (URLError, TimeoutError, OSError, ValueError):
+        except (URLError, TimeoutError, OSError, HTTPException, ValueError):
             self.respond(502, {'error': '天气服务暂时不可用，请稍后重试'})
 
     def respond(self, status, data):

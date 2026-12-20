@@ -16,6 +16,12 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: ./cnemc.py
+        target: /app/cnemc.py
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "8080:8080"
     restart: unless-stopped
