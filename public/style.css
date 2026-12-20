@@ -29,7 +29,7 @@
 .rain-outlook{margin:16px 0;padding:14px 16px;background:#112d4766;border-radius:12px}.rain-outlook strong{color:#9de1f4;font-size:13px}.rain-outlook p{margin:4px 0 9px}.rain-outlook small{font-size:11px;color:#c4d9e9}.rain-profile{display:flex;gap:5px;max-width:560px}.rain-hour{flex:1;min-width:0;height:82px;display:flex;flex-direction:column;justify-content:flex-end;text-align:center}.rain-hour i{background:#35c6ed;border-radius:4px 4px 0 0;width:72%;align-self:center}.rain-hour time{border-top:1px solid #7694a9;font-size:11px;color:#cee0ec}.rain-hour small{font-variant-numeric:tabular-nums}
 .composite-touch-hint{display:none;font-size:12px;color:#c9deee;margin:0 0 4px}@media(any-pointer:coarse){.composite-touch-hint{display:block}}
  .composite-readout{height:44px;overflow:auto;scrollbar-width:thin;overflow-wrap:anywhere}
-.composite-scroll svg{height:clamp(284px,48vh,369px)}
+.composite-scroll svg{height:clamp(274px,46.3vh,356px)}
 .composite-scroll + .composite-mini{margin-top:6px}
 @media(max-width:600px){.composite-readout{height:66px}}
 .composite-hour-card{background:#112d47;border:1px solid #ffffff24;border-radius:12px;padding:10px 12px;color:#e8f2fc;font-size:12px;font-variant-numeric:tabular-nums}
@@ -357,12 +357,7 @@ main>.toolbar{
 .weather-notices p.error{color:#ffc2b1;border-color:#ffc2b14d}
 
 /* City, temperature and current readings */
-.hero{gap:0;padding:calc(16px + env(safe-area-inset-top)) 0 8px;color:var(--primary);text-shadow:0 1px 2px #071a3299,0 0 2px #081b3166}
-/* A fine dark edge protects light type where the sky shines through. */
-.hero :is(h1,#today-range,.hero-location,.hero-current-grid){
-  paint-order:stroke fill;-webkit-text-stroke:1.35px #0c243b99
-}
-.hero :is(h1,#temperature){-webkit-text-stroke-width:2px}
+.hero{gap:0;padding:calc(16px + env(safe-area-inset-top)) 0 8px;color:var(--primary);text-shadow:0 0 1.5px #0c21397a}
 .hero .city-title h1{font-size:26px;font-weight:600;line-height:1.15;letter-spacing:.015em;margin:0}
 .hero .city-title #today-range{
   align-self:baseline;transform:translateY(-3px);padding:2px 7px;border-radius:9px;
@@ -558,7 +553,7 @@ main>.toolbar{
   width:12px;height:12px;border:0;border-radius:50%;box-shadow:inset 5px -2px #fff1c9
 }
 .composite-layer-options i[data-mark=moon]{
-  width:16px;height:7px;border:1px dashed #b9e4ffad;border-bottom:1px solid #b9e4ff66;
+  width:16px;height:7px;border:1px solid #e1ebf5b3;border-bottom:1px solid #e1ebf540;
   border-radius:10px 10px 0 0
 }
 .composite-layer-options i[data-mark=sunshine]{
