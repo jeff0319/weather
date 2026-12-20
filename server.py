@@ -17,6 +17,8 @@ REVERSE_LOCK = threading.Lock()
 REVERSE_LAST = 0.0
 USER_AGENT = 'WeatherCanvas/1.0 (+https://github.com/jeff0319/weather)'
 HOURLY = 'temperature_2m,apparent_temperature,precipitation,rain,showers,snowfall,precipitation_probability,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,sunshine_duration,uv_index,wind_speed_10m,wind_gusts_10m,weather_code,is_day,pressure_msl,relative_humidity_2m,wind_direction_10m'
+# Use instantaneous radiation to match the timestamps of the cloud layers.
+HOURLY += ',direct_radiation_instant,shortwave_radiation_instant,terrestrial_radiation_instant'
 AIR_POLLUTANTS = ('pm2_5', 'pm10', 'sulphur_dioxide', 'nitrogen_dioxide', 'carbon_monoxide', 'ozone')
 # HJ 633-2026 table 3: hourly reporting uses the daily PM concentration breakpoints.
 CN_BREAKPOINTS = {

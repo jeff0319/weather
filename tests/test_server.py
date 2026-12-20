@@ -58,6 +58,8 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(query['past_days'], ['3'])
         self.assertEqual(query['forecast_days'], ['7'])
         self.assertEqual(query['wind_speed_unit'], ['ms'])
+        self.assertTrue({'direct_radiation_instant', 'shortwave_radiation_instant',
+                         'terrestrial_radiation_instant'}.issubset(query['hourly'][0].split(',')))
         self.assertTrue({'sunshine_duration', 'pressure_msl', 'relative_humidity_2m', 'wind_direction_10m', 'rain', 'showers', 'snowfall'}.issubset(query['hourly'][0].split(',')))
         self.assertTrue({'sunshine_duration', 'uv_index_max', 'wind_direction_10m_dominant'}.issubset(query['daily'][0].split(',')))
 

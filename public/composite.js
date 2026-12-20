@@ -1,23 +1,68 @@
 /* Shared hourly timeline; snow keeps its native cm scale, rain uses mm. */
 function compositeRain(h,i){return Number.isFinite(h.rain?.[i])&&Number.isFinite(h.showers?.[i])?h.rain[i]+h.showers[i]:null;}
-// Use total cover for geometry and the cloud layers for optical density only.
+// Radiation is a proxy for how much light reaches the ground. It also includes
+// atmospheric attenuation, so only blend it into the layer estimate in daylight.
+function cloudShading(h,i,layerShade) {
+  const direct=h.direct_radiation_instant?.[i], global=h.shortwave_radiation_instant?.[i];
+  const incident=h.terrestrial_radiation_instant?.[i];
+  if (![direct,global,incident].every(Number.isFinite) || incident<=90 || global<0 || direct<0) return layerShade;
+  // Soft display scales, not calibrated measurements of optical depth.
+  const transmitted=Math.min(1,global/incident/.72);
+  const beam=Math.min(1,direct/Math.max(1,global)/.8);
+  const shade=1-(.55*transmitted+.45*beam);
+  const weight=.54*Math.min(1,(incident-90)/230);
+  return layerShade+(shade-layerShade)*weight;
+}
+
 function cloudSample(h,i) {
   const fraction = value => Number.isFinite(value) ? Math.max(0,Math.min(1,value/100)) : 0;
   const cover = fraction(h.cloud_cover?.[i]);
   const low = fraction(h.cloud_cover_low?.[i]), mid = fraction(h.cloud_cover_mid?.[i]);
   const high = fraction(h.cloud_cover_high?.[i]);
-  const density = low+mid+high ? (low+.76*mid+.44*high)/(low+mid+high) : .8;
-  return {cover, density};
+  // Layer cover describes broad altitude bands, not a measured base or top.
+  // Keep the profile within one radius on either side of the chart's cloud lane.
+  const total=low+mid+high;
+  const overlap=Math.min(1,total-Math.max(low,mid,high));
+  const layerShade=total ? Math.min(1,(low+.7*mid+.23*high)/total+.27*overlap) : .8;
+  const density=cloudShading(h,i,layerShade);
+  const extent=cover**.68*(.84+.16*density);
+  const upper=total ? (.54*low+.74*mid+.96*high)/total+.22*overlap : .86;
+  const lower=total ? (.97*low+.68*mid+.04*high)/total+.41*overlap : .83;
+  return {cover,density,
+    opacity:Math.sqrt(cover)*(.115+.885*density),
+    above:extent*Math.min(1,upper),below:extent*Math.min(1,lower)};
+}
+
+// Smooth only the visual envelope within each cloudy spell. The data readout,
+// clear hours and the timing of rain/snow stay unchanged.
+function cloudProfile(h) {
+  const raw=h.time.map((_,i)=>cloudSample(h,i));
+  return raw.map((sample,i)=>{
+    if (!sample.cover) return sample;
+    const visual={above:0,below:0,opacity:0};
+    let weight=0;
+    for (let j=-2;j<=2;j++) {
+      const other=raw[i+j];
+      if (!other || (Math.abs(j)===2 && !raw[i+j/2].cover)) continue;
+      const w=[6,4,1][Math.abs(j)];
+      weight+=w;
+      for (const key of ['above','below','opacity']) visual[key]+=w*other[key];
+    }
+    for (const key of ['above','below','opacity']) visual[key]/=weight;
+    return {...sample,...visual};
+  });
 }
 
 function cloudRibbon(samples,step,id,mini,center,radius) {
   const width = step*samples.length;
-  let outline = '', run = [], stops = '';
+  let outline = '', run = [], stops = '', texture = '';
   function finish() {
     if (!run.length) return;
     // Round the shoulders without overshooting local maxima or bridging a clear hour.
-    const points = [[run[0][0]-step/2,0],...run,[run.at(-1)[0]+step/2,0]];
-    function edge(points,sign) {
+    const profile = [[Math.max(0,run[0][0]-step*.85),0,0],...run,[Math.min(width,run.at(-1)[0]+step*.85),0,0]];
+    function edge(sign) {
+      const points = profile.map(([x,upper,lower])=>[x,sign<0 ? upper : lower]);
+      if (sign>0) points.reverse();
       const slopes = points.map(([x,y],i) => {
         const prev = points[i-1], next = points[i+1];
         if (!prev || !next) return 0;
@@ -30,14 +75,32 @@ function cloudRibbon(samples,step,id,mini,center,radius) {
         return 'C'+xy(px+dx,py+slopes[i]*dx)+' '+xy(x-dx,y-slopes[i+1]*dx)+' '+xy(x,y);
       }).join('');
     }
-    outline += 'M'+points[0][0]+' '+center+edge(points,-1)+edge(points.reverse(),1)+'Z';
+    outline += 'M'+profile[0][0]+' '+center+edge(-1)+edge(1)+'Z';
     run = [];
   }
-  samples.forEach(({cover,density},i) => {
-    const opacity = cover ? (.18+.82*Math.sqrt(cover))*(.52+.48*density) : 0;
+  // Keep relief tied to forecast hours so dragging and zooming never regenerate it.
+  const spacing = Math.max(1,Math.ceil((mini ? 5 : 8)/step));
+  samples.forEach(({cover,opacity,above,below},i) => {
     stops += `<stop offset="${(i+.5)/samples.length}" stop-color="white" stop-opacity="${opacity.toFixed(3)}"/>`;
-    if (cover) run.push([(i+.5)*step,radius*cover]);
-    else finish();
+    if (!cover) {
+      finish();
+      return;
+    }
+    const x=(i+.5)*step, upper=radius*above, lower=radius*below;
+    const thickness=(upper+lower)/2;
+    run.push([x,upper,lower]);
+    if (i%spacing || cover<.12) return;
+    // High clouds have narrow, feathered strands, with open sky between them.
+    const veil=upper/(upper+lower);
+    const spread=Math.max(step*spacing,thickness*1.5)*(1+.55*veil);
+    const y=center-upper+thickness*(.65+.32*Math.sin(i*.58));
+    texture += `<ellipse cx="${x}" cy="${y}" rx="${spread}" ry="${thickness*(1.25-veil)}"
+      fill="url(#${id}-cloud-light)" opacity=".32"/>`;
+    if (veil>.6 && !mini) {
+      const strand=center-upper+thickness*(1.25+.27*Math.sin(i*.46));
+      texture += `<ellipse cx="${x}" cy="${strand}" rx="${spread*1.55}" ry="${thickness*.22}"
+        fill="url(#${id}-cloud-light)" opacity="${((veil-.6)*1.3).toFixed(2)}"/>`;
+    }
   });
   finish();
   if (!outline) return '';
@@ -47,23 +110,37 @@ function cloudRibbon(samples,step,id,mini,center,radius) {
       <rect width="${width}" height="${center*2}" fill="url(#${id}-cloud-density)"/>
     </mask>
     <linearGradient id="${id}-cloud-volume" x2="0" y2="1">
-      <stop stop-color="#f7fcff" stop-opacity=".54"/>
-      <stop offset=".48" stop-color="#e4efff" stop-opacity=".29"/>
-      <stop offset="1" stop-color="#afcbe9" stop-opacity=".18"/>
+      <stop stop-color="#ecf6ff" stop-opacity=".24"/>
+      <stop offset=".18" stop-color="#eef7ff" stop-opacity=".55"/>
+      <stop offset=".5" stop-color="#c6ddf5" stop-opacity=".36"/>
+      <stop offset=".82" stop-color="#99b9d7" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#a7c3de" stop-opacity=".04"/>
     </linearGradient>
+    <linearGradient id="${id}-cloud-rim" x2="0" y2="1">
+      <stop stop-color="#f1f8ff" stop-opacity=".16"/>
+      <stop offset=".5" stop-color="#e4f2ff" stop-opacity=".06"/>
+      <stop offset="1" stop-color="#daefff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="${id}-cloud-light">
+      <stop stop-color="#f4faff" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#e3f1ff" stop-opacity="0"/>
+    </radialGradient>
     <path id="${id}-cloud-shape" d="${outline}" stroke-linejoin="round"/>
+    <clipPath id="${id}-cloud-clip"><use href="#${id}-cloud-shape"/></clipPath>
   </defs><g mask="url(#${id}-cloud-mask)">
-    <use href="#${id}-cloud-shape" fill="none" stroke="#daefff" stroke-width="${mini?2:4}" stroke-opacity=".09"/>
-    <use href="#${id}-cloud-shape" fill="url(#${id}-cloud-volume)" stroke="#f1f8ff" stroke-opacity=".88" stroke-width="${mini ? .85 : 1.3}"/>
+    <use href="#${id}-cloud-shape" fill="url(#${id}-cloud-volume)"/>
+    <g clip-path="url(#${id}-cloud-clip)">${texture}</g>
+    <use href="#${id}-cloud-shape" fill="none" stroke="url(#${id}-cloud-rim)" stroke-width="${mini ? .5 : .8}"/>
   </g>`;
 }
 
 // Sample the midpoint of the preceding hour, once per forecast rather than per zoom.
 function sunshineAngles(h,latitude,longitude,offsetSeconds=0) {
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
+  const observer = new Astronomy.Observer(latitude,longitude,0);
   return h.time.map(time => {
     const date = new Date(Date.parse(time+'Z')-(offsetSeconds+1800)*1000);
-    const {altitude,azimuth} = SunCalc.getPosition(date,latitude,longitude);
+    const {altitude,azimuth} = skyPosition(date,observer,'Sun');
     return {altitude:altitude*180/Math.PI, afternoon:azimuth>0};
   });
 }
@@ -367,16 +444,20 @@ function lunarPeriods(times, latitude, longitude, offsetSeconds) {
   const last = Date.parse(times[times.length-1]+'Z')-offset+hour;
   const start = Math.floor((first-day)/day)*day;
   const end = Math.ceil((last+day)/day)*day;
-  const altitude = ms => SunCalc.getMoonPosition(new Date(ms),latitude,longitude).altitude;
+  const observer = new Astronomy.Observer(latitude,longitude,0);
+  const altitude = ms => skyPosition(new Date(ms),observer,'Moon').clearance;
   const local = ms => new Date(ms+offset).toISOString().slice(0,16);
   const events = [];
-  for (let time=start; time<end; time+=day) {
-    const result = SunCalc.getMoonTimes(new Date(time),latitude,longitude,true);
-    if (result.rise) events.push({time:+result.rise,rise:true});
-    if (result.set) events.push({time:+result.set,rise:false});
+  let rising = altitude(start)>0 ? start : null;
+  let direction = rising===null ? 1 : -1;
+  let cursor = start;
+  while (cursor < end) {
+    const event = Astronomy.SearchRiseSet('Moon',observer,direction,new Date(cursor),(end-cursor)/day);
+    if (!event || +event.date>=end) break;
+    events.push({time:+event.date,rise:direction===1});
+    cursor = +event.date+1000;
+    direction *= -1;
   }
-  events.sort((a,b)=>a.time-b.time);
-  let rising = altitude(start) > .133*Math.PI/180 ? start : null;
   const periods = [];
   function addPeriod(rise,set) {
     const from=Math.max(rise,first), to=Math.min(set,last);
@@ -569,7 +650,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     return index === undefined ? null : (index + Number(time.slice(14,16)) / 60 + 0.5) * step;
   }
   if (mini) s += `<rect width="${width}" height="${base}" fill="#0a1934" opacity=".25"/>`;
-  const clouds = h.time.map((_,i)=>cloudSample(h,i));
+  const clouds = cloudProfile(h);
   s += daylightLayer(h,daily,clouds,sunAngles,daylightX,width,base,id,mini);
   h.time.forEach((t,i)=>{
     const hour = Number(t.slice(11,13));
@@ -604,8 +685,8 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     }
 
   });
-  const cloudCenter = mini ? 23 : showSky ? 62 : 49;
-  const cloudRadius = mini ? 4 : 9;
+  const cloudCenter = mini ? 24 : showSky ? 66 : 51;
+  const cloudRadius = mini ? 5.4 : 14;
   if (layers.has('sunshine')) s += sunshineLayer(h.sunshine_duration || [], clouds, sunAngles, step, id, mini);
   if (layers.has('clouds')) s += cloudRibbon(clouds,step,id,mini,cloudCenter,cloudRadius);
   if ((layers.has('temperature') || layers.has('feels')) && values.length && lo <= 0 && hi >= 0) {
@@ -677,6 +758,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   ).join('');
   s += `<defs><g id="${id}-flake" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">${arms}</g></defs>`;
   let lastIconRight = -Infinity, previousType = '';
+  const icons=[];
   h.time.forEach((t,i)=>{
     const rain=compositeRain(h,i),snow=h.snowfall?.[i];
     if (!layers.has('precipitation')) return;
@@ -699,10 +781,20 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     const scale = Math.max(rainScale, snowScale);
     const left = tx(i) - offset - 5 * scale;
     if (type && (type !== previousType || left >= lastIconRight + 2 * scale)) {
-      const y = cloudCenter + cloudRadius * clouds[i].cover + 7 * scale;
+      // A mixed pair can span several hours on the overview. Clear the lowest
+      // edge within its full width, including the neighboring spline segments.
+      const reach=Math.ceil((offset+5*scale)/step);
+      let edge=0;
+      if (layers.has('clouds')) {
+        for (let j=Math.max(0,i-reach); j<=Math.min(n-1,i+reach); j++) {
+          edge=Math.max(edge,clouds[j].below);
+        }
+      }
+      const y = cloudCenter + cloudRadius * edge + 7 * scale;
       if (rain > 0) s += `<path transform="translate(${tx(i)-offset} ${y}) scale(${rainScale})" d="M0 -5C-1 -3 -3.7 .2 -3.7 2A3.7 3.7 0 0 0 3.7 2C3.7 .2 1 -3 0 -5Z" fill="#43cafa"/>`;
       if (snow > 0) s += `<use href="#${id}-flake" transform="translate(${tx(i)+offset} ${y}) scale(${snowScale})"/>`;
       lastIconRight = tx(i) + offset + 5 * scale;
+      if (!mini) icons.push({left,right:lastIconRight,bottom:y+6*scale});
     }
     previousType = type;
   });
@@ -735,14 +827,18 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
       }
     }
   }
-  let nowPoint = null;
+  let nowPoint = null, nowTag = null;
   if (nowTime) {
     const i = h.time.findIndex(t => t.slice(0,13) === nowTime.slice(0,13));
     if (i >= 0) {
       const fraction = Number(nowTime.slice(14,16))/60;
       const x = tx(i)+step*fraction;
       const y = air?.at(i,fraction);
-      const tagTop = top-30;
+      let tagTop = top-30;
+      for (const icon of icons) {
+        if (icon.left<x+44 && icon.right>x-44) tagTop=Math.max(tagTop,icon.bottom+2);
+      }
+      if (!mini) nowTag={x,top:tagTop,bottom:tagTop+22};
       const marker = mini ? `M${x} 0V${base+3}` : `M${x} ${showSky?52:0}V${tagTop-2}M${x} ${tagTop+21}V${base+3}`;
       s += `<path d="${marker}" stroke="#aff6f7" stroke-width="${mini ? .75 : 1}" stroke-opacity=".78" stroke-dasharray="3 4">
         <title>现在 ${nowTime.slice(11,16)}</title></path>`;
@@ -762,6 +858,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   // Clip each visible line segment to the full width of a label, including stroke clearance.
   function curveBands(left,right) {
     const bands = [];
+    if (nowTag && left<nowTag.x+44 && right>nowTag.x-44) bands.push(nowTag);
     const first = Math.max(0,Math.floor(left/step-.5));
     if (nowPoint && left <= nowPoint.x+6 && right >= nowPoint.x-6) {
       bands.push({top:nowPoint.y-8,bottom:nowPoint.y+8});

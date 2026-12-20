@@ -1,9 +1,10 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const ctx=vm.createContext({SunCalc:require('../public/vendor/suncalc-1.9.0.js'),windFactor:()=>1,windUnit:'m/s'});
+const ctx=vm.createContext({Date,Astronomy:require('../public/vendor/astronomy-2.1.19.min.js'),windFactor:()=>1,windUnit:'m/s'});
 vm.runInContext(fs.readFileSync('public/sky.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('public/composite.js','utf8'),ctx);
-const winterNoon = ctx.SunCalc.getTimes(new Date('2026-12-19T04:00Z'),32.06,118.78).solarNoon;
-const winterSun = ctx.SunCalc.getPosition(winterNoon,32.06,118.78);
+const nanjing = new ctx.Astronomy.Observer(32.06,118.78,0);
+const winterNoon = ctx.skyBodies(new Date('2026-12-19T04:00Z'),32.06,118.78).noon;
+const winterSun = ctx.skyPosition(winterNoon,nanjing,'Sun');
 const titleGap = {left:210,right:260,y:34};
 const noonPoint = ctx.skyPoint(winterSun,winterSun.altitude,362,180,titleGap);
 assert.equal(noonPoint.y,titleGap.y);
@@ -30,9 +31,9 @@ for (const [now,day] of [[winterNoon,true],[lunarMidnight,false]]) {
   assert.equal(samples[0].progress,0);
   assert.equal(samples.at(-1).progress,1);
   assert.ok(samples.slice(1,-1).every((p,i)=>p.altitude>0 && p.time>samples[i].time));
-  const position=day ? ctx.SunCalc.getPosition : ctx.SunCalc.getMoonPosition;
+  const position=date=>ctx.skyPosition(date,nanjing,day?'Sun':'Moon');
   for (const end of [samples[0],samples.at(-1)]) {
-    assert.ok(Math.abs(position(new Date(end.time),32.06,118.78).altitude)<.001);
+    assert.ok(Math.abs(position(new Date(end.time)).clearance)<.001);
   }
   const peak=day ? winterSun.altitude : Math.PI/2;
   const center=ctx.skyPoint(samples[index],peak,362,180,titleGap);
@@ -57,6 +58,21 @@ assert.ok(polar.samples.every(sample=>sample.altitude>0),'polar daylight must no
 console.log('Solar and overnight lunar tracks meet at the disc and stop at the horizon');
 
 const skyAt=time=>ctx.skyBodies(new Date(time+'+08:00'),32.06,118.78);
+// Independent reference, Nanjing local time (timeanddate.com, Sun/Moon tables,
+// December 2026). Allow for minute precision and small differences in city coordinates.
+const dec20=skyAt('2026-12-20T16:00');
+for (const [passage,rise,set] of [
+  [dec20.solar,'2026-12-20T07:00','2026-12-20T17:03'],
+  [dec20.lunar,'2026-12-20T13:28','2026-12-21T03:39'],
+]) {
+  for (const [point,expected] of [[passage.samples[0],rise],[passage.samples.at(-1),set]]) {
+    assert.ok(Math.abs(point.time-Date.parse(expected+'+08:00'))<90000,expected);
+  }
+}
+const overnight=skyAt('2026-12-21T01:00').lunar;
+for (const i of [0,-1]) {
+  assert.ok(Math.abs(overnight.samples.at(i).time-dec20.lunar.samples.at(i).time)<1000);
+}
 const together=skyAt('2026-12-19T16:00');
 const newMoon=skyAt('2026-12-09T12:00');
 assert.ok(newMoon.illumination.fraction<.015);
@@ -76,7 +92,7 @@ for (const sky of [together,newMoon]) {
 const midday=skyAt('2026-12-19T12:00'),night=skyAt('2026-12-24T23:30');
 assert.ok(midday.solar && !midday.lunar);
 assert.ok(!night.solar && night.lunar);
-const near=ctx.skyRadii(night.now,night.moon,362),far=ctx.skyRadii(newMoon.now,newMoon.moon,362);
+const near=ctx.skyRadii(night,362),far=ctx.skyRadii(newMoon,362);
 assert.ok(near.lunar>far.lunar && near.lunar/near.solar<1.15);
 assert.ok(ctx.skyClarity(.5,.5,0,0,false)<ctx.skyClarity(.5,0,0,.5,false));
 assert.equal(ctx.skyClarity(1,1,1,1,true),0);
@@ -92,6 +108,18 @@ ctx.drawSkyTracks({
 },hidden,362,180,[]);
 assert.equal(cloudStrokes.length,4);
 ctx.drawSkyBodies({save(){assert.fail('hidden discs must not leave a silhouette');}},together,hidden);
+const flareCanvas={
+  spots:0, save(){},restore(){},createRadialGradient:()=>({addColorStop(){}}),
+  fillRect(){this.spots++;}
+};
+const lensTest=(sky,obstacles=[])=>ctx.drawLensFlare(flareCanvas,sky,362,180,obstacles);
+lensTest(hidden);
+lensTest(ctx.skyLayout(night,362,180,titleGap,[]));
+const sunny=ctx.skyLayout(midday,362,180,titleGap,[]);
+lensTest(sunny,[{left:0,top:0,right:362,bottom:180}]);
+assert.equal(flareCanvas.spots,0,'no reflections in overcast skies, moonlight or over labels');
+lensTest(sunny);
+assert.ok(flareCanvas.spots>0,'direct sunshine produces a reflection');
 assert.equal(ctx.skyLight(newMoon,false,1,24000).opacity,0);
 assert.equal(ctx.skyLight(together,true,1,100).opacity,0);
 for (const solar of [true,false]) {
@@ -201,9 +229,39 @@ const angles = ctx.sunshineAngles(lightHours,32.06,118.78,28800);
 assert.ok(angles[1].altitude>angles[0].altitude && angles[2].afternoon);
 const clouds = lightHours.time.map((_,i)=>ctx.cloudSample(lightHours,i));
 assert.ok(clouds[0].density>clouds[2].density);
+const cloudAt=(low,mid,high,cover=100)=>ctx.cloudSample({
+  cloud_cover:[cover],cloud_cover_low:[low],cloud_cover_mid:[mid],cloud_cover_high:[high]
+},0);
+const lowDeck=cloudAt(100,0,0), midDeck=cloudAt(0,100,0), highDeck=cloudAt(0,0,100);
+const deepDeck=cloudAt(100,100,100);
+const depth=sample=>sample.above+sample.below;
+assert.ok(highDeck.above>midDeck.above && midDeck.above>lowDeck.above);
+assert.ok(highDeck.below<midDeck.below && midDeck.below<lowDeck.below);
+assert.ok(depth(deepDeck)>depth(lowDeck) && depth(lowDeck)>depth(highDeck));
+assert.ok(depth(cloudAt(50,0,0,50))<depth(lowDeck));
+assert.equal(depth(cloudAt(0,0,0,0)),0);
+assert.ok([lowDeck,midDeck,highDeck,deepDeck,cloudAt(null,null,null)].every(
+  c=>c.above>0 && c.above<=1 && c.below>0 && c.below<=1));
+const sunThrough=(direct,global,incident)=>ctx.cloudSample({
+  cloud_cover:[100],cloud_cover_high:[100],direct_radiation_instant:[direct],
+  shortwave_radiation_instant:[global],terrestrial_radiation_instant:[incident]
+},0);
+assert.ok(sunThrough(275,494,800).opacity<highDeck.opacity);
+assert.ok(sunThrough(0,80,800).opacity>highDeck.opacity);
+assert.ok(highDeck.opacity<lowDeck.opacity*.4);
+assert.equal(sunThrough(0,0,0).opacity,highDeck.opacity);
+assert.equal(sunThrough(null,450,800).opacity,highDeck.opacity);
+const smoothCover=values=>ctx.cloudProfile({time:values,cloud_cover:values,cloud_cover_low:values});
+const smoothed=smoothCover([10,10,100,10,10,0,100]);
+assert.ok(depth(smoothed[2])<depth(lowDeck)*.6 && depth(smoothed[2])>depth(smoothed[1]));
+assert.equal(smoothed[2].cover,1);
+assert.equal(smoothed[5].opacity,0);
+assert.equal(depth(smoothed[4]),depth(smoothCover([10,10,100,10,10,0,10])[4]));
+assert.ok(smoothCover([100,100,100,100,100]).every(c=>Math.abs(depth(c)-depth(lowDeck))<1e-12));
 for (const mini of [false,true]) {
   const id = mini?'mini':'main';
   const ribbon = ctx.cloudRibbon(clouds,10,id,mini,23,4);
+  assert.ok(ribbon.includes('stroke="url(#'+id+'-cloud-rim)"'));
   const outline = ribbon.match(/cloud-shape" d="([^"]+)"/)[1];
   assert.equal(outline.split('M').length-1,2,'clear hours break the cloud ribbon');
   assert.match(outline,/C/);
