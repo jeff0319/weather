@@ -206,7 +206,7 @@ function daylightLayer(h,daily,clouds,angles,daylightX,width,base,id,mini) {
   return `<defs>
     <linearGradient id="${id}-daylight">${gradient}</linearGradient>
     <linearGradient id="${id}-day-depth" x2="0" y2="1">
-      <stop stop-color="white" stop-opacity=".08"/>
+      <stop stop-color="white" stop-opacity="0"/>
       <stop offset=".17" stop-color="white"/>
       <stop offset=".34" stop-color="white" stop-opacity=".82"/>
       <stop offset=".55" stop-color="white" stop-opacity=".48"/>
@@ -317,11 +317,17 @@ function sunshineLayer(h,clouds,angles,step,id,mini,curve) {
       peak=0;
     }
   });
+  // Fade the spill at the top of the plot without fading the arc or its markers.
   return `<g data-solar-height opacity="${mini ? .72 : 1}"><defs>
     <linearGradient id="${id}-solar-tone" gradientUnits="userSpaceOnUse" x2="${width}">${tones}</linearGradient>
     <linearGradient id="${id}-solar-light">${light}</linearGradient>
+    <linearGradient id="${id}-solar-edge" x2="0" y2="1">
+      <stop stop-color="black"/><stop offset=".65" stop-color="black" stop-opacity=".18"/>
+      <stop offset="1" stop-color="black" stop-opacity="0"/>
+    </linearGradient>
     <mask id="${id}-solar-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${horizon+depth}">
       <rect width="${width}" height="${horizon+depth}" fill="url(#${id}-solar-light)"/>
+      <rect width="${width}" height="${horizon}" fill="url(#${id}-solar-edge)"/>
     </mask>
     <radialGradient id="${id}-solar-spill">
       <stop stop-color="#ffe58a" stop-opacity=".48"/><stop offset=".45" stop-color="#ffdf78" stop-opacity=".23"/>

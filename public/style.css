@@ -42,14 +42,9 @@
 @media(max-width:600px){.composite-hour-card dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .composite-hour-card{background:linear-gradient(145deg,#1021399c,#172e4980);border-color:#b5d3f43b;box-shadow:0 8px 24px #091c352d;backdrop-filter:blur(12px);border-radius:15px}
 .composite-chart-frame{
-  position:relative;margin-inline:-12px;isolation:isolate
-}
-.composite-chart-frame::before{
-  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
-  background:linear-gradient(90deg,transparent 0,#0a213b20 6px,#0a213b65 16px,#0a213b90 30px,
-    #0a213b90 calc(100% - 30px),#0a213b65 calc(100% - 16px),#0a213b20 calc(100% - 6px),transparent);
-  -webkit-mask-image:linear-gradient(180deg,transparent,#000 24px,#000 calc(100% - 24px),transparent);
-  mask-image:linear-gradient(180deg,transparent,#000 24px,#000 calc(100% - 24px),transparent)
+  position:relative;margin-inline:-12px;isolation:isolate;
+  /* Follow the plot even when the six-hour rain forecast adds a row. */
+  background:linear-gradient(transparent,#0718294d 15%,#07182930 55%,transparent)
 }
 .composite-chart-frame .composite-scroll{border-radius:0;overflow-anchor:none}
 .composite-chart-frame+.composite-mini{margin-top:9px}
@@ -284,17 +279,16 @@ main>.toolbar{
 html{background:#0c1828}
 body{
   min-height:100svh;color:var(--primary);font-variant-numeric:tabular-nums;
-  --sky-day:1;--sky-opacity:.85;--panel-tint:#102b423d;
+  --sky-day:1;--sky-opacity:.85;--panel-shade:.33;
   background:radial-gradient(ellipse at 50% 0,rgba(28,58,83,var(--sky-day)),transparent 540px),
     linear-gradient(rgba(12,24,40,var(--sky-day)),rgba(12,24,40,var(--sky-day))),#0d1015
 }
+body[data-sky=fog],body[data-sky=snow]{--panel-shade:.45}
 body[data-sky=snow]{
-  --panel-tint:#102b4259;--secondary:#e2edf8;--caption:#c8daea;
+  --secondary:#e2edf8;--caption:#c8daea;
   --glass:#102b4759;--rain-text:#9de7ff
 }
-body[data-sky=night]{
-  --panel-tint:#a7bdd00e;--glass:#adccef13
-}
+body[data-sky=night]{--glass:#adccef13}
 button,select,input{font-family:inherit;font-variant-numeric:inherit}
 button:focus-visible,summary:focus-visible,select:focus-visible{
   outline:2px solid #b9e4ff;outline-offset:2px
@@ -451,7 +445,13 @@ main>.toolbar{
 /* Trend panel and both segmented time pickers */
 .composite{
   margin:9px 0 14px;padding:12px;overflow:clip;border:0;border-radius:18px;
-  background:linear-gradient(180deg,var(--panel-tint),#102b424d 270px,#102a4266 630px,#13294085);
+  /* Fade the extra daylight shade with the sky. Fixed stops keep the plot
+     unchanged when the weekly or hourly forecast opens below it. */
+  background:
+    linear-gradient(rgba(8,30,50,calc(var(--sky-day) * var(--panel-shade))),
+      rgba(8,30,50,calc(var(--sky-day) * .24)) 112px,transparent 300px),
+    linear-gradient(#a7bdd00e,#25374947 88px,#11263ca1 156px,
+      #102338d4 260px,#112338c9 440px,#122234b8 590px);
   box-shadow:inset 0 0 0 1px var(--edge),var(--highlight)
 }
 .composite .composite-heading{gap:4px;align-items:center}
@@ -467,7 +467,8 @@ main>.toolbar{
   border-radius:9px;background:none;color:var(--secondary);font-weight:500;font-size:11px;white-space:nowrap
 }
 .composite-heading .composite-tools [aria-pressed=true],.hourly-timeline-ranges [aria-pressed=true]{
-  color:var(--primary);background:var(--selected);box-shadow:var(--highlight);font-weight:600
+  color:var(--primary);background:linear-gradient(#e4f6ff12,transparent),var(--selected);
+  box-shadow:var(--highlight),0 1px 3px #071e3426;font-weight:600
 }
 .composite-heading .composite-tools [data-zoom]{font-size:17px;font-weight:400;min-width:28px}
 .composite-heading .composite-tools [data-now]{margin-left:2px}
@@ -514,11 +515,14 @@ main>.toolbar{
 .short-rain-bars i{background:#26c9f5}
 .short-rain-reading{display:flex;flex-wrap:wrap;justify-content:center;gap:0 5px;font-size:11px;line-height:1.3;margin-top:2px}
 @media(max-width:360px){.short-rain-reading{font-size:10px;gap:0 3px}}
-.composite-mini{border-color:var(--edge);background:#112c4526}
+.composite-mini{
+  border-color:#cce6ff26;background:linear-gradient(#0a1b2e85,#0a1b2e3d);
+  box-shadow:inset 0 1px 4px #06142333
+}
 .composite-window{
-  border:1px solid #c8eaffb8;border-radius:9px;
-  background:linear-gradient(160deg,#e9fbff18,#d0f4ff05 48%,#badeff0e);
-  box-shadow:0 0 0 1000px #06172563,inset 0 1px 0 #ffffff26,inset 0 0 10px #b1e6ff17
+  border:1px solid #c8eaffcc;border-radius:9px;
+  background:linear-gradient(#e9fbff17,#d0f4ff05 48%,#badeff12);
+  box-shadow:0 0 0 1000px #06152254,inset 0 1px 0 #ffffff26,inset 0 0 8px #b1e6ff14
 }
 .composite-window [data-edge]:after{
   width:3px;height:21px;background:#e1f8ff;
