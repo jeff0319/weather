@@ -209,7 +209,8 @@ function daylightLayer(h,daily,clouds,angles,daylightX,width,base,id,mini) {
   </defs><rect width="${width}" height="${base}" fill="url(#${id}-daylight)" mask="url(#${id}-day-mask)" opacity="${mini ? .6 : 1}"/>`;
 }
 
-const sunshineY = 30;
+// Leave space for the phase just above the higher of the two arcs.
+const horizonY = 54;
 
 // Direct light affects the brightness of the arc, never its position.
 // Fall back to the layer estimate when instant radiation is unavailable.
@@ -225,8 +226,6 @@ function solarTransmission(h,i,cloud) {
 // Keep the path and its current marker on one cubic, including the uneven
 // intervals on either side of the published sunrise and sunset minutes.
 function solarCurve(angles,daily,daylightX,step,mini) {
-  const horizon=mini?11:sunshineY;
-  const amplitude=mini?9:22;
   const knots=angles.map(({clearance},i)=>({x:(i+.5)*step,height:Math.sin(clearance)}));
   for (const time of [...(daily?.sunrise||[]),...(daily?.sunset||[])]) {
     const x=daylightX(time);
@@ -236,11 +235,16 @@ function solarCurve(angles,daily,daylightX,step,mini) {
     if (knots[i] && Math.abs(knots[i].x-x)<.06*step) knots[i]={x,height:0};
     else knots.push({x,height:0});
   }
+  return elevationCurve(knots,mini);
+}
+
+function elevationCurve(knots,mini=false) {
+  const horizon=mini?11:horizonY, amplitude=mini?9:32;
   knots.sort((a,b)=>a.x-b.x);
   const points=knots.filter((p,i)=>!i||p.x>knots[i-1].x).map(({x,height})=>{
     // Compress the lower half gently to leave room for clouds and clocks.
-    const projected=height<0 ? height/Math.sqrt(1+2*height*height) : height;
-    return {x,height,y:horizon-amplitude*projected};
+    const projected=height<0 ? (mini?9:22)*height/Math.sqrt(1+2*height*height) : amplitude*height;
+    return {x,height,y:horizon-projected};
   });
   const slope=(a,b)=>(b.y-a.y)/(b.x-a.x);
   const slopes=points.map((p,i)=>{
@@ -313,7 +317,6 @@ function sunshineLayer(h,clouds,angles,step,id,mini,curve) {
     <path id="${id}-solar-arc" d="${path}"/>
   </defs>
   <g mask="url(#${id}-solar-mask)">${glow}</g>
-  <path data-horizon d="M0 ${horizon}H${width}" stroke="#f1d8a8" stroke-width=".75" stroke-opacity=".25"/>
   <path d="${path}V${horizon}H${points[0].x}Z" clip-path="url(#${id}-above-horizon)" fill="url(#${id}-solar-tone)" opacity=".16"/>
   <g fill="none" stroke="url(#${id}-solar-tone)" stroke-linecap="round" stroke-linejoin="round">
     <use href="#${id}-solar-arc" clip-path="url(#${id}-above-horizon)" stroke-width="${mini?4:7}" opacity=".09"/>
@@ -488,7 +491,7 @@ function shortWeekday(time) {
 
 const chartLayers = {
   temperature:'气温', feels:'体感', humidity:'湿度', pressure:'气压', clouds:'云量',
-  sunshine:'太阳高度', daylight:'日出日落与月相', precipitation:'雨雪', uv:'紫外线', wind:'风速与风向',
+  sunshine:'太阳高度', moon:'月亮高度', daylight:'日出日落与月相', precipitation:'雨雪', uv:'紫外线', wind:'风速与风向',
 };
 const windColor = '#ff7975';
 
@@ -496,14 +499,10 @@ function moonSymbol({illumination,rotation}, timing = "") {
   const {phase,fraction} = illumination;
   const index = Math.round(phase * 8) % 8;
   const name = ['新月','娥眉月','上弦月','盈凸月','满月','亏凸月','下弦月','残月'][index];
-  const curve = 1 - 2*fraction;
-  const radius = Math.abs(curve) * 8;
-  const sweep = curve < 0 ? 1 : 0;
   return `<title>${name} · 照亮 ${Math.round(fraction*100)}%${timing}</title>
-    <circle cx="10" cy="10" r="14" fill="url(#moon-halo)" opacity="${fraction}"/>
-    <circle cx="10" cy="10" r="8" fill="url(#moon-shadow)" stroke="#b8cee4" stroke-width=".6" stroke-opacity=".55"/>
+    <circle cx="10" cy="10" r="8" fill="none" stroke="#cce6ff" stroke-width=".5" stroke-opacity=".22"/>
     <path fill="url(#moon-lit)" transform="rotate(${rotation*180/Math.PI} 10 10)"
-      d="M10 2 A8 8 0 0 1 10 18 A${radius} 8 0 0 ${sweep} 10 2Z"/>`;
+      d="${lunarDiscPath(fraction,8,10,10)}"/>`;
 }
 
 // Collect events in UTC, then convert to the forecast location's local time.
@@ -533,8 +532,13 @@ function lunarPeriods(times, latitude, longitude, offsetSeconds) {
     const from=Math.max(rise,first), to=Math.min(set,last);
     if (to<=from) return;
     let peak=from, highest=altitude(from);
+    // Reuse the peak search samples. Only real rise/set events touch the
+    // horizon, even if a passage starts or ends outside the forecast.
+    const finish=Math.min(to,last-60000);
+    const samples=[{time:local(from),height:from===rise ? 0 : skyElevation(highest,Math.PI/2)}];
     for (let time=from+hour/4; time<=to; time+=hour/4) {
       const height=altitude(time);
+      if (time<finish-60000 && (time-from)%hour===0) samples.push({time:local(time),height:skyElevation(height,Math.PI/2)});
       if (height>highest) {peak=time;highest=height;}
     }
     if (altitude(to)>highest) peak=to;
@@ -546,8 +550,17 @@ function lunarPeriods(times, latitude, longitude, offsetSeconds) {
       if (height>highest) {peak=time;highest=height;}
     }
     peak=Math.floor(Math.min(peak,last-60000)/60000)*60000;
-    const {illumination,rotation}=lunarAppearance(new Date(peak),latitude,longitude);
-    periods.push({from:local(from),to:local(Math.min(to,last-60000)),peak:local(peak),illumination,rotation,
+    const {illumination,rotation,moon}=lunarAppearance(new Date(peak),latitude,longitude);
+    if (peak>from && peak<finish) {
+      samples.push({time:local(peak),height:skyElevation(moon.clearance,Math.PI/2)});
+    }
+    samples.push({time:local(finish),height:to===set ? 0 : skyElevation(altitude(finish),Math.PI/2)});
+    // The main Sun curve uses absolute altitude. Scale the lunar arc by the
+    // local solar maximum to preserve the same proportions as the header.
+    // Keep a small reference range through polar night.
+    const solarPeak=solarCulmination(new Date(peak),observer).peak;
+    const scale=lunarTrackRatio*Math.max(.35,Math.sin(solarPeak));
+    periods.push({from:local(from),to:local(finish),peak:local(peak),illumination,rotation,samples,scale,
       rise:rise===start ? null : local(rise),set:set===end ? null : local(set)});
   }
   for (const event of events) {
@@ -556,6 +569,32 @@ function lunarPeriods(times, latitude, longitude, offsetSeconds) {
   }
   if (rising!==null) addPeriod(rising,end);
   return periods;
+}
+
+function lunarCurves(periods,daylightX) {
+  return periods.flatMap(({samples=[],scale})=>{
+    const knots=samples.map(({time,height})=>({x:daylightX(time),height:height*scale})).filter(p=>p.x!==null);
+    return knots.length>1 ? [elevationCurve(knots)] : [];
+  });
+}
+
+function lunarLayer(curves) {
+  const path=curves.map(curve=>curve.path).join('');
+  return `<g data-lunar-height fill="none" stroke="#b9e4ff" stroke-linecap="round">
+    <title>月亮高度</title>
+    <path d="${path}" stroke-width="1.1" stroke-dasharray="2.5 3" stroke-opacity=".55"/>
+  </g>`;
+}
+
+function lunarMarker(curves,x) {
+  for (const curve of curves) {
+    const sample=curve.at(x);
+    if (sample) return `<g data-lunar-now transform="translate(${x} ${sample.y})">
+      <title>月亮${sample.rising?'上升':'下降'}中</title>
+      <g data-now-dot><circle r="2.6" fill="none" stroke="#c5e5ff" stroke-width="1.1"/></g>
+    </g>`;
+  }
+  return '';
 }
 
 // Fixed Celsius stops shared by both curves and their extrema labels.
@@ -590,26 +629,30 @@ function temperatureGradient(min,max) {
   return `linear-gradient(90deg,${colors.join(',')})`;
 }
 
-// The Moon and solar events have separate, fixed tracks. A conjunction must not
-// shift either timestamp or change the chart's viewBox when zooming.
-function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours) {
+// Use the sky's actual instant for the active passage, including after midnight.
+function phaseForPassage(period,sky,localTime) {
+  if (sky?.lunar && localTime>=period.from && localTime<=period.to) {
+    return {time:localTime,appearance:sky};
+  }
+  return {time:period.peak,appearance:period};
+}
+
+function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sky,localTime) {
   const compact = visibleHours>=144 || dayWidth<90;
-  const scale = compact ? .83 : 1;
-  let marks = `<defs><radialGradient id="moon-halo">
-    <stop stop-color="#fff3c9" stop-opacity=".28"/><stop offset="1" stop-color="#fff3c9" stop-opacity="0"/>
-  </radialGradient>
-  <radialGradient id="moon-lit" gradientUnits="userSpaceOnUse" cx="9" cy="8" r="11">
-    <stop stop-color="#fffdf0"/><stop offset=".68" stop-color="#fff1cb"/><stop offset="1" stop-color="#dac397"/>
-  </radialGradient>
-  <radialGradient id="moon-shadow" cx="35%" cy="30%" r="75%">
-    <stop stop-color="#405572"/><stop offset="1" stop-color="#162941"/>
+  const scale = compact ? .72 : .86;
+  let marks = `<defs><radialGradient id="moon-lit" gradientUnits="userSpaceOnUse" cx="12" cy="8.6" r="9">
+    <stop stop-color="#f9f6ec"/><stop offset=".78" stop-color="#efede3"/><stop offset="1" stop-color="#d6d4cb"/>
   </radialGradient></defs>`;
   for (const period of periods) {
-    const peak=daylightX(period.peak);
-    if (peak===null) continue;
-    const x=Math.max(10,Math.min(width-10,peak));
-    const timing = ` · ${period.peak.slice(5).replace('T',' ')} · 月出 ${period.rise?.slice(11,16) || '—'} · 月落 ${period.set?.slice(11,16) || '—'}`;
-    marks += `<g data-moon-phase transform="translate(${x-10*scale} ${12-10*scale}) scale(${scale})"><g data-moon-disc>${moonSymbol(period,timing)}</g></g>`;
+    const {time,appearance}=phaseForPassage(period,sky,localTime);
+    const anchor=daylightX(time);
+    if (anchor===null) continue;
+    const x=Math.max(9,Math.min(width-9,anchor));
+    // A fixed gap above the lunar arc keeps the phase anchored to its time.
+    const point=lunar.map(curve=>curve.at(anchor)).find(Boolean);
+    const y=(point?.y ?? horizonY)-16*scale;
+    const timing = ` · ${time.slice(5).replace('T',' ')} · 月出 ${period.rise?.slice(11,16) || '—'} · 月落 ${period.set?.slice(11,16) || '—'}`;
+    marks += `<g data-moon-phase transform="translate(${x-10*scale} ${y-10*scale}) scale(${scale})"><g data-moon-disc>${moonSymbol(appearance,timing)}</g></g>`;
   }
   const events=[];
   for (const key of ['sunrise','sunset']) {
@@ -628,7 +671,7 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours) {
     // Keep each clock on its exact x coordinate, even in the seven-day view.
     const lower=gap<32 && !rising;
     stacked ||= lower;
-    const y=lower ? 66 : 51;
+    const y=horizonY+(lower ? 36 : 21);
     const clock=time.slice(11,16);
     const quality=twilightQuality(h,time);
     const title=`${rising?'日出':'日落'} ${clock}${quality===null?'':` · ${rising?'朝霞':'晚霞'}评分 ${Math.round(quality*100)}/100`}`;
@@ -639,11 +682,11 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours) {
   return {marks,stacked};
 }
 
-function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h.time.length,daily=null,layers=new Set(Object.keys(chartLayers)),moonPeriods=[],sunAngles=[]){
+function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h.time.length,daily=null,layers=new Set(Object.keys(chartLayers)),moonPeriods=[],sunAngles=[],liveSky=null){
   const n=h.time.length, step=width/n, dayWidth=step*24;
   const datesOnly = mini || visibleHours>=144 || dayWidth<74;
   const showSky = !mini && layers.has('daylight');
-  const height=mini?144:392, base=mini?109:datesOnly?360:338, top=mini?42:showSky?114:106;
+  const height=mini?144:420, base=mini?109:datesOnly?388:366, top=mini?42:showSky?142:134;
   const start = Math.max(0, Math.floor(startHour));
   const end = Math.min(n, Math.ceil(startHour + visibleHours));
   // Keep the overview legible. Retain a secondary series when it is the only selected curve.
@@ -673,7 +716,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   ).join('');
   const air = layers.has('temperature') ? hourlyCurve(h.temperature_2m,tx,ty,base) : null;
   const feels = layers.has('feels') ? hourlyCurve(h.apparent_temperature || [],tx,ty) : null;
-  const id=mini?'mini':'main';let s=`<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="none" role="img" aria-label="${mini?'全部日期缩略图':'云量、日照、气温、雨雪与风向趋势'}"><defs><linearGradient id="${id}-temp" gradientUnits="userSpaceOnUse" x1="0" y1="${ty(coldest)}" x2="0" y2="${ty(hottest)}">${gradientStops}</linearGradient><linearGradient id="${id}-fade" gradientUnits="userSpaceOnUse" x1="0" y1="${top}" x2="0" y2="${base}">
+  const id=mini?'mini':'main';let s=`<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="none" role="img" aria-label="${mini?'全部日期缩略图':'日月高度、云量、日照、气温、雨雪与风向趋势'}"><defs><linearGradient id="${id}-temp" gradientUnits="userSpaceOnUse" x1="0" y1="${ty(coldest)}" x2="0" y2="${ty(hottest)}">${gradientStops}</linearGradient><linearGradient id="${id}-fade" gradientUnits="userSpaceOnUse" x1="0" y1="${top}" x2="0" y2="${base}">
     <stop stop-color="white" stop-opacity=".19"/>
     <stop offset=".4" stop-color="white" stop-opacity=".09"/>
     <stop offset=".7" stop-color="white" stop-opacity=".035"/>
@@ -736,11 +779,17 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     }
 
   });
-  const sky=showSky ? chartSky(h,daily,moonPeriods,daylightX,width,dayWidth,visibleHours) : {stacked:false};
-  const cloudCenter = mini ? 24 : showSky ? sky.stacked ? 80 : 66 : layers.has('sunshine') ? 60 : 51;
-  const cloudRadius = mini ? 5.4 : sky.stacked ? 11 : 14;
   const solar=layers.has('sunshine') && sunAngles.length ? solarCurve(sunAngles,daily,daylightX,step,mini) : null;
+  const lunar=!mini && layers.has('moon') ? lunarCurves(moonPeriods,daylightX) : [];
+  const sky=showSky ? chartSky(h,daily,moonPeriods,daylightX,width,dayWidth,visibleHours,lunar,liveSky,nowTime) : {stacked:false};
+  const cloudCenter = mini ? 24 : horizonY+(showSky ? sky.stacked ? 50 : 36 : layers.has('sunshine') ? 30 : 21);
+  const cloudRadius = mini ? 5.4 : sky.stacked ? 11 : 14;
+  if (solar || lunar.length) {
+    const horizon=solar?.horizon ?? horizonY;
+    s+=`<path data-horizon d="M0 ${horizon}H${width}" stroke="#f1d8a8" stroke-width=".75" stroke-opacity=".25"/>`;
+  }
   if (solar) s += sunshineLayer(h,clouds,sunAngles,step,id,mini,solar);
+  if (lunar.length) s += lunarLayer(lunar);
   if (layers.has('clouds')) s += cloudRibbon(clouds,step,id,mini,cloudCenter,cloudRadius);
   if ((layers.has('temperature') || layers.has('feels')) && values.length && lo <= 0 && hi >= 0) {
     const zeroY = ty(0);
@@ -896,6 +945,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
       s += `<path d="${marker}" stroke="#aff6f7" stroke-width="${mini ? .75 : 1}" stroke-opacity=".78" stroke-dasharray="3 4">
         <title>现在 ${nowTime.slice(11,16)}</title></path>`;
       if (solar) s+=solarMarker(solar,x,mini,id);
+      if (lunar.length) s+=lunarMarker(lunar,x);
       if (Number.isFinite(y) && y>=top && y<=temperatureBottom) {
         nowPoint = {x,y};
         s += `<g transform="translate(${x} ${y})"><g data-now-dot>
@@ -1347,6 +1397,7 @@ function renderComposite(forecast,location=forecast){
     const legacy = Array.isArray(saved);
     const selected = legacy ? [...saved,'daylight'] : saved?.selected;
     if (Array.isArray(selected)) {
+      if (!saved.version && selected.includes('sunshine')) selected.push('moon');
       for (const key of layers) if (!selected.includes(key)) layers.delete(key);
     }
   } catch {}
@@ -1371,6 +1422,13 @@ function renderComposite(forecast,location=forecast){
   const daily = forecast.daily;
   const sunAngles = sunshineAngles(h,location.latitude,location.longitude,forecast.utc_offset_seconds ?? 0);
   const moonPeriods = lunarPeriods(h.time,location.latitude,location.longitude,forecast.utc_offset_seconds ?? 0);
+  const celestialCanvas=document.getElementById('celestial-sky');
+  const chartTime=()=>{
+    const instant=celestialCanvas.astronomy?.now;
+    if (!instant) return forecast.current.time;
+    const local=new Date(+instant+(forecast.utc_offset_seconds ?? 0)*1000).toISOString().slice(0,16);
+    return local>=h.time[0] && local.slice(0,13)<=h.time.at(-1).slice(0,13) ? local : forecast.current.time;
+  };
   const today = forecast.current.time.slice(0,10);
   root._hourlyLineObserver?.disconnect();
   const lineObserver = new ResizeObserver(entries => entries.forEach(({target}) => alignHourlyLines(target)));
@@ -1383,7 +1441,8 @@ function renderComposite(forecast,location=forecast){
   });
   const nowButton = document.getElementById('back-today');
   const nowDirection = document.getElementById('now-direction');
-  const currentMarker = now + 0.5 + Number(forecast.current.time.slice(14,16)) / 60;
+  const markerPosition=()=>.5+(currentHourPosition(h.time,chartTime()) ?? now);
+  let currentMarker=markerPosition();
   const todayStart = Math.max(0,h.time.findIndex(time=>time.startsWith(today)));
   const sync = () => {
     position = scroll.scrollLeft / Math.max(1,scroll.scrollWidth-scroll.clientWidth) * (n-span);
@@ -1467,7 +1526,7 @@ function renderComposite(forecast,location=forecast){
     }
     renderedWindow = key;
     renderedWidth = viewport;
-    mainChart = compositeSvg(h, width, false, forecast.current.time, position, span, daily, layers,moonPeriods,sunAngles);
+    mainChart = compositeSvg(h, width, false, chartTime(), position, span, daily, layers,moonPeriods,sunAngles,celestialCanvas.astronomy);
     scroll.innerHTML = mainChart.svg;
     for (const [key,series] of [['temperature',h.temperature_2m],['feels',h.apparent_temperature]]) {
       const mark = root.querySelector(`[data-mark="${key}"]`);
@@ -1488,7 +1547,7 @@ function renderComposite(forecast,location=forecast){
   function draw(updateMini=true) {
     drawMain();
     if (updateMini) {
-      const small = compositeSvg(h,mini.clientWidth || scroll.clientWidth || 700,true,forecast.current.time,0,n,daily,layers,[],sunAngles);
+      const small = compositeSvg(h,mini.clientWidth || scroll.clientWidth || 700,true,chartTime(),0,n,daily,layers,[],sunAngles);
       mini.querySelector('svg')?.remove();
       mini.insertAdjacentHTML('afterbegin',small.svg);
       fitDateLabels(mini);
@@ -1720,6 +1779,11 @@ function renderComposite(forecast,location=forecast){
   root._hourCardEvents?.abort();
   root._hourCardEvents = new AbortController();
   const {signal} = root._hourCardEvents;
+  celestialCanvas.addEventListener('skychange',()=>{
+    currentMarker=markerPosition();
+    renderedWindow='';
+    draw();
+  },{signal});
   const reposition = () => positionHourCard();
   for (const target of [window,window.visualViewport]) {
     target?.addEventListener('resize',reposition,{signal,passive:true});
@@ -1788,7 +1852,7 @@ function renderComposite(forecast,location=forecast){
     const key = e.target.value;
     if (e.target.checked) layers.add(key);
     else layers.delete(key);
-    try { localStorage.setItem('weather-chart-layers', JSON.stringify({selected:[...layers]})); } catch {}
+    try { localStorage.setItem('weather-chart-layers', JSON.stringify({version:2,selected:[...layers]})); } catch {}
     renderedWindow = '';
     draw();
   });

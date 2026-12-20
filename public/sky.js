@@ -80,12 +80,16 @@ function skyPassage(now, latitude, longitude, day) {
   return {index:past.length,samples:samples.map(p=>({...p,progress:(p.time-rise)/(set-rise)}))};
 }
 
-// Time maps linearly across the same span at every width. The track and
-// the body share this projection regardless of the text or icons in front.
+// The Moon is projected against the zenith, the Sun against local noon.
+const lunarTrackRatio=.74;
+function skyElevation(altitude,peak) {
+  return Math.max(0,Math.min(1,Math.sin(altitude)/Math.max(.01,Math.sin(peak))));
+}
+
 function skyPoint(body, peak, width, height, top) {
-  const altitude=Math.max(0,Math.min(1,Math.sin(body.altitude)/Math.max(.01,Math.sin(peak))));
-  const horizon=height-25;
-  return {x:width*(.16+.8*body.progress),y:horizon-(horizon-top)*altitude};
+  const altitude=skyElevation(body.altitude,peak);
+  const horizon=height-21;
+  return {x:width*(.20+.72*body.progress),y:horizon-(horizon-top)*altitude};
 }
 
 // Both renderers start with a right-lit disc in screen coordinates (y down).
@@ -106,12 +110,15 @@ function lunarAppearance(now,latitude,longitude) {
   return {sun,moon,illumination,rotation};
 }
 
+function solarCulmination(now,observer) {
+  const noon=Astronomy.SearchHourAngle('Sun',observer,0,new Date(+now-12*3600000)).time.date;
+  return {noon,peak:skyPosition(noon,observer,'Sun').clearance};
+}
+
 function skyBodies(now,latitude,longitude) {
   const appearance=lunarAppearance(now,latitude,longitude);
-  const {sun,moon}=appearance;
   const observer = new Astronomy.Observer(latitude,longitude,0);
-  const noon = Astronomy.SearchHourAngle('Sun',observer,0,new Date(+now-12*3600000)).time.date;
-  const peak = skyPosition(noon,observer,'Sun').clearance;
+  const {noon,peak}=solarCulmination(now,observer);
   const solar = skyPassage(now,latitude,longitude,true);
   const lunar = skyPassage(now,latitude,longitude,false);
   return {now,...appearance,noon,peak,solar,lunar};
@@ -123,7 +130,7 @@ function skyRadii({sun,moon},width) {
   return {solar:scale*sun.angularRadius,lunar:scale*moon.angularRadius};
 }
 
-function skyLayout(astronomy,width,height,topY,obstacles,clarity=1,visibility=24000) {
+function skyLayout(astronomy,width,height,clarity=1,visibility=24000) {
   const radii=skyRadii(astronomy,width);
   const bodies=[];
   for (const key of ['solar','lunar']) {
@@ -132,17 +139,10 @@ function skyLayout(astronomy,width,height,topY,obstacles,clarity=1,visibility=24
     const solar=key==='solar', radius=radii[key];
     const peak=solar ? astronomy.peak : Math.PI/2;
     // Reserve a little space between the two arcs near the zenith.
-    const top=topY+(solar ? 0 : 16);
+    const horizon=height-21;
+    const top=solar ? 28 : horizon-(horizon-28)*lunarTrackRatio;
     const center=skyPoint(passage.samples[passage.index],peak,width,height,top);
     const light=skyLight(astronomy,solar,clarity,visibility);
-    // Only dim the light behind labels. Moving a disc would distort its path.
-    let contrast=1;
-    for (const box of obstacles) {
-      const distance=Math.hypot(Math.max(box.left-center.x,0,center.x-box.right),
-        Math.max(box.top-center.y,0,center.y-box.bottom));
-      contrast=Math.min(contrast,smoothSkyFade(distance,0,radius+5));
-    }
-    light.opacity*=.22+.78*contrast;
     bodies.push({solar,passage,peak,top,center,radius,light});
   }
   return bodies;
@@ -179,8 +179,7 @@ function drawSkyTracks(ctx,bodies,width,height) {
   for (const {passage,peak,top,solar} of bodies) {
     drawSkyTrack(ctx,passage,peak,width,height,top,solar);
   }
-  // Text already sits above the canvas. Erasing its bounding boxes broke
-  // the arc when labels reflowed or adjacent boxes overlapped on small screens.
+  // Only erase the track under a visible disc.
   ctx.save();
   ctx.globalCompositeOperation='destination-out';
   for (const {center,radius,light} of bodies) {
@@ -298,7 +297,7 @@ function drawMoonGlow(ctx,radius,{rgb,glow,haze,opacity},rotation,fraction) {
 }
 
 // Small lens reflections follow the optical axis, never the Moon's track.
-function drawLensFlare(ctx,bodies,width,height,obstacles) {
+function drawLensFlare(ctx,bodies,width,height) {
   const sun=bodies.find(body=>body.solar);
   if (!sun) return;
   const {center,radius,light}=sun;
@@ -317,15 +316,10 @@ function drawLensFlare(ctx,bodies,width,height,obstacles) {
   ]) {
     const x=center.x+span*position*dx/distance, y=center.y+span*position*dy/distance;
     const r=radius*size;
-    let fade=strength;
-    for (const box of obstacles) {
-      const gap=Math.hypot(Math.max(box.left-x,0,x-box.right),Math.max(box.top-y,0,y-box.bottom));
-      fade=Math.min(fade,smoothSkyFade(gap,r,r+8));
-    }
-    if (!fade || bodies.some(b=>Math.hypot(x-b.center.x,y-b.center.y)<r+b.radius+3)) continue;
+    if (bodies.some(b=>Math.hypot(x-b.center.x,y-b.center.y)<r+b.radius+3)) continue;
     const spot=ctx.createRadialGradient(x,y,0,x,y,r);
     for (const [offset,gain] of [[0,.7],[.56,.8],[.73,1],[1,0]]) {
-      spot.addColorStop(offset,`rgba(${color},${gain*fade*alpha})`);
+      spot.addColorStop(offset,`rgba(${color},${gain*strength*alpha})`);
     }
     ctx.fillStyle=spot;
     ctx.fillRect(x-r,y-r,r*2,r*2);
@@ -376,6 +370,13 @@ function drawSolarDisc(ctx,radius,{rgb,haze,opacity}) {
   ctx.restore();
 }
 
+// One sunlit outline for both the Canvas sky and the SVG forecast.
+function lunarDiscPath(fraction,radius,cx=0,cy=0) {
+  const terminator=radius*(1-2*fraction);
+  const edge=Math.abs(terminator)<.01 ? 'L' : `A${Math.abs(terminator)} ${radius} 0 0 ${terminator<0?1:0}`;
+  return `M${cx} ${cy-radius} A${radius} ${radius} 0 0 1 ${cx} ${cy+radius} ${edge} ${cx} ${cy-radius}Z`;
+}
+
 function drawLunarDisc(ctx, rotation, fraction, radius, {rgb,glow}) {
   // Only the sunlit part is painted. The dark side blends into the sky.
   ctx.rotate(rotation);
@@ -383,21 +384,16 @@ function drawLunarDisc(ctx, rotation, fraction, radius, {rgb,glow}) {
   lit.addColorStop(0,`rgb(${rgb.join(',')})`);
   lit.addColorStop(.78,`rgb(${rgb.map(c=>c*.96).join(',')})`);
   lit.addColorStop(1,`rgb(${rgb.map(c=>c*.86).join(',')})`);
-  const half=Math.PI/2, terminator=radius*(1-2*fraction);
-  ctx.beginPath();
-  ctx.arc(0,0,radius,-half,half);
-  if (Math.abs(terminator)<.01) ctx.lineTo(0,-radius);
-  else ctx.ellipse(0,0,Math.abs(terminator),radius,0,half,-half,terminator>0);
-  ctx.closePath();
+  const outline=new Path2D(lunarDiscPath(fraction,radius));
   // Blur the illuminated silhouette itself so the dark limb stays dark.
   ctx.save();
   const transform = ctx.getTransform();
   ctx.shadowBlur = radius*.62*Math.hypot(transform.a,transform.b);
   ctx.shadowColor = `rgba(202,225,255,${.6*Math.sqrt(glow)})`;
   ctx.fillStyle=lit;
-  ctx.fill();
+  ctx.fill(outline);
   ctx.restore();
-  ctx.clip();
+  ctx.clip(outline);
   ctx.scale(radius/16,radius/16);
   for (const [x,y,r] of [[6,-6,4],[-4,-5,5],[2,-1,3],[-7,3,3],[9,5,2],[-2,8,2]]) {
     const sea=ctx.createRadialGradient(x,y,0,x,y,r);
@@ -494,10 +490,7 @@ function updateSky(current, location, forecast) {
   const transmission = (1-clamp(cover))**1.35;
   const wet = rain || snow || storm;
   const clarity=skyClarity(cover,lowCloud,midCloud,highCloud,wet);
-  const city = document.getElementById('city');
-  const today = document.getElementById('today-range');
-  const toolbar = document.querySelector('.toolbar');
-  let astronomy, astronomyMinute, twilight, twilightLayer, topY, obstacles;
+  let astronomy, astronomyMinute, twilight, twilightLayer;
   let celestialWidth=0, celestialHeight=0, celestialScale=0;
 
   function resizeCelestial() {
@@ -512,22 +505,6 @@ function updateSky(current, location, forecast) {
       celestialCanvas.height=Math.round(h*scale);
       celestialContext.setTransform(scale,0,0,scale,0,0);
     }
-    const bounds=celestialCanvas.getBoundingClientRect();
-    const label=(today.hidden ? city : today).getBoundingClientRect();
-    const controls=toolbar.getBoundingClientRect();
-    const readings=document.querySelectorAll('.hero-location p:not(:empty),.current-reading-meta > *,#temperature,#condition,#hero-icon svg,#feels span,#today-stats .stat > *');
-    const range=document.createRange();
-    obstacles=[label,controls,city.getBoundingClientRect()];
-    for (const reading of readings) {
-      if (reading.matches('p')) {
-        range.selectNodeContents(reading);
-        obstacles.push(...range.getClientRects());
-      } else obstacles.push(reading.getBoundingClientRect());
-    }
-    obstacles=obstacles.filter(r=>r.width && r.height).map(r=>({
-      left:r.left-bounds.left,right:r.right-bounds.left,top:r.top-bounds.top,bottom:r.bottom-bounds.top
-    }));
-    topY=controls.top-bounds.top+controls.height/2;
     if (astronomy) drawSunAndMoon(astronomy);
   }
 
@@ -537,6 +514,8 @@ function updateSky(current, location, forecast) {
     if (minute !== astronomyMinute) {
       astronomyMinute = minute;
       astronomy=skyBodies(now,latitude,longitude);
+      celestialCanvas.astronomy=astronomy;
+      celestialCanvas.dispatchEvent(new Event('skychange'));
       const {sun,noon}=astronomy;
       const sunAltitude = degrees(sun.altitude);
       const daylight = clamp((sunAltitude+10)/14);
@@ -573,9 +552,9 @@ function updateSky(current, location, forecast) {
     const ctx=celestialContext, width=celestialWidth, height=celestialHeight;
     if (!width || !height) return;
     ctx.clearRect(0,0,width,height);
-    const bodies=skyLayout(astronomy,width,height,topY,obstacles,clarity,visibility);
+    const bodies=skyLayout(astronomy,width,height,clarity,visibility);
     drawSkyTracks(ctx,bodies,width,height);
-    drawLensFlare(ctx,bodies,width,height,obstacles);
+    drawLensFlare(ctx,bodies,width,height);
     drawSkyBodies(ctx,astronomy,bodies);
   }
 
@@ -657,7 +636,7 @@ function updateSky(current, location, forecast) {
     resizeCelestial();
     if (motion.matches) paint(1000);
   });
-  for (const element of [celestialCanvas,city,today,toolbar,document.getElementById('today-stats')]) heroObserver.observe(element);
+  heroObserver.observe(celestialCanvas);
   window.addEventListener('resize',resizeSky);
   document.addEventListener('visibilitychange',updatePlayback);
   motion.addEventListener('change',updatePlayback);
