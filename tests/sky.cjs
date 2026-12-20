@@ -50,13 +50,32 @@ assert.equal(noon.stars,0);
 assert.ok(palette(clear,-20,1).top[2]>night.top[2]);
 const moonlit=palette(clear,-27,.8);
 for (const color of [moonlit.top,moonlit.horizon,moonlit.base]) {
-  assert.ok(Math.max(...color)<=25 && Math.max(...color)-Math.min(...color)<=6);
+  assert.ok(Math.min(...color)>=10 && Math.max(...color)<=40,'retain detail without a bright blue cast');
+  assert.ok(Math.max(...color)-Math.min(...color)<=11);
 }
+assert.ok(Math.min(...night.top)>=7 && night.horizon[1]-night.top[1]>=10,'moonless sky retains a subtle gradient');
 assert.ok(palette(clear,-6).top[2]>moonlit.top[2]+40,'blue light fades after twilight');
 assert.ok(palette(cloud,-27).horizon[0]>moonlit.horizon[0],'cloudy sky retains scattered light');
 assert.ok(noon.top[2]-noon.top[0]>cloudy.top[2]-cloudy.top[0]);
 assert.ok(palette(clear,3).horizon[0]>noon.horizon[0]);
 assert.ok(palette(scene({weather_code:95}),40).top[1]<cloudy.top[1]);
+const deck=code=>scene({weather_code:code,cloud_cover:100},{time:[]});
+const brightness=color=>color.reduce((sum,v)=>sum+v,0)/3;
+const darkSky=code=>brightness(palette(deck(code),-20).horizon);
+assert.ok(darkSky(45)>darkSky(3) && darkSky(73)>darkSky(3),'fog and snow scatter light');
+assert.ok(darkSky(51)>darkSky(65) && darkSky(65)>darkSky(95),'heavier rain and storm clouds darken the sky');
+for (const code of [3,45,51,65,73,95]) {
+  const weather=deck(code);
+  assert.ok(brightness(palette(weather,45).top)>brightness(palette(weather,8).top));
+  const before=palette(weather,-3.01), after=palette(weather,-2.99);
+  assert.ok(Math.abs(before.daylight-after.daylight)<.003);
+  for (const key of ['top','horizon','shadow','rim']) {
+    assert.ok(before[key].every((value,i)=>Math.abs(value-after[key][i])<=2));
+  }
+}
+assert.ok(brightness(palette(cloud,45).rim)>brightness(palette(dim,45).rim),'higher irradiance brightens cloud edges');
+assert.deepEqual(palette(cloud,-20),palette(dim,-20),'daytime irradiance does not affect the night sky');
+console.log('Weather-specific sky brightness and twilight transitions passed');
 const noise=ctx.skyNoise(739);
 for (const f of [4,16,256]) {
   assert.ok(Math.abs(noise(.42,3.1,f)-noise(f+.42,3.1,f))<1e-10);

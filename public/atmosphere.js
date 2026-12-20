@@ -44,40 +44,67 @@ function skyWeather(current,hourly) {
 }
 
 function skyPalette(weather,altitude,moonlight,dawn,twilight) {
-  const {storm,snow,rain,haze,dim,low,mid,cover}=weather;
+  const {storm,snow,rain,haze,dim,low,mid,cover,strength,wet}=weather;
   const mix=(a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));
-  const daylight=smoothSkyFade(altitude,-9,8);
-  const noon=smoothSkyFade(altitude,2,48);
+  const daylight=smoothSkyFade(altitude,-10,7);
+  const noon=smoothSkyFade(altitude,0,45);
   const shade=Math.min(1,.68*dim+.2*low+.12*mid+(rain ? .28 : 0));
   const muted=Math.max(shade,haze*.87);
-  let top=mix([49,87,151],[3,93,179],noon);
-  let horizon=mix([133,167,199],[97,191,246],noon);
-  top=mix(top,[84,102,124],muted);
-  horizon=mix(horizon,[162,178,189],muted);
-  if (snow) {top=[95,121,151]; horizon=[196,214,226];}
-  else if (storm) {top=[31,41,65]; horizon=[86,100,122];}
-  else if (rain) {top=mix([57,83,106],[26,46,69],weather.strength); horizon=[113,140,157];}
-  else if (haze>.5) {
-    top=mix(top,[113,129,143],(haze-.5)*2);
-    horizon=mix(horizon,[184,192,193],(haze-.5)*2);
+
+  // Diffuse sky light still varies with solar elevation under a closed cloud deck.
+  const diffuse=noon*(1-.58*dim);
+  let top=mix(mix([49,87,151],[3,93,179],noon),mix([62,73,90],[109,127,143],diffuse),muted);
+  let horizon=mix(mix([133,167,199],[97,191,246],noon),mix([124,137,151],[184,197,205],diffuse),muted);
+  if (storm) {
+    top=mix([21,27,40],[47,58,77],diffuse);
+    horizon=mix([59,69,84],[103,121,138],diffuse);
+  } else if (snow) {
+    top=mix([78,92,113],[123,145,165],diffuse);
+    horizon=mix([157,172,188],[212,224,230],diffuse);
+  } else if (rain) {
+    top=mix(mix([42,58,72],[23,33,47],strength),[83,103,116],diffuse*.75);
+    horizon=mix([95,113,129],[156,175,182],diffuse);
+  } else {
+    const veil=smoothSkyFade(haze,.46,1);
+    top=mix(top,mix([86,94,103],[144,151,157],noon),veil*.91);
+    horizon=mix(horizon,mix([143,152,159],[200,203,199],noon),veil);
   }
-  // Clear darkness is nearly neutral. Keep most moonlight close to the disc;
-  // mist and low cloud scatter more light back toward the observer.
-  const nightTop=mix([2,3,5],[6,8,11],moonlight);
-  const nightEdge=mix([10,11,14],[19,21,25],moonlight);
-  top=mix(mix(nightTop,[19,22,27],muted),top,daylight);
-  horizon=mix(mix(nightEdge,[45,46,50],muted),horizon,daylight);
-  const blueHour=smoothSkyFade(altitude,-16,-5)*(1-smoothSkyFade(altitude,-5,6))*(1-.83*muted);
-  top=mix(top,[38,54,114],blueHour);
-  horizon=mix(horizon,dawn?[169,132,161]:[164,101,139],blueHour);
-  const amber=smoothSkyFade(altitude,-7,1)*(1-smoothSkyFade(altitude,1,19))*(1-muted);
+
+  // Keep moonlight local on clear nights. Fog and snow scatter light more
+  // broadly, while dense rain and thunderheads suppress it.
+  const nightTop=mix([8,10,14],[16,19,24],moonlight);
+  const nightEdge=mix([19,22,27],[30,34,41],moonlight);
+  let cloudTop=[23,26,31], cloudEdge=[49,51,55];
+  if (storm) {
+    cloudTop=[11,14,20]; cloudEdge=[27,31,40];
+  } else if (snow) {
+    cloudTop=[30,35,42]; cloudEdge=[74,79,85];
+  } else if (rain) {
+    cloudTop=mix([23,27,32],[14,18,24],strength);
+    cloudEdge=mix([51,55,60],[34,39,47],strength);
+  } else {
+    const veil=smoothSkyFade(haze,.62,1);
+    cloudTop=mix(cloudTop,[40,41,42],veil);
+    cloudEdge=mix(cloudEdge,[83,80,75],veil);
+  }
+  // Night scattering depends on the cloud deck, not the last daytime radiation sample.
+  const scatter=Math.max(.87*haze,.64*cover+.26*low+.10*mid);
+  top=mix(mix(nightTop,cloudTop,scatter),top,daylight);
+  horizon=mix(mix(nightEdge,cloudEdge,scatter),horizon,daylight);
+  const open=(1-muted)*(wet ? .12 : 1);
+  const blueHour=smoothSkyFade(altitude,-16,-5)*(1-smoothSkyFade(altitude,-5,6))*open;
+  top=mix(top,[34,50,98],blueHour);
+  horizon=mix(horizon,dawn?[123,122,158]:[113,93,134],blueHour);
+  const amber=smoothSkyFade(altitude,-7,1)*(1-smoothSkyFade(altitude,1,19))*open;
   horizon=mix(horizon,dawn?[255,190,134]:[255,150,95],.6*amber);
-  const shadow=mix([15,17,22],storm?[29,40,60]:rain?[51,71,87]:[85,113,143],daylight);
-  let rim=mix([52,57,65],storm?[102,119,144]:rain?[143,168,182]:[244,250,255],daylight);
-  rim=mix(rim,dawn?[255,202,151]:[255,159,107],Math.min(1,twilight*1.7+amber*.55));
+
+  const shadow=mix(mix([15,18,22],cloudTop,.68),mix(top,[69,91,113],.18),daylight);
+  const cloudLight=mix(horizon,[244,250,255],(.52+.37*noon)*(1-.73*shade));
+  let rim=mix(mix(cloudEdge,[93,99,109],.18+moonlight*.35),cloudLight,daylight);
+  rim=mix(rim,dawn?[255,202,151]:[255,159,107],Math.min(1,twilight*1.45+amber*.5));
   const stars=(1-smoothSkyFade(altitude,-14,-5))*(1-cover)**1.7*(1-haze)*(1-.55*moonlight);
-  const base=mix([9,11,15],[32,60,91],smoothSkyFade(altitude,-16,0));
-  return {top,horizon,base,shadow,rim,stars};
+  const base=mix([13,16,21],[32,60,91],smoothSkyFade(altitude,-16,0));
+  return {top,horizon,base,shadow,rim,stars,daylight};
 }
 
 // Broad scattered light sits behind the clouds. The sharp disc stays in the hero.
@@ -134,14 +161,18 @@ function cloudBank(amount,high,seed) {
     }
     density[y*w+x]=field;
   }
-  function light({rim,shadow},dawn,haze) {
-    const threshold=.29-.58*amount, direction=dawn?-1:1;
+  function light({rim,shadow},lightProgress,altitude,haze) {
+    const threshold=.29-.58*amount;
+    // The lit side travels across a bank instead of flipping at noon.
+    const dx=Math.round(8*(2*lightProgress-1));
+    const dy=Math.round(4-12*smoothSkyFade(altitude,-2,25));
     const contrast=1-.57*smoothSkyFade(amount,.66,1);
     for (let y=0;y<h;y++) {
       const fade=1-smoothSkyFade(y/h,.48,1);
+      const row=Math.min(h-1,Math.max(0,y+dy))*w;
       for (let x=0;x<w;x++) {
         const i=y*w+x, d=density[i];
-        const edge=d-density[Math.max(0,y-8)*w+(x+direction*7+w)%w];
+        const edge=d-density[row+(x+dx+w)%w];
         const depth=smoothSkyFade(d,threshold-.1,threshold+.25);
         const brightness=Math.max(0,Math.min(1,.76-.5*depth+edge*2.5*contrast));
         const alpha=smoothSkyFade(d,threshold-.105,threshold+.05)*fade;

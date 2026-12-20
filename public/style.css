@@ -284,16 +284,16 @@ main>.toolbar{
 html{background:#0c1828}
 body{
   min-height:100svh;color:var(--primary);font-variant-numeric:tabular-nums;
-  background:radial-gradient(ellipse at 50% 0,#1c3a53 0,transparent 540px),#0c1828;
-  --sky-opacity:.85;--panel-tint:#102b423d
+  --sky-day:1;--sky-opacity:.85;--panel-tint:#102b423d;
+  background:radial-gradient(ellipse at 50% 0,rgba(28,58,83,var(--sky-day)),transparent 540px),
+    linear-gradient(rgba(12,24,40,var(--sky-day)),rgba(12,24,40,var(--sky-day))),#0d1015
 }
 body[data-sky=snow]{
-  --sky-opacity:.67;--panel-tint:#102b4259;--secondary:#e2edf8;--caption:#c8daea;
+  --panel-tint:#102b4259;--secondary:#e2edf8;--caption:#c8daea;
   --glass:#102b4759;--rain-text:#9de7ff
 }
 body[data-sky=night]{
-  background:#090b0f;
-  --sky-opacity:1;--panel-tint:#a7bdd00e;--glass:#adccef13
+  --panel-tint:#a7bdd00e;--glass:#adccef13
 }
 button,select,input{font-family:inherit;font-variant-numeric:inherit}
 button:focus-visible,summary:focus-visible,select:focus-visible{

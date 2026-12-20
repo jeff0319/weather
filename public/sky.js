@@ -87,10 +87,12 @@ function skyElevation(altitude,peak) {
   return Math.max(0,Math.min(1,Math.sin(altitude)/Math.max(.01,Math.sin(peak))));
 }
 
+const trackX=progress=>.20+.72*progress;
+
 function skyPoint(body, peak, width, height, top) {
   const altitude=skyElevation(body.altitude,peak);
   const horizon=height-21;
-  return {x:width*(.20+.72*body.progress),y:horizon-(horizon-top)*altitude};
+  return {x:width*trackX(body.progress),y:horizon-(horizon-top)*altitude};
 }
 
 // Both renderers start with a right-lit disc in screen coordinates (y down).
@@ -206,21 +208,22 @@ function twilightIntensity(altitude, score, lowCloud, wet) {
 }
 
 // Build the bands of twilight once per minute. High clouds catch the last warm light.
-function twilightSky(dawn, highCloud) {
+function twilightSky(dawn, highCloud, progress, heroWidth, skyWidth) {
   const layer = document.createElement('canvas');
   layer.width=800;
   layer.height=360;
   const sky=layer.getContext('2d');
   const wash=sky.createLinearGradient(0,0,0,360);
   const stops=dawn
-    ? ['#424e94','#9574ae','#ff9089','#ffbb74','#cc6a9597','#9378a400']
-    : ['#292b6d','#744394','#ed4d74','#ff853e','#bf4d81aa','#65488a00'];
+    ? ['#43578b','#877fa5','#dd968e','#ffbf80','#c17f8397','#9378a400']
+    : ['#263864','#6d5685','#d96168','#ff944f','#af5967aa','#65488a00'];
   [0,.23,.39,.49,.63,1].forEach((offset,i)=>wash.addColorStop(offset,stops[i]));
   sky.fillStyle=wash;
   sky.fillRect(0,0,800,360);
-  const sunX=dawn ? 170 : 630;
+  // The track is inside the centered hero, while the background is full-width.
+  const sunX=layer.width*(.5+(trackX(progress)-.5)*heroWidth/skyWidth);
   sky.translate(sunX,173);
-  sky.scale(1,.34);
+  sky.scale(Math.min(1,720/skyWidth),.34);
   const light=sky.createRadialGradient(0,0,0,0,0,340);
   light.addColorStop(0,'#ffdf9cca');
   light.addColorStop(.48,'#ffab6b66');
@@ -510,8 +513,10 @@ function updateSky(current, location, forecast) {
     cloudBank(Math.max(low,.77*mid,cover*(1-.7*high),wet ? .72 : 0),false,294)
   ].filter(Boolean);
   let frame, minuteTimer, width, height, last=0, stopped=false;
+  const staticSky=()=>motion.matches || (!wet && (!clouds.length || !drift));
   const degrees = radians => radians*180/Math.PI;
   let astronomy, astronomyMinute, twilight, twilightLayer, palette, waitingForMap=false;
+  let dawn, sunProgress;
   let celestialWidth=0, celestialHeight=0, celestialScale=0;
 
   function resizeCelestial() {
@@ -539,25 +544,30 @@ function updateSky(current, location, forecast) {
       celestialCanvas.dispatchEvent(new Event('skychange'));
       const {sun,noon}=astronomy;
       const sunAltitude = degrees(sun.altitude);
-      document.body.dataset.sky=sunAltitude < -3 ? 'night' : mode;
       const nearest = twilightEvents.reduce((best,event) =>
         !best || Math.abs(event.date-now.getTime()) < Math.abs(best.date-now.getTime()) ? event : best,null);
       const event = nearest && Math.abs(nearest.date-now.getTime()) < 2*3600000 ? nearest : null;
-      const dawn=event ? event.kind==='sunrise' : now<noon;
+      dawn=event ? event.kind==='sunrise' : now<noon;
+      sunProgress=astronomy.solar?.samples[astronomy.solar.index].progress ?? (dawn ? 0 : 1);
       const fallback=(1-low)**1.4*(1-.55*mid)*(.55+.45*high);
       twilight=twilightIntensity(sunAltitude,event?.score ?? fallback,low,wet)*
         (1-.85*haze)*(.25+.75*smoothSkyFade(sunAltitude,-8,-1));
-      twilightLayer=twilight>.015 ? twilightSky(dawn,high) : null;
       const moonlight=clarity*astronomy.illumination.fraction*Math.max(0,Math.sin(astronomy.moon.altitude));
       palette=skyPalette(weather,sunAltitude,moonlight,dawn,twilight);
+      document.body.dataset.sky=sunAltitude < -3 ? 'night' : mode;
+      document.body.style.setProperty('--sky-day',palette.daylight);
+      document.body.style.setProperty('--sky-opacity',1-palette.daylight*(snow ? .33 : .15));
       canvas.style.background=skyBackground(palette,[],0);
-      for (const bank of clouds) bank.light(palette,dawn,haze);
+      const moonProgress=astronomy.lunar?.samples[astronomy.lunar.index].progress ?? .5;
+      const nightDirection=.5+(moonProgress-.5)*moonlight;
+      const lightProgress=nightDirection+(sunProgress-nightDirection)*smoothSkyFade(sunAltitude,-12,-3);
+      for (const bank of clouds) bank.light(palette,lightProgress,sunAltitude,haze);
       drawSunAndMoon(astronomy);
     }
     if (twilightLayer) {
       ctx.save();
       ctx.globalAlpha=Math.pow(twilight,.8);
-      const extent=Math.max(300,(celestialHeight-25)*2.1);
+      const extent=(celestialHeight-21)*twilightLayer.height/173;
       ctx.drawImage(twilightLayer,0,0,width,extent);
       ctx.restore();
     }
@@ -575,6 +585,8 @@ function updateSky(current, location, forecast) {
     if (!width || !height) return;
     ctx.clearRect(0,0,width,height);
     const bodies=skyLayout(astronomy,width,height,clarity,visibility,sunlight);
+    twilightLayer=twilight>.015 && canvas.clientWidth
+      ? twilightSky(dawn,high,sunProgress,width,canvas.clientWidth) : null;
     canvas.style.background=skyBackground(palette,bodies,width);
     if (!lunarMap && !waitingForMap && bodies.some(body=>!body.solar && body.light.opacity)) {
       waitingForMap=true;
@@ -593,18 +605,19 @@ function updateSky(current, location, forecast) {
     drawCelestialSky();
     for (const bank of clouds) bank.draw(ctx,width,height,t,drift*Math.min(7,.6+.55*wind));
     if (storm && !motion.matches) {
-      const phase = t%12;
-      if (phase < .8) {
-        ctx.globalAlpha = .52*(1-phase/.8);
-        ctx.fillStyle = '#b3c8ff66';
+      // Brief, localized illumination inside the cloud deck.
+      const phase=t%12;
+      if (phase<.8) {
+        const x=width*(.5+.3*Math.cos(Math.floor(t/12)*2.4));
+        const flash=ctx.createRadialGradient(x,35,0,x,35,Math.min(370,width*.78));
+        flash.addColorStop(0,'#d8e4ff65');
+        flash.addColorStop(.38,'#a5c1ff37');
+        flash.addColorStop(1,'#93acff00');
+        ctx.save();
+        ctx.globalAlpha=smoothSkyFade(phase,0,.12)*(1-smoothSkyFade(phase,.12,.8));
+        ctx.fillStyle=flash;
         ctx.fillRect(0,0,width,height);
-        ctx.strokeStyle = '#e9efff';
-        ctx.beginPath();
-        const x = width*.68;
-        ctx.moveTo(x,0);
-        for (const [dx,y] of [[-22,42],[-16,39],[-41,76],[-25,71],[-57,126]]) ctx.lineTo(x+dx,y);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
+        ctx.restore();
       }
     }
     if (wet) {
@@ -655,14 +668,14 @@ function updateSky(current, location, forecast) {
     cancelAnimationFrame(frame);
     clearTimeout(minuteTimer);
     if (document.hidden) return;
-    if (motion.matches || (!wet && (!clouds.length || !drift))) {
+    if (staticSky()) {
       paint(1000);
       minuteTimer=setTimeout(updatePlayback,60000-Date.now()%60000);
     } else frame = requestAnimationFrame(animate);
   }
   const heroObserver = new ResizeObserver(() => {
     resizeCelestial();
-    if (motion.matches) paint(1000);
+    if (staticSky()) paint(1000);
   });
   heroObserver.observe(celestialCanvas);
   window.addEventListener('resize',resizeSky);
