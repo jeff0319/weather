@@ -80,48 +80,12 @@ function skyPassage(now, latitude, longitude, day) {
   return {index:past.length,samples:samples.map(p=>({...p,progress:(p.time-rise)/(set-rise)}))};
 }
 
-// Horizontal progress stays continuous even when azimuth wraps near the zenith.
-function skyPoint(body, peak, width, height, title) {
-  // Vertical component of the direction vector gives a rounded zenith.
-  const altitude = Math.max(0,Math.min(1,Math.sin(body.altitude)/Math.max(.01,Math.sin(peak))));
-  const horizon = height-25;
-  const y = horizon - (horizon-title.y)*altitude;
-  if (Number.isFinite(body.progress)) {
-    const center=Math.max(title.left,Math.min(title.right,width/2));
-    const x=width*(.1+.8*body.progress)+(center-width/2)*Math.sin(Math.PI*body.progress);
-    return {x,y};
-  }
-  const azimuthX = width*(.5+.36*Math.sin(body.azimuth));
-  // Ease the highest part of the arc into the gap between the title and controls.
-  const mix = Math.max(0,Math.min(1,(title.y+48-y)/32));
-  const x = azimuthX + (Math.max(title.left,Math.min(title.right,azimuthX))-azimuthX)*mix*mix*(3-2*mix);
-  return {x,y};
-}
-
-// Keep the apparent height, shifting sideways first when a reading is in the way.
-function clearSkyPoint(point, width, height, obstacles, radius) {
-  let best = point, cost = Infinity;
-  for (let dy=-36;dy<=36;dy+=3) {
-    const y=point.y+dy;
-    if (y<radius+8 || y>height-radius-7) continue;
-    for (let dx=-96;dx<=96;dx+=3) {
-      const x=point.x+dx;
-      let distance=dx*dx+dy*dy*4;
-      if (x<radius+4 || x>width-radius-4 || distance>=cost) continue;
-      for (const rect of obstacles) {
-        const gapX=Math.max(0,rect.left-x,x-rect.right);
-        const gapY=Math.max(0,rect.top-y,y-rect.bottom);
-        distance+=100*Math.max(0,radius+6-Math.sqrt(gapX*gapX+gapY*gapY))**2;
-        if (distance>=cost) break;
-      }
-      if (distance<cost) {
-        best={x,y};
-        cost=distance;
-        if (!cost) return best;
-      }
-    }
-  }
-  return best;
+// Time maps linearly across the same span at every width. The track and
+// the body share this projection regardless of the text or icons in front.
+function skyPoint(body, peak, width, height, top) {
+  const altitude=Math.max(0,Math.min(1,Math.sin(body.altitude)/Math.max(.01,Math.sin(peak))));
+  const horizon=height-25;
+  return {x:width*(.16+.8*body.progress),y:horizon-(horizon-top)*altitude};
 }
 
 // Both renderers start with a right-lit disc in screen coordinates (y down).
@@ -159,46 +123,41 @@ function skyRadii({sun,moon},width) {
   return {solar:scale*sun.angularRadius,lunar:scale*moon.angularRadius};
 }
 
-function skyLayout(astronomy,width,height,title,obstacles,clarity=1,visibility=24000) {
+function skyLayout(astronomy,width,height,topY,obstacles,clarity=1,visibility=24000) {
   const radii=skyRadii(astronomy,width);
-  const occupied=obstacles.slice(), bodies=[];
+  const bodies=[];
   for (const key of ['solar','lunar']) {
     const passage=astronomy[key];
     if (!passage) continue;
     const solar=key==='solar', radius=radii[key];
     const peak=solar ? astronomy.peak : Math.PI/2;
     // Reserve a little space between the two arcs near the zenith.
-    const top=solar ? title : {...title,y:title.y+16};
-    const point=skyPoint(passage.samples[passage.index],peak,width,height,top);
-    const center=clearSkyPoint(point,width,height,occupied,radius);
-    const {x,y}=center;
-    occupied.push({left:x-radius,right:x+radius,top:y-radius,bottom:y+radius});
+    const top=topY+(solar ? 0 : 16);
+    const center=skyPoint(passage.samples[passage.index],peak,width,height,top);
     const light=skyLight(astronomy,solar,clarity,visibility);
+    // Only dim the light behind labels. Moving a disc would distort its path.
+    let contrast=1;
+    for (const box of obstacles) {
+      const distance=Math.hypot(Math.max(box.left-center.x,0,center.x-box.right),
+        Math.max(box.top-center.y,0,center.y-box.bottom));
+      contrast=Math.min(contrast,smoothSkyFade(distance,0,radius+5));
+    }
+    light.opacity*=.22+.78*contrast;
     bodies.push({solar,passage,peak,top,center,radius,light});
   }
   return bodies;
 }
 
-function drawSkyTrack(ctx, passage, peak, width, height, title, center, day) {
+function drawSkyTrack(ctx,passage,peak,width,height,top,day) {
   const {samples,index}=passage;
-  const points=samples.map(sample=>skyPoint(sample,peak,width,height,title));
-  const current=points[index];
-  // Apply the disc's layout correction to the arc as a whole, not to individual
-  // samples. Otherwise each nearby label would put a kink in the line.
-  const origin=current.x, dx=center.x-origin, dy=center.y-current.y;
-  const spread=Math.max(96,Math.abs(dx)*1.2);
-  for (const point of points) {
-    const distance=(point.x-origin)/spread;
-    const influence=Math.exp(-distance*distance);
-    point.x+=dx*influence;
-    point.y+=dy*influence;
-  }
+  const points=samples.map(sample=>skyPoint(sample,peak,width,height,top));
+  const center=points[index];
   ctx.save();
   const color=day ? '#ffdf91' : '#b9e4ff';
   const fade=ctx.createLinearGradient(points[0].x,0,points.at(-1).x,0);
   fade.addColorStop(0,color+'00');
-  fade.addColorStop(.13,color);
-  fade.addColorStop(.87,color);
+  fade.addColorStop(.09,color);
+  fade.addColorStop(.91,color);
   fade.addColorStop(1,color+'00');
   ctx.strokeStyle=fade;
   ctx.lineWidth=1;
@@ -216,16 +175,14 @@ function drawSkyTrack(ctx, passage, peak, width, height, title, center, day) {
   ctx.restore();
 }
 
-function drawSkyTracks(ctx,bodies,width,height,obstacles) {
-  for (const {passage,peak,top,center,solar} of bodies) {
-    drawSkyTrack(ctx,passage,peak,width,height,top,center,solar);
+function drawSkyTracks(ctx,bodies,width,height) {
+  for (const {passage,peak,top,solar} of bodies) {
+    drawSkyTrack(ctx,passage,peak,width,height,top,solar);
   }
-  // Fade the lines only where a visible disc covers them. In overcast weather
-  // the solid and dotted sections must still meet without a circular gap.
+  // Text already sits above the canvas. Erasing its bounding boxes broke
+  // the arc when labels reflowed or adjacent boxes overlapped on small screens.
   ctx.save();
   ctx.globalCompositeOperation='destination-out';
-  ctx.globalAlpha=.74;
-  for (const r of obstacles) ctx.fillRect(r.left-2,r.top-2,r.right-r.left+4,r.bottom-r.top+4);
   for (const {center,radius,light} of bodies) {
     if (!light.opacity) continue;
     ctx.globalAlpha=light.opacity;
@@ -540,7 +497,7 @@ function updateSky(current, location, forecast) {
   const city = document.getElementById('city');
   const today = document.getElementById('today-range');
   const toolbar = document.querySelector('.toolbar');
-  let astronomy, astronomyMinute, twilight, twilightLayer, title, obstacles;
+  let astronomy, astronomyMinute, twilight, twilightLayer, topY, obstacles;
   let celestialWidth=0, celestialHeight=0, celestialScale=0;
 
   function resizeCelestial() {
@@ -570,10 +527,7 @@ function updateSky(current, location, forecast) {
     obstacles=obstacles.filter(r=>r.width && r.height).map(r=>({
       left:r.left-bounds.left,right:r.right-bounds.left,top:r.top-bounds.top,bottom:r.bottom-bounds.top
     }));
-    const left=label.right-bounds.left+24, right=controls.left-bounds.left-24;
-    title = left<=right
-      ? {left,right,y:controls.top-bounds.top+controls.height/2}
-      : {left:w*.56,right:w*.86,y:Math.max(label.bottom,controls.bottom)-bounds.top+20};
+    topY=controls.top-bounds.top+controls.height/2;
     if (astronomy) drawSunAndMoon(astronomy);
   }
 
@@ -619,8 +573,8 @@ function updateSky(current, location, forecast) {
     const ctx=celestialContext, width=celestialWidth, height=celestialHeight;
     if (!width || !height) return;
     ctx.clearRect(0,0,width,height);
-    const bodies=skyLayout(astronomy,width,height,title,obstacles,clarity,visibility);
-    drawSkyTracks(ctx,bodies,width,height,obstacles);
+    const bodies=skyLayout(astronomy,width,height,topY,obstacles,clarity,visibility);
+    drawSkyTracks(ctx,bodies,width,height);
     drawLensFlare(ctx,bodies,width,height,obstacles);
     drawSkyBodies(ctx,astronomy,bodies);
   }

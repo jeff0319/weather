@@ -5,23 +5,26 @@ vm.runInContext(fs.readFileSync('public/composite.js','utf8'),ctx);
 const nanjing = new ctx.Astronomy.Observer(32.06,118.78,0);
 const winterNoon = ctx.skyBodies(new Date('2026-12-19T04:00Z'),32.06,118.78).noon;
 const winterSun = ctx.skyPosition(winterNoon,nanjing,'Sun');
-const titleGap = {left:210,right:260,y:34};
-const noonPoint = ctx.skyPoint(winterSun,winterSun.altitude,362,180,titleGap);
-assert.equal(noonPoint.y,titleGap.y);
-assert.ok(noonPoint.x>=titleGap.left && noonPoint.x<=titleGap.right);
-const horizonPoint = ctx.skyPoint({altitude:0,azimuth:-1},winterSun.altitude,362,180,titleGap);
+const trackTop=34;
+const noonPoint=ctx.skyPoint({...winterSun,progress:.5},winterSun.altitude,362,180,trackTop);
+assert.equal(noonPoint.y,trackTop);
+assert.equal(noonPoint.x,362*.56);
+const horizonPoint=ctx.skyPoint({altitude:0,progress:0},winterSun.altitude,362,180,trackTop);
 assert.equal(horizonPoint.y,155);
-const windLabel = {left:0,right:106,top:146,bottom:163};
-const shifted = ctx.clearSkyPoint(horizonPoint,362,180,[windLabel],14);
-assert.ok(shifted.x>=windLabel.right+14);
-assert.equal(shifted.y,horizonPoint.y);
+const winterSky=ctx.skyBodies(winterNoon,32.06,118.78);
+for (const width of [292,312,332,362,412,520]) {
+  const normal=ctx.skyLayout(winterSky,width,180,trackTop,[])[0];
+  const covered=ctx.skyLayout(winterSky,width,180,trackTop,[{left:0,right:width,top:0,bottom:180}])[0];
+  assert.deepEqual(covered.center,normal.center);
+  assert.ok(covered.light.opacity<normal.light.opacity);
+}
 assert.equal(ctx.twilightIntensity(30,1,0,false),0);
 assert.equal(ctx.twilightIntensity(-12,1,0,false),0);
 const clearGlow = ctx.twilightIntensity(-2,.9,0,false);
 assert.ok(clearGlow>.8);
 assert.ok(ctx.twilightIntensity(-2,.9,1,true)<clearGlow*.05);
 assert.ok(ctx.twilightIntensity(-2,.2,0,false)<clearGlow);
-console.log('Winter sun reaches the city row, avoids readings, and twilight follows weather');
+console.log('Winter sun reaches the city row, dims behind readings, and twilight follows weather');
 
 const lunarMidnight=new Date('2026-12-25T00:00:00+08:00');
 for (const [now,day] of [[winterNoon,true],[lunarMidnight,false]]) {
@@ -36,19 +39,23 @@ for (const [now,day] of [[winterNoon,true],[lunarMidnight,false]]) {
     assert.ok(Math.abs(position(new Date(end.time)).clearance)<.001);
   }
   const peak=day ? winterSun.altitude : Math.PI/2;
-  const center=ctx.skyPoint(samples[index],peak,362,180,titleGap);
+  const center=ctx.skyPoint(samples[index],peak,362,180,trackTop);
   const paths=[];
   const canvas={
     globalAlpha:1,save(){},restore(){},beginPath(){},stroke(){},setLineDash(){},
     createLinearGradient:()=>({addColorStop(){}}),
     moveTo(x,y){paths.push([[x,y]]);},lineTo(x,y){paths.at(-1).push([x,y]);},
   };
-  center.x+=12;
-  ctx.drawSkyTrack(canvas,passage,peak,362,180,titleGap,center,day);
+  ctx.drawSkyTrack(canvas,passage,peak,362,180,trackTop,day);
   assert.equal(paths.length,2);
   for (const path of paths) {
     assert.deepEqual(path[0],[center.x,center.y]);
     assert.ok(path.flat().every(Number.isFinite));
+    const direction=path===paths[0]?-1:1;
+    path.forEach((coords,i)=>{
+      const p=ctx.skyPoint(samples[index+direction*i],peak,362,180,trackTop);
+      assert.deepEqual(coords,[p.x,p.y]);
+    });
   }
   assert.ok(paths[0].at(-1)[0]<center.x && paths[1].at(-1)[0]>center.x);
 }
@@ -77,11 +84,13 @@ const together=skyAt('2026-12-19T16:00');
 const newMoon=skyAt('2026-12-09T12:00');
 assert.ok(newMoon.illumination.fraction<.015);
 for (const sky of [together,newMoon]) {
-  const items=ctx.skyLayout(sky,362,180,titleGap,[]);
+  const items=ctx.skyLayout(sky,362,180,trackTop,[]);
   assert.equal(items.length,2);
   const [sun,moon]=items;
   assert.ok(sun.solar && !moon.solar);
-  assert.ok(Math.hypot(sun.center.x-moon.center.x,sun.center.y-moon.center.y)>sun.radius+moon.radius);
+  for (const {center,passage,peak,top} of items) {
+    assert.deepEqual(center,ctx.skyPoint(passage.samples[passage.index],peak,362,180,top));
+  }
   const strokes=[];
   ctx.drawSkyTracks({
     globalAlpha:1,save(){},restore(){},beginPath(){},stroke(){strokes.push(this.globalAlpha);},
@@ -97,7 +106,7 @@ assert.ok(near.lunar>far.lunar && near.lunar/near.solar<1.15);
 assert.ok(ctx.skyClarity(.5,.5,0,0,false)<ctx.skyClarity(.5,0,0,.5,false));
 assert.equal(ctx.skyClarity(1,1,1,1,true),0);
 assert.equal(ctx.skyClarity(.9,0,0,.9,false),0);
-const hidden=ctx.skyLayout(together,362,180,titleGap,[],0,24000);
+const hidden=ctx.skyLayout(together,362,180,trackTop,[],0,24000);
 assert.equal(hidden.length,2);
 assert.ok(hidden.every(body=>body.light.opacity===0));
 const cloudStrokes=[];
@@ -105,7 +114,7 @@ ctx.drawSkyTracks({
   globalAlpha:1,save(){},restore(){},beginPath(){},stroke(){cloudStrokes.push(this.globalAlpha);},
   createLinearGradient:()=>({addColorStop(){}}),setLineDash(){},moveTo(){},lineTo(){},
   arc(){assert.fail('hidden discs must not cut holes in the tracks');},
-},hidden,362,180,[]);
+},hidden,362,180,[{left:0,top:0,right:362,bottom:180}]);
 assert.equal(cloudStrokes.length,4);
 ctx.drawSkyBodies({save(){assert.fail('hidden discs must not leave a silhouette');}},together,hidden);
 const flareCanvas={
@@ -114,8 +123,8 @@ const flareCanvas={
 };
 const lensTest=(sky,obstacles=[])=>ctx.drawLensFlare(flareCanvas,sky,362,180,obstacles);
 lensTest(hidden);
-lensTest(ctx.skyLayout(night,362,180,titleGap,[]));
-const sunny=ctx.skyLayout(midday,362,180,titleGap,[]);
+lensTest(ctx.skyLayout(night,362,180,trackTop,[]));
+const sunny=ctx.skyLayout(midday,362,180,trackTop,[]);
 lensTest(sunny,[{left:0,top:0,right:362,bottom:180}]);
 assert.equal(flareCanvas.spots,0,'no reflections in overcast skies, moonlight or over labels');
 lensTest(sunny);
@@ -265,11 +274,13 @@ for (const mini of [false,true]) {
   const outline = ribbon.match(/cloud-shape" d="([^"]+)"/)[1];
   assert.equal(outline.split('M').length-1,2,'clear hours break the cloud ribbon');
   assert.match(outline,/C/);
-  const glow = ctx.sunshineLayer(lightHours.sunshine_duration,clouds,angles,10,id,mini);
-  const strip = glow.split('id="'+id+'-sun-0">')[1].split('</linearGradient>')[0];
+  const glow = ctx.sunshineLayer(lightHours,clouds,angles,10,id,mini,ctx.solarCurve(angles,null,null,10,mini));
+  const strip = glow.split('id="'+id+'-solar-tone"')[1].split('</linearGradient>')[0];
   const gains = [...strip.matchAll(/stop-opacity="([\d.]+)"/g)].map(m=>Number(m[1]));
-  assert.ok(gains[1]<gains[3] && gains[3]<gains[2],'low clouds attenuate sunshine more than high clouds');
-  assert.match(strip,/#ffb35f.*#fff0a0/);
+  assert.ok(gains[0]<gains[2] && gains[2]<gains[1],'low clouds attenuate sunshine more than high clouds');
+  assert.ok(strip.includes(ctx.solarColor(Math.sin(angles[0].clearance),true)));
+  assert.ok(strip.includes(ctx.solarColor(Math.sin(angles[2].clearance),false)));
+  assert.match(glow,/data-horizon/);
   const uv = ctx.ultravioletLayer(lightHours,10,id,mini,100);
   assert.ok(uv.includes('url(#'+id+'-uv-wet)') && uv.includes('url(#'+id+'-uv-dry)'));
   assert.doesNotMatch(glow+ribbon+uv,/NaN|Infinity|undefined/);
@@ -345,7 +356,7 @@ for (const [latitude,longitude,offset] of [[32.06167,118.77778,28800],[-33.87,15
     const [,x,y,scale]=svg.match(/data-moon-phase transform="translate\((\S+) (\S+)\) scale\(([^)]+)\)/);
     const hour=(Date.parse(passage.peak+'Z')-Date.parse(trend.time[0]+'Z'))/3600000;
     assert.equal(Number(y)+10*Number(scale),12,'Moon stays on the same track directly over sunset');
-    assert.match(svg,/data-solar-event="sunset" data-symbol="tick"/);
+    assert.match(svg,/data-solar-event="sunset"/);
     assert.match(svg,/viewBox="0 0 [0-9]+ 392"/);
     const alone=ctx.compositeSvg(trend,width,false,null,0,168,null,layer,[passage]).svg;
     assert.equal(wholeMoonPosition(svg),wholeMoonPosition(alone));
@@ -363,12 +374,12 @@ for (const hours of [24,72,168]) {
   assert.equal(wholeMoonPosition(sky),wholeMoonPosition(renderSky(null,['daylight'])));
   assert.match(sky,/viewBox="0 0 [\d.]+ 392"/);
   assert.equal((sky.match(/data-solar-event=/g)||[]).length,2);
-  assert.equal((sky.match(/data-symbol="disc"/g)||[]).length,hours===168?0:2);
-  assert.equal((sky.match(/data-symbol="tick"/g)||[]).length,hours===168?2:0);
-  assert.equal(sky.includes('>17:03</text>'),hours!==168);
+  assert.doesNotMatch(sky,/data-symbol|data-solar-symbol/);
+  assert.ok(sky.includes('>07:00</text>') && sky.includes('>17:03</text>'));
+  assert.equal(sky.includes('y="66" text-anchor="middle" fill="#ffb28c"'),hours===168);
   assert.doesNotMatch(renderSky(solarDay,['sunshine']),/data-solar-event|data-moon-phase/);
   const shortDay=renderSky({...solarDay,sunset:['2026-12-19T07:20']},['daylight']);
-  assert.doesNotMatch(shortDay,/data-symbol="disc"|>07:20<\/text>/);
+  assert.match(shortDay,/y="66"[^>]*>07:20<\/text>/);
 }
 console.log('Fixed Moon and solar tracks, responsive symbols and independent daylight controls passed');
 
@@ -387,8 +398,33 @@ assert.notEqual(ctx.ambientLight({rain:[1]},0,overcast,30,false).color,
 const dayHours={...trend,sunshine_duration:trend.time.map(()=>0)};
 const allAngles=ctx.sunshineAngles(dayHours,32.06,118.78,28800);
 const dayTimes={...solarDay,time:['2026-12-19']};
+const toX=time=>time.includes('17:03')?87.75:37.5;
+assert.notEqual(ctx.solarColor(.05,true),ctx.solarColor(.05,false));
 for (const mini of [false,true]) {
+  const curve=ctx.solarCurve(allAngles,dayTimes,toX,5,mini);
+  for (const x of [37.5,87.75]) assert.equal(curve.at(x).y,curve.horizon);
+  assert.ok(curve.at(2.5).y>curve.horizon && curve.at(50).y<curve.horizon);
+  assert.ok(curve.at(50).rising && !curve.at(76).rising);
+  for (const sign of [-1,1]) {
+    const polarCurve=ctx.solarCurve([.2,.5,1.1,1.5].map(a=>({clearance:a*sign})),null,null,5,mini);
+    assert.ok(polarCurve.points.every((p,i,pts)=>!i || sign*(pts[i-1].y-p.y)>0));
+  }
+  for (const [clock,x] of [['09:30',50],['02:30',15],['17:03',87.75]]) {
+    const {svg}=ctx.compositeSvg(dayHours,840,mini,'2026-12-19T'+clock,0,72,dayTimes,new Set(['sunshine','daylight','temperature']),[],allAngles);
+    const [,mx,my]=svg.match(/data-solar-now transform="translate\((\S+) (\S+)\)"/);
+    assert.equal(+mx,x);
+    assert.equal(+my,curve.at(x).y);
+    assert.ok(svg.includes('d="M'+x+' 0V'));
+    assert.doesNotMatch(svg,/NaN|undefined|Infinity/);
+  }
   const id=mini?'mini':'main';
+  const arcFor=h=>ctx.compositeSvg(h,840,mini,null,0,72,dayTimes,new Set(['sunshine']),[],allAngles).svg;
+  const cloudy=arcFor({...dayHours,cloud_cover:trend.time.map(()=>100),cloud_cover_low:trend.time.map(()=>100)});
+  const clearDay=arcFor({...dayHours,sunshine_duration:trend.time.map(()=>3600)});
+  const arc=svg=>svg.match(/-solar-arc" d="([^"]+)"/)[1];
+  assert.equal(arc(cloudy),arc(clearDay),'clouds and sunshine minutes must not interrupt the astronomical path');
+  assert.equal(arc(cloudy).split('M').length-1,1);
+  assert.doesNotMatch(cloudy,/NaN|undefined|Infinity/);
   const {svg}=ctx.compositeSvg(dayHours,840,mini,null,0,72,dayTimes,new Set(['daylight']),[],allAngles);
   assert.ok(svg.includes('fill="url(#'+id+'-daylight)" mask="url(#'+id+'-day-mask)" opacity="'+(mini?'0.6':'1')+'"'));
   assert.doesNotMatch(svg,/NaN|undefined|Infinity/);
@@ -401,8 +437,8 @@ for (const hours of [24,72,168]) {
   const {svg}=ctx.compositeSvg(trend,360*168/hours,false,null,0,hours,dayTimes);
   assert.match(svg,/data-date-label [^>]+font-size="11"/);
   if (hours<168) {
-    assert.match(svg,/data-solar-symbol>[^]*?M-6 0a6 6/);
-    assert.match(svg,/data-time-tick [^>]+y="48"[^>]+font-size="10.5"/);
+    assert.doesNotMatch(svg,/data-solar-symbol/);
+    assert.match(svg,/data-time-tick [^>]+y="51"[^>]+font-size="10.5"/);
   }
 }
 console.log('Solar-height shading, weather tints, reduced overview light and consistent type sizes passed');
