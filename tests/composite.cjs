@@ -121,7 +121,21 @@ const near=ctx.skyRadii(night,362),far=ctx.skyRadii(newMoon,362);
 assert.ok(near.lunar>far.lunar && near.lunar/near.solar<1.15);
 assert.ok(ctx.skyClarity(.5,.5,0,0,false)<ctx.skyClarity(.5,0,0,.5,false));
 assert.equal(ctx.skyClarity(1,1,1,1,true),0);
-assert.equal(ctx.skyClarity(.9,0,0,.9,false),0);
+assert.equal(ctx.skyClarity(1,1,0,0,false),0);
+assert.ok(ctx.skyClarity(.9,0,0,.9,false)>.5,'high cloud alone can transmit moonlight');
+assert.ok(ctx.skyClarity(.9,0,.9,0,false)<ctx.skyClarity(.9,0,0,.9,false));
+const cloudyNight=skyAt('2026-12-21T19:53');
+const nanjingWeather=ctx.skyWeather({time:'2026-12-21T19:45',weather_code:3,cloud_cover:85},{
+  time:['2026-12-21T19:00','2026-12-21T20:00'],visibility:[13620,13600],
+  cloud_cover_low:[0,0],cloud_cover_mid:[30,0],cloud_cover_high:[13,98]
+});
+const [visibleMoon]=ctx.skyLayout(cloudyNight,362,180,nanjingWeather.clarity,nanjingWeather.visibility);
+assert.ok(!visibleMoon.solar && visibleMoon.light.opacity>.6 && visibleMoon.light.opacity<1);
+assert.equal(ctx.skyLight(cloudyNight,false,nanjingWeather.clarity,300).opacity,0);
+for (const solar of [true,false]) {
+  const light=ctx.skyLight(solar ? midday : night,solar,.5,24000);
+  assert.ok(light.opacity>.5 && light.opacity<1,'boost a partially obscured disc');
+}
 const hidden=ctx.skyLayout(together,362,180,0,24000);
 assert.equal(hidden.length,2);
 assert.ok(hidden.every(body=>body.light.opacity===0));
@@ -627,7 +641,15 @@ for (const [,y,scale] of both.split('data-lunar-now')[0].matchAll(/data-moon-pha
 console.log('Continuous lunar arc, horizon crossings, phase margins and layer controls passed');
 
 for (const mini of [false,true]) {
-  const sun=mini?2.3:4.6, moon=8*(mini ? .43 : .86);
+  const plot=lunarSvg(['sunshine','moon','daylight'],during,mini);
+  const sun=Number(plot.match(/data-sun-core r="([^"]+)"/)[1]);
+  const moon=Number(plot.match(/data-moon-offset data-radius="([^"]+)"/)[1]);
+  assert.ok(moon<sun && moon>=.75*sun,'keep the active moon smaller than the sun and legible');
+  for (const [,scale] of plot.matchAll(/data-moon-phase transform="translate\([^)]+\) scale\(([^)]+)\)/g)) {
+    assert.ok(8*scale<sun,'peak phases also stay smaller than the sun');
+  }
+  const afterDark=lunarSvg(['sunshine','moon','daylight'],'2026-12-20T20:00',mini);
+  assert.equal(Number(afterDark.match(/data-sun-core r="([^"]+)"/)[1]),sun);
   const gap=sun+moon+(mini?1.5:3);
   for (const dy of [0,3,-3,gap-.01,gap,gap+1,-gap-1]) {
     const dx=ctx.moonMarkerShift(135,dy,sun,moon,100,440,mini);

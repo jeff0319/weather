@@ -279,11 +279,12 @@ function skyCloudCover(total,low,mid,high,fallback=0) {
   return layers.length ? 1-layers.reduce((clear,v)=>clear*(1-fraction(v)),1) : fraction(fallback);
 }
 
-// Cloud cover estimates how much of the sky is blocked, not the optical
-// depth along a particular sightline. Fade out completely under heavy cover.
+// Total cover spans the whole sky. Even a full deck of high cloud can
+// transmit moonlight. Opaque low clouds and overlapping decks block more.
 function skyClarity(cover,low,mid,high,wet) {
-  const cloud=Math.min(1,.48*cover+.39*low+.23*mid+.12*high);
-  return (1-cloud)**1.35*(1-smoothSkyFade(cover,.5,.85))*(wet ? .3 : 1);
+  const unclassified=Math.max(0,cover-low-mid-high);
+  const shade=.1*cover+.94*low+.65*mid+.22*high+.8*unclassified;
+  return Math.max(0,1-shade)*(wet ? .3 : 1);
 }
 
 function skyLight({sun,moon,illumination},solar,clarity,visibility) {
@@ -299,9 +300,10 @@ function skyLight({sun,moon,illumination},solar,clarity,visibility) {
   const base=solar ? [255,255,252] : [249-20*daylight,246-5*daylight,236+19*daylight];
   const rgb=base.map((channel,i)=>Math.round(channel*Math.exp(-[0,.024,.071][i]*reddening)));
   const phase=solar ? 1 : smoothSkyFade(illumination.fraction,.008,.065);
-  const contrast=solar ? 1 : (1-.46*daylight)*(.68+.32*Math.sqrt(illumination.fraction));
+  const contrast=solar ? 1 : (1-.39*daylight)*(.68+.32*Math.sqrt(illumination.fraction));
   const air=smoothSkyFade(visibility,400,4000)*Math.exp(-.044*haze*(path-1));
-  const opacity=clarity*phase*contrast*air;
+  // Lift partially obscured discs locally, preserving fog and lunar phase.
+  const opacity=clarity**.75*phase*contrast*air;
   const glow = solar ? 1 : (1-daylight)*illumination.fraction;
   return {rgb,opacity:opacity<.055 ? 0 : opacity,glow,haze};
 }
@@ -317,7 +319,7 @@ function drawMoonGlow(ctx,radius,{rgb,glow,haze,opacity},rotation,fraction) {
   ctx.globalCompositeOperation='screen';
   ctx.translate(offset*Math.cos(rotation),offset*Math.sin(rotation));
   const gradient=ctx.createRadialGradient(0,0,radius*.1,0,0,extent);
-  const strength=glow*.22*(1+.35*haze)*Math.sqrt(opacity);
+  const strength=glow*.28*(1+.35*haze)*Math.sqrt(opacity);
   for (const [at,weight] of [[0,1],[.08,.72],[.22,.39],[.45,.15],[.72,.035],[1,0]]) {
     gradient.addColorStop(at,`rgba(${color},${weight*strength})`);
   }
@@ -369,10 +371,10 @@ function drawSolarDisc(ctx,radius,{rgb,haze,opacity}) {
   stop(0,white,1);
   stop(.55+.22*high,white,1);
   stop(.93,rgb,.99);
-  stop(1,rgb,.92);
-  stop(1.08,warm,.68);
-  stop(1.23,warm,.44);
-  stop(1.54,warm,.26);
+  stop(1,rgb,.97);
+  stop(1.08,warm,.76);
+  stop(1.23,warm,.51);
+  stop(1.54,warm,.29);
   stop(2,outer,.15+.055*haze);
   stop(2.8,outer,.076+.04*haze);
   stop(4,outer,.025+.02*haze);
@@ -462,7 +464,7 @@ function lunarSurface(map,{tilt,lat,lon},rotation,fraction,rgb) {
     const light=(.58+.42*smoothSkyFade(incidence,0,.33))*(.84+.16*Math.sqrt(z));
     for (let k=0;k<3;k++) {
       const albedo=Math.min(1.1,.38+map.data[source+k]/246);
-      pixels.data[dest+k]=rgb[k]*light*albedo;
+      pixels.data[dest+k]=rgb[k]*light*albedo*1.07;
     }
     pixels.data[dest+3]=255;
   }

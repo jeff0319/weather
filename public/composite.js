@@ -419,6 +419,10 @@ function sunshineLayer(h,clouds,angles,step,id,mini,curve,cloudCenter=null) {
   </g></g>`;
 }
 
+// Share a size reference so the phase stays legible but slightly smaller
+// than the sun, including in the overview.
+const chartSunRadius=mini=>mini ? 2.8 : 5.8;
+
 function solarMarker(curve,x,mini,id) {
   const sample=curve.at(x);
   if (!sample) return '';
@@ -426,11 +430,11 @@ function solarMarker(curve,x,mini,id) {
   const elevation=(curve.horizon-y)/curve.amplitude;
   const color=solarColor(elevation,rising);
   const night=elevation<0;
-  const r=mini?2.3:night?3.1:4.6;
+  const r=chartSunRadius(mini);
   const label=night?'地平线下':rising?'太阳上升中':'太阳下降中';
   return `<g data-solar-now transform="translate(${x} ${y})"><title>${label}</title><g data-now-dot>
     <radialGradient id="${id}-sun-now"><stop stop-color="${color}" stop-opacity=".75"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient>
-    <circle r="${r*3.3}" fill="url(#${id}-sun-now)"/>
+    <circle r="${r*(night ? 2.1 : 3.1)}" fill="url(#${id}-sun-now)"/>
     <circle data-sun-core r="${r}" fill="${night?'#1b3751':color}" stroke="${night?color:'#fff7d7'}" stroke-width="${mini ? .7 : 1.1}"/>
   </g></g>`;
 }
@@ -740,7 +744,7 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
   const mini=id==='mini';
   const horizon=mini?miniHorizonY:horizonY;
   const compact = visibleHours>=144 || dayWidth<90;
-  const scale = mini ? .43 : compact ? .72 : .86;
+  const scale = chartSunRadius(mini)*(compact && !mini ? .78 : .88)/8;
   let currentMoon = '';
   let marks = `<defs><radialGradient id="${id}-moon-lit" gradientUnits="userSpaceOnUse" cx="12" cy="8.6" r="9">
     <stop stop-color="#f9f6ec"/><stop offset=".78" stop-color="#efede3"/><stop offset="1" stop-color="#d6d4cb"/>
@@ -1444,6 +1448,7 @@ function fitMoonMarker(container,mini=false) {
 
 function fitChartOverlays(container) {
   const scale = chartTextScale(container);
+  const sun=container.querySelector('[data-solar-now]')?.transform?.baseVal.getItem(0).matrix;
   // Undo nonuniform viewBox scaling around the moon's center without moving its time.
   const yScale = moonYScale(scale);
   for (const moon of container.querySelectorAll('[data-moon-disc]')) {
@@ -1452,9 +1457,21 @@ function fitChartOverlays(container) {
   for (const dot of container.querySelectorAll('[data-now-dot]')) {
     dot.setAttribute('transform',`scale(1 ${scale})`);
   }
+  // Keep clocks on their exact times. If the hollow sun reaches a clock,
+  // make room below it and keep any staggered sunset on the second row.
+  const clockShift=sun ? Math.max(0,sun.f+17*scale-(horizonY+21)) : 0;
+  const nearSun=x=>Math.abs(x-sun.e)<23;
+  const lowered=clockShift ? [...container.querySelectorAll('[data-solar-event="sunrise"] text')]
+    .map(label=>Number(label.getAttribute('x'))).filter(nearSun) : [];
   for (const label of container.querySelectorAll('svg text:not([data-thermal-label])')) {
     const y = Number(label.getAttribute('y'));
-    label.setAttribute('transform',`translate(0 ${y*(1-scale)}) scale(1 ${scale})`);
+    let shift=0;
+    if (clockShift && label.parentElement.hasAttribute('data-solar-event')) {
+      const x=Number(label.getAttribute('x'));
+      if (nearSun(x)) shift=Math.max(0,sun.f+17*scale-y);
+      if (y>horizonY+21 && lowered.some(other=>Math.abs(x-other)<32)) shift=clockShift;
+    }
+    label.setAttribute('transform',`translate(0 ${y*(1-scale)+shift}) scale(1 ${scale})`);
   }
 }
 
