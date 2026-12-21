@@ -16,7 +16,7 @@ function cloudShading(h,i,layerShade) {
 
 function cloudSample(h,i) {
   const fraction = value => Number.isFinite(value) ? Math.max(0,Math.min(1,value/100)) : 0;
-  const cover = fraction(h.cloud_cover?.[i]);
+  const cover = skyCloudCover(h.cloud_cover?.[i],h.cloud_cover_low?.[i],h.cloud_cover_mid?.[i],h.cloud_cover_high?.[i]);
   const low = fraction(h.cloud_cover_low?.[i]), mid = fraction(h.cloud_cover_mid?.[i]);
   const high = fraction(h.cloud_cover_high?.[i]);
   // Layer cover describes broad altitude bands, not a measured base or top.
@@ -25,10 +25,10 @@ function cloudSample(h,i) {
   const overlap=Math.min(1,total-Math.max(low,mid,high));
   const layerShade=total ? Math.min(1,(low+.7*mid+.23*high)/total+.27*overlap) : .8;
   const density=cloudShading(h,i,layerShade);
-  const extent=cover**.68*(.84+.16*density);
-  const upper=total ? (.54*low+.74*mid+.96*high)/total+.22*overlap : .86;
+  const extent=cover**.53*(.88+.12*density);
+  const upper=total ? (.61*low+.8*mid+.98*high)/total+.26*overlap : .86;
   const lower=total ? (.97*low+.68*mid+.04*high)/total+.41*overlap : .83;
-  return {cover,density,
+  return {cover,density,low:total ? low : .55*cover,mid:total ? mid : .75*cover,high,
     opacity:Math.sqrt(cover)*(.115+.885*density),
     above:extent*Math.min(1,upper),below:extent*Math.min(1,lower)};
 }
@@ -38,100 +38,158 @@ function cloudSample(h,i) {
 function cloudProfile(h) {
   const raw=h.time.map((_,i)=>cloudSample(h,i));
   return raw.map((sample,i)=>{
-    if (!sample.cover) return sample;
-    const visual={above:0,below:0,opacity:0};
+    if (!sample.cover) return {...sample,direct:solarTransmission(h,i,sample)};
+    const visual={above:0,below:0,opacity:0,low:0,mid:0,high:0};
     let weight=0;
     for (let j=-2;j<=2;j++) {
       const other=raw[i+j];
       if (!other || (Math.abs(j)===2 && !raw[i+j/2].cover)) continue;
       const w=[6,4,1][Math.abs(j)];
       weight+=w;
-      for (const key of ['above','below','opacity']) visual[key]+=w*other[key];
+      for (const key of Object.keys(visual)) visual[key]+=w*other[key];
     }
-    for (const key of ['above','below','opacity']) visual[key]/=weight;
-    return {...sample,...visual};
+    for (const key of Object.keys(visual)) visual[key]/=weight;
+    return {...sample,...visual,direct:solarTransmission(h,i,visual)};
   });
 }
 
-function cloudRibbon(samples,step,id,mini,center,radius) {
-  const width = step*samples.length;
-  let outline = '', run = [], stops = '', texture = '';
-  function finish() {
-    if (!run.length) return;
-    // Round the shoulders without overshooting local maxima or bridging a clear hour.
-    const profile = [[Math.max(0,run[0][0]-step*.85),0,0],...run,[Math.min(width,run.at(-1)[0]+step*.85),0,0]];
-    function edge(sign) {
-      const points = profile.map(([x,upper,lower])=>[x,sign<0 ? upper : lower]);
-      if (sign>0) points.reverse();
-      const slopes = points.map(([x,y],i) => {
-        const prev = points[i-1], next = points[i+1];
-        if (!prev || !next) return 0;
-        const a = (y-prev[1])/(x-prev[0]), b = (next[1]-y)/(next[0]-x);
-        return a*b > 0 ? 2*a*b/(a+b) : 0;
-      });
-      const xy = (x,y) => x.toFixed(2)+' '+(center+sign*y).toFixed(2);
-      return points.slice(1).map(([x,y],i) => {
-        const [px,py] = points[i], dx = (x-px)/3;
-        return 'C'+xy(px+dx,py+slopes[i]*dx)+' '+xy(x-dx,y-slopes[i+1]*dx)+' '+xy(x,y);
-      }).join('');
+// Sample each column once. When a bank meets clear sky, dissolve it in
+// place instead of pinching all three decks to the same point.
+function trendCloudColumn(samples,angles,hour) {
+  const i=Math.floor(hour), delta=hour-i-.5, j=i+Math.sign(delta);
+  const current=samples[i], neighbor=samples[j] || current;
+  if (!current.cover && !neighbor.cover) return null;
+  const a=current.cover ? current : neighbor, b=neighbor.cover ? neighbor : current;
+  const mix=smoothSkyFade(Math.abs(delta),0,1);
+  const at=k=>a[k]+(b[k]-a[k])*mix;
+  const fade=current.cover && neighbor.cover ? 1 :
+    smoothSkyFade(current.cover ? 1-Math.abs(delta) : Math.abs(delta),.14,.95);
+  if (!fade) return null;
+  const here=angles[i]?.altitude ?? 20;
+  const altitude=here+Math.abs(delta)*((angles[j]?.altitude ?? here)-here);
+  const direct=current.direct ?? 1-current.opacity;
+  const beam=direct+mix*((neighbor.direct ?? 1-neighbor.opacity)-direct);
+  return {
+    hour, above:at('above'), below:at('below'), low:at('low'), mid:at('mid'), high:at('high'),
+    strength:fade*(.78+.22*at('opacity')),
+    light:smoothSkyFade(altitude,-9,20),
+    beam:beam*smoothSkyFade(altitude,-1,12),
+    warm:smoothSkyFade(altitude,-8,0)*(1-smoothSkyFade(altitude,0,18))
+  };
+}
+
+// One texture in forecast coordinates, shared by both plots at every zoom.
+function trendCloudPixels(samples,angles,width,height,pixels) {
+  const noise=skyNoise(8731);
+  const field=new Float32Array(width*height);
+  const columns=Array.from({length:width},(_,x)=>trendCloudColumn(samples,angles,(x+.5)*samples.length/width));
+  const decks=[
+    // The thin filaments aloft sit behind broader, more opaque lower clouds.
+    {key:'high',spread:4.8,frequency:10,relief:.26,alpha:.58},
+    {key:'mid',spread:3.4,frequency:3.3,relief:.3,alpha:.74},
+    {key:'low',spread:2.65,frequency:2.25,relief:.38,alpha:.88}
+  ];
+  for (const {key,spread,frequency,relief,alpha} of decks) {
+    field.fill(0);
+    for (let x=0;x<width;x++) {
+      const column=columns[x];
+      if (!column?.[key]) continue;
+      const {hour,above,below,high,mid,low}=column;
+      const amount=column[key], depth=above+below;
+      const start=key==='high' ? 0 : key==='mid' ? .18*high : .29*Math.max(mid,high);
+      const end=key==='low' ? 1 : key==='mid' ? 1-.27*low : 1-.53*Math.max(low,mid);
+      const first=(1-above+depth*start)*height/2;
+      const size=depth*(end-start)*height/2;
+      const strength=alpha*amount**.62*column.strength;
+      const u=hour/spread;
+      const drift=noise(u*.7,21,256)-.5;
+      for (let y=Math.floor(first);y<first+size && y<height;y++) {
+        const t=(y+.5-first)/size;
+        const v=(y/height+drift*.28)*frequency;
+        const warp=noise(u,v,256)-.5;
+        let billow=0;
+        for (let f=1,gain=.6;f<=16;f*=2,gain*=.54) {
+          billow+=gain*(noise((u+.38*warp)*f,(v+.35*warp)*f+73,256)-.5);
+        }
+        const crest=.21+.16*drift+relief*(.36*warp+1.34*billow);
+        const base=.82+.1*drift-.24*billow;
+        const edge=smoothSkyFade(t,0,.19+.18*drift)*smoothSkyFade(1-t,0,.2);
+        const shape=smoothSkyFade(t,crest-.16,crest+.13)*smoothSkyFade(base-t,-.25,.18);
+        const mass=smoothSkyFade(.09*amount-billow,-.34,.36);
+        field[y*width+x]=strength*edge*shape*(.29+.93*mass);
+      }
     }
-    outline += 'M'+profile[0][0]+' '+center+edge(-1)+edge(1)+'Z';
-    run = [];
+    // Light catches the upper shoulders. A second, more distant sample
+    // shadows the underside without outlining each individual cloud.
+    for (let x=0;x<width;x++) {
+      if (!columns[x]) continue;
+      const {light,warm,beam}=columns[x];
+      for (let y=0;y<height;y++) {
+        const p=y*width+x;
+        const opacity=field[p];
+        if (!opacity) continue;
+        const near=y<3 ? 0 : field[p-width*3+Math.min(2,width-1-x)];
+        const far=y<10 ? 0 : field[p-width*10+Math.min(5,width-1-x)];
+        const rim=beam*(1-smoothSkyFade(far,0,.55));
+        const lum=.61+.62*(opacity-near)-.48*far+light*(.1+.05*beam);
+        const a=Math.min(.94,opacity), behind=pixels[p*4+3]/255*(1-a);
+        const mix=a/(a+behind);
+        const red=74+lum*(171+18*warm)+62*rim;
+        const green=106+lum*(145-6*warm)+37*rim;
+        const blue=145+lum*(110-32*warm)+6*rim;
+        pixels[p*4]+=(red-pixels[p*4])*mix;
+        pixels[p*4+1]+=(green-pixels[p*4+1])*mix;
+        pixels[p*4+2]+=(blue-pixels[p*4+2])*mix;
+        pixels[p*4+3]=(a+behind)*255;
+      }
+    }
   }
-  // Keep relief tied to forecast hours so dragging and zooming never regenerate it.
-  const spacing = Math.max(1,Math.ceil((mini ? 5 : 8)/step));
-  samples.forEach(({cover,opacity,above,below},i) => {
-    stops += `<stop offset="${(i+.5)/samples.length}" stop-color="white" stop-opacity="${opacity.toFixed(3)}"/>`;
-    if (!cover) {
-      finish();
-      return;
+}
+
+// Project the rendered cloud relief onto the direct light only. Widen the
+// penumbra with distance, without shifting a sunny interval along the timeline.
+function projectCloudShade(image,shadow) {
+  const {width,height,data}=image;
+  const sum=new Float32Array(width+1);
+  for (let x=0;x<width;x++) {
+    let depth=0;
+    for (let y=0;y<height;y++) depth+=data[4*(y*width+x)+3];
+    sum[x+1]=sum[x]+depth/(255*height);
+  }
+  const average=(x,radius)=>{
+    const left=Math.max(0,x-radius), right=Math.min(width,x+radius+1);
+    return (sum[right]-sum[left])/(right-left);
+  };
+  for (let y=0;y<shadow.height;y++) {
+    const t=y/(shadow.height-1);
+    const radius=Math.round(1+9*t*t);
+    const strength=smoothSkyFade(t,0,.2);
+    for (let x=0;x<width;x++) {
+      // Hourly flux already accounts for broad cover. Only project local
+      // variations in thickness around the one-hour neighborhood.
+      const relief=average(x,radius)-average(x,12);
+      shadow.data[4*(y*width+x)+3]=255*strength*.76*smoothSkyFade(relief,0,.17);
     }
-    const x=(i+.5)*step, upper=radius*above, lower=radius*below;
-    const thickness=(upper+lower)/2;
-    run.push([x,upper,lower]);
-    if (i%spacing || cover<.12) return;
-    // High clouds have narrow, feathered strands, with open sky between them.
-    const veil=upper/(upper+lower);
-    const spread=Math.max(step*spacing,thickness*1.5)*(1+.55*veil);
-    const y=center-upper+thickness*(.65+.32*Math.sin(i*.58));
-    texture += `<ellipse cx="${x}" cy="${y}" rx="${spread}" ry="${thickness*(1.25-veil)}"
-      fill="url(#${id}-cloud-light)" opacity=".32"/>`;
-    if (veil>.6 && !mini) {
-      const strand=center-upper+thickness*(1.25+.27*Math.sin(i*.46));
-      texture += `<ellipse cx="${x}" cy="${strand}" rx="${spread*1.55}" ry="${thickness*.22}"
-        fill="url(#${id}-cloud-light)" opacity="${((veil-.6)*1.3).toFixed(2)}"/>`;
-    }
-  });
-  finish();
-  if (!outline) return '';
-  return `<defs>
-    <linearGradient id="${id}-cloud-density">${stops}</linearGradient>
-    <mask id="${id}-cloud-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${center*2}">
-      <rect width="${width}" height="${center*2}" fill="url(#${id}-cloud-density)"/>
-    </mask>
-    <linearGradient id="${id}-cloud-volume" x2="0" y2="1">
-      <stop stop-color="#ecf6ff" stop-opacity=".24"/>
-      <stop offset=".18" stop-color="#eef7ff" stop-opacity=".55"/>
-      <stop offset=".5" stop-color="#c6ddf5" stop-opacity=".36"/>
-      <stop offset=".82" stop-color="#99b9d7" stop-opacity=".22"/>
-      <stop offset="1" stop-color="#a7c3de" stop-opacity=".04"/>
-    </linearGradient>
-    <linearGradient id="${id}-cloud-rim" x2="0" y2="1">
-      <stop stop-color="#f1f8ff" stop-opacity=".16"/>
-      <stop offset=".5" stop-color="#e4f2ff" stop-opacity=".06"/>
-      <stop offset="1" stop-color="#daefff" stop-opacity="0"/>
-    </linearGradient>
-    <radialGradient id="${id}-cloud-light">
-      <stop stop-color="#f4faff" stop-opacity=".9"/>
-      <stop offset="1" stop-color="#e3f1ff" stop-opacity="0"/>
-    </radialGradient>
-    <path id="${id}-cloud-shape" d="${outline}" stroke-linejoin="round"/>
-    <clipPath id="${id}-cloud-clip"><use href="#${id}-cloud-shape"/></clipPath>
-  </defs><g mask="url(#${id}-cloud-mask)">
-    <use href="#${id}-cloud-shape" fill="url(#${id}-cloud-volume)"/>
-    <g clip-path="url(#${id}-cloud-clip)">${texture}</g>
-    <use href="#${id}-cloud-shape" fill="none" stroke="url(#${id}-cloud-rim)" stroke-width="${mini ? .5 : .8}"/>
-  </g>`;
+  }
+}
+
+function defineTrendClouds(root,samples,angles) {
+  const canvas=document.createElement('canvas');
+  const width=canvas.width=Math.min(4096,samples.length*12), height=canvas.height=64;
+  const context=canvas.getContext('2d');
+  const image=context.createImageData(width,height);
+  trendCloudPixels(samples,angles,width,height,image.data);
+  context.putImageData(image,0,0);
+  const clouds=canvas.toDataURL();
+  const shadow=context.createImageData(width,24);
+  projectCloudShade(image,shadow);
+  canvas.height=shadow.height;
+  context.putImageData(shadow,0,0);
+  root.insertAdjacentHTML('beforeend',`<svg aria-hidden="true" width="0" height="0" style="position:absolute">
+    <defs>
+      <image id="trend-clouds" width="1" height="1" preserveAspectRatio="none" href="${clouds}"/>
+      <image id="trend-cloud-shade" width="1" height="1" preserveAspectRatio="none" href="${canvas.toDataURL()}"/>
+    </defs></svg>`);
 }
 
 // Sample the same instants as the cloud layers and radiation, once per forecast.
@@ -155,6 +213,15 @@ function celestialAngles(h,latitude,longitude,offsetSeconds=0) {
   });
 }
 
+// Radiation already includes cloud attenuation. Blend with the layer estimate
+// near the horizon, where small flux differences make ratios unreliable.
+function daylightRatio(h,i,flux,scale,fallback) {
+  const incident=h.terrestrial_radiation_instant?.[i];
+  if (!Number.isFinite(flux) || flux<0 || !Number.isFinite(incident) || incident<=90) return fallback;
+  const ratio=Math.min(1,flux/(incident*scale));
+  return fallback+(ratio-fallback)*smoothSkyFade(incident,90,290);
+}
+
 // Diffuse daylight is present under cloud even when direct sunshine is zero.
 function ambientLight(h,i,{cover,density},altitude,afternoon) {
   const mix = (a,b,t) => a.map((v,j)=>Math.round(v+(b[j]-v)*t));
@@ -170,7 +237,14 @@ function ambientLight(h,i,{cover,density},altitude,afternoon) {
   else if (rain) color = [137,185,203];
   const warmth = Math.max(0,1-Math.max(0,altitude)/20)*(1-shade)*(rain||snow ? .12 : .7);
   const rgb = mix(color,afternoon ? [255,155,103] : [255,206,129],warmth);
-  const opacity = .235*Math.pow(elevation,.64)*(1-.6*shade)*(snow ? .94 : rain ? .8 : 1);
+  const global=h.shortwave_radiation_instant?.[i], beam=h.direct_radiation_instant?.[i];
+  // Both fluxes are on the horizontal plane. Use their difference for the
+  // scattered component, leaving the golden highlights to the direct beam.
+  const diffuse=Number.isFinite(global) && Number.isFinite(beam) && global>=beam && beam>=0
+    ? global-beam : null;
+  const sky=daylightRatio(h,i,global,.76,1-.75*shade);
+  const scattered=daylightRatio(h,i,diffuse,.38,sky);
+  const opacity = .235*Math.pow(elevation,.64)*(.18+.56*sky+.26*scattered)*(snow ? .94 : rain ? .8 : 1);
   return {color:`rgb(${rgb.join(',')})`,opacity};
 }
 
@@ -225,12 +299,9 @@ const horizonY = 39, miniHorizonY = 16;
 // Direct light affects the brightness of the arc, never its position.
 // Fall back to the layer estimate when instant radiation is unavailable.
 function solarTransmission(h,i,cloud) {
-  const beam=h.direct_radiation_instant?.[i], incident=h.terrestrial_radiation_instant?.[i];
-  const through=Math.max(0,1-cloud.opacity);
-  if (!Number.isFinite(beam) || !Number.isFinite(incident) || incident<=90) return through;
-  const direct=Math.min(1,Math.max(0,beam/incident)/.56);
-  const weight=.75*Math.min(1,(incident-90)/210);
-  return through*(1-weight+weight*direct);
+  const beam=h.direct_radiation_instant?.[i];
+  if (beam===0) return 0;
+  return daylightRatio(h,i,beam,.64,Math.max(0,1-cloud.opacity));
 }
 
 // Keep the path and its current marker on one cubic, including the uneven
@@ -295,11 +366,11 @@ function solarColor(elevation,rising) {
   return rising?'#fff4b3':'#ffe299';
 }
 
-function sunshineLayer(h,clouds,angles,step,id,mini,curve) {
+function sunshineLayer(h,clouds,angles,step,id,mini,curve,cloudCenter=null) {
   const {path,points,horizon}=curve;
-  const width=angles.length*step, depth=mini?68:178;
-  let tones='',light='',glow='',start=null,peak=0;
-  const transmission=clouds.map((cloud,i)=>solarTransmission(h,i,cloud));
+  const width=angles.length*step, depth=mini?72:202;
+  let tones='',light='',glow='',start=null;
+  const transmission=clouds.map((cloud,i)=>cloud.direct ?? solarTransmission(h,i,cloud));
   points.forEach(({x,height},i)=>{
     const index=Math.min(angles.length-1,Math.max(0,x/step-.5));
     const j=Math.floor(index), t=index-j;
@@ -308,30 +379,34 @@ function sunshineLayer(h,clouds,angles,step,id,mini,curve) {
     const color=solarColor(height,rising);
     const alpha=height<0 ? .48 : .24+.76*gain;
     tones+=`<stop offset="${x/width}" stop-color="${color}" stop-opacity="${alpha.toFixed(3)}"/>`;
-    light+=`<stop offset="${x/width}" stop-color="white" stop-opacity="${(Math.sqrt(Math.max(0,height))*gain).toFixed(3)}"/>`;
-    if (height>0 && start===null) start=points[i-1]?.x??x;
-    peak=Math.max(peak,height);
+    const strength=Math.sqrt(Math.max(0,height))*gain;
+    light+=`<stop offset="${x/width}" stop-color="white" stop-opacity="${strength.toFixed(3)}"/>`;
+    if (height>0 && start===null) start=points[i-1]?.x ?? x;
     if (start!==null && (height<=0 || i===points.length-1)) {
-      glow+=`<ellipse cx="${(start+x)/2}" cy="${horizon}" rx="${(x-start)*.58}" ry="${depth*Math.sqrt(peak)}" fill="url(#${id}-solar-spill)"/>`;
+      glow+=`<ellipse cx="${(start+x)/2}" cy="${horizon}" rx="${(x-start)*.71}" ry="${depth-horizon}" fill="url(#${id}-solar-spill)"/>`;
       start=null;
-      peak=0;
     }
   });
-  // Fade the spill at the top of the plot without fading the arc or its markers.
+  // Only the downward spill receives the textured shadow. Keep the arc
+  // and the current-time marker readable above an overcast sky.
+  const shade=cloudCenter===null ? '' :
+    `<use href="#trend-cloud-shade" transform="translate(0 ${cloudCenter}) scale(${width} ${depth-cloudCenter})"/>`;
   return `<g data-solar-height opacity="${mini ? .72 : 1}"><defs>
     <linearGradient id="${id}-solar-tone" gradientUnits="userSpaceOnUse" x2="${width}">${tones}</linearGradient>
     <linearGradient id="${id}-solar-light">${light}</linearGradient>
     <linearGradient id="${id}-solar-edge" x2="0" y2="1">
-      <stop stop-color="black"/><stop offset=".65" stop-color="black" stop-opacity=".18"/>
-      <stop offset="1" stop-color="black" stop-opacity="0"/>
+      <stop stop-color="black"/><stop offset="1" stop-color="black" stop-opacity="0"/>
     </linearGradient>
-    <mask id="${id}-solar-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${horizon+depth}">
-      <rect width="${width}" height="${horizon+depth}" fill="url(#${id}-solar-light)"/>
+    <mask id="${id}-solar-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${depth}">
+      <rect width="${width}" height="${depth}" fill="url(#${id}-solar-light)"/>
       <rect width="${width}" height="${horizon}" fill="url(#${id}-solar-edge)"/>
+      ${shade}
     </mask>
     <radialGradient id="${id}-solar-spill">
-      <stop stop-color="#ffe58a" stop-opacity=".48"/><stop offset=".45" stop-color="#ffdf78" stop-opacity=".23"/>
-      <stop offset="1" stop-color="#ffd26b" stop-opacity="0"/>
+      <stop stop-color="#fff1b1" stop-opacity=".55"/>
+      <stop offset=".27" stop-color="#ffe6a0" stop-opacity=".47"/>
+      <stop offset=".57" stop-color="#ffda85" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#ffd68a" stop-opacity="0"/>
     </radialGradient>
     <clipPath id="${id}-above-horizon"><rect width="${width}" height="${horizon}"/></clipPath>
     <path id="${id}-solar-arc" d="${path}"/>
@@ -723,12 +798,20 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
   return {marks,stacked,currentMoon};
 }
 
-function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h.time.length,daily=null,layers=new Set(Object.keys(chartLayers)),moonPeriods=[],angles=[],liveSky=null){
+function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h.time.length,daily=null,layers=new Set(Object.keys(chartLayers)),moonPeriods=[],angles=[],liveSky=null,clouds=cloudProfile(h)){
   const n=h.time.length, step=width/n, dayWidth=step*24;
   const datesOnly = mini || visibleHours>=144 || dayWidth<74;
   const showSky = layers.has('daylight');
   const height=mini?144:405, base=mini?109:height-(datesOnly?32:54);
-  const top=mini?42:horizonY+(showSky?88:80);
+  const showClouds=layers.has('clouds') && clouds.some(c=>c.cover);
+  // Leave the temperature peak clear of the "now" tag when precipitation
+  // icons sit below a deep bank, including the compressed seven-day view.
+  const currentHour=nowTime ? h.time.findIndex(t=>t.slice(0,13)===nowTime.slice(0,13)) : -1;
+  const wetNow=!mini && showClouds && layers.has('precipitation') && currentHour>=0 &&
+    clouds.some((cloud,i)=>Math.abs(i-currentHour)*step<44+step && cloud.below>.6 &&
+      (compositeRain(h,i)>0 || h.snowfall?.[i]>0));
+  const headerBottom=mini ? 42 : horizonY+(showSky ? 88 : 80);
+  const top=headerBottom+(wetNow ? 10 : 0);
   const start = Math.max(0, Math.floor(startHour));
   const end = Math.min(n, Math.ceil(startHour + visibleHours));
   const values = [layers.has('temperature') ? h.temperature_2m : [], layers.has('feels') ? h.apparent_temperature || [] : []]
@@ -782,7 +865,6 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     return index === undefined ? null : (index + Number(time.slice(14,16)) / 60 + 0.5) * step;
   }
   if (mini) s += `<rect width="${width}" height="${base}" fill="#0a1934" opacity=".25"/>`;
-  const clouds = cloudProfile(h);
   s += daylightLayer(h,daily,clouds,angles,daylightX,width,base,id,mini);
   h.time.forEach((t,i)=>{
     const hour = Number(t.slice(11,13));
@@ -820,15 +902,17 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   const solar=layers.has('sunshine') && angles.length ? solarCurve(angles,daily,daylightX,step,mini) : null;
   const lunar=layers.has('moon') && angles.length ? lunarCurve(angles,moonPeriods,daylightX,step,mini) : null;
   const sky=showSky ? chartSky(h,daily,moonPeriods,daylightX,width,dayWidth,visibleHours,lunar,liveSky,nowTime,id) : {stacked:false};
-  const cloudCenter = mini ? 28 : horizonY+(showSky ? sky.stacked ? 50 : 36 : layers.has('sunshine') ? 30 : 21);
-  const cloudRadius = mini ? 5.4 : sky.stacked ? 11 : 14;
+  const cloudCenter = mini ? 28 : horizonY+(showSky ? sky.stacked ? 51 : 40 : layers.has('sunshine') ? 33 : 28);
+  const cloudRadius = mini ? 7 : sky.stacked ? 18 : 25;
   if (solar || lunar) {
     const horizon=solar?.horizon ?? lunar.horizon;
     s+=`<path data-horizon d="M0 ${horizon}H${width}" stroke="#f1d8a8" stroke-width=".75" stroke-opacity=".25"/>`;
   }
-  if (solar) s += sunshineLayer(h,clouds,angles,step,id,mini,solar);
+  if (solar) s += sunshineLayer(h,clouds,angles,step,id,mini,solar,showClouds ? cloudCenter : null);
   if (lunar) s += lunarLayer(lunar,id,mini);
-  if (layers.has('clouds')) s += cloudRibbon(clouds,step,id,mini,cloudCenter,cloudRadius);
+  if (showClouds) {
+    s += `<use href="#trend-clouds" transform="translate(0 ${cloudCenter-cloudRadius}) scale(${width} ${2*cloudRadius})"/>`;
+  }
   if ((layers.has('temperature') || layers.has('feels')) && values.length && lo <= 0 && hi >= 0) {
     const zeroY = ty(0);
     s += `<path d="M0 ${zeroY}H${width}" stroke="#fff" stroke-opacity=".58" stroke-width=".75" stroke-dasharray="3 5"><title>0°C</title></path>`;
@@ -969,12 +1053,18 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   }
   let nowPoint = null, nowTag = null;
   if (nowTime) {
-    const i = h.time.findIndex(t => t.slice(0,13) === nowTime.slice(0,13));
+    const i = currentHour;
     if (i >= 0) {
       const fraction = Number(nowTime.slice(14,16))/60;
       const x = daylightX(nowTime);
       const y = air?.at(i,fraction);
-      let tagTop = top-30;
+      let tagTop = headerBottom-30;
+      if (!mini && showClouds) {
+        const reach=Math.ceil(23/step);
+        for (let j=Math.max(0,i-reach);j<=Math.min(n-1,i+reach);j++) {
+          tagTop=Math.max(tagTop,cloudCenter+cloudRadius*clouds[j].below+1);
+        }
+      }
       for (const icon of icons) {
         if (icon.left<x+44 && icon.right>x-44) tagTop=Math.max(tagTop,icon.bottom+2);
       }
@@ -1495,6 +1585,7 @@ function renderComposite(forecast,location=forecast){
   root.querySelector('.range-tools').insertAdjacentHTML('beforebegin', rainOutlook(h, now) || upcomingWeather(h, now));
   const daily = forecast.daily;
   const angles = celestialAngles(h,location.latitude,location.longitude,forecast.utc_offset_seconds ?? 0);
+  const clouds=cloudProfile(h);
   const moonPeriods = lunarPeriods(h.time,location.latitude,location.longitude,forecast.utc_offset_seconds ?? 0);
   const celestialCanvas=document.getElementById('celestial-sky');
   const chartTime=()=>{
@@ -1601,7 +1692,7 @@ function renderComposite(forecast,location=forecast){
     }
     renderedWindow = key;
     renderedWidth = viewport;
-    mainChart = compositeSvg(h, width, false, chartTime(), position, span, daily, layers,moonPeriods,angles,celestialCanvas.astronomy);
+    mainChart = compositeSvg(h, width, false, chartTime(), position, span, daily, layers,moonPeriods,angles,celestialCanvas.astronomy,clouds);
     scroll.innerHTML = mainChart.svg;
     for (const [key,series] of [['temperature',h.temperature_2m],['feels',h.apparent_temperature]]) {
       const mark = root.querySelector(`[data-mark="${key}"]`);
@@ -1620,9 +1711,12 @@ function renderComposite(forecast,location=forecast){
     paintCursor();
   }
   function draw(updateMini=true) {
+    if (layers.has('clouds') && clouds.some(c=>c.cover) && !root.querySelector('#trend-clouds')) {
+      defineTrendClouds(root,clouds,angles);
+    }
     drawMain();
     if (updateMini) {
-      const small = compositeSvg(h,mini.clientWidth || scroll.clientWidth || 700,true,chartTime(),0,n,daily,layers,moonPeriods,angles,celestialCanvas.astronomy);
+      const small = compositeSvg(h,mini.clientWidth || scroll.clientWidth || 700,true,chartTime(),0,n,daily,layers,moonPeriods,angles,celestialCanvas.astronomy,clouds);
       mini.querySelector('svg')?.remove();
       mini.insertAdjacentHTML('afterbegin',small.svg);
       fitDateLabels(mini);
@@ -1894,8 +1988,15 @@ function renderComposite(forecast,location=forecast){
   }
   mini.addEventListener('pointerdown', e => {
     if (drag || e.button !== 0 || !windowBox.contains(e.target)) return;
+    // Suppress native text selection during mouse drags, including outside
+    // the overview. Keep touch scrolling and keyboard focus on the handles.
+    const handle = e.target.closest('[data-edge]');
+    if (e.pointerType==='mouse') {
+      e.preventDefault();
+      handle?.focus({preventScroll:true});
+    }
     const hour = hourAt(e);
-    const edge = e.target.closest('[data-edge]')?.dataset.edge;
+    const edge = handle?.dataset.edge;
     drag = {id:e.pointerId, edge, hour, start:Math.round(position), end:Math.round(position)+span,
       offset:hour-position};
     mini.setPointerCapture(e.pointerId);

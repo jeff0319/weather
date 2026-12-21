@@ -518,6 +518,7 @@ main>.toolbar{
 .short-rain-bars i{background:#26c9f5}
 .short-rain-reading{display:flex;flex-wrap:wrap;justify-content:center;gap:0 5px;font-size:11px;line-height:1.3;margin-top:2px}
 @media(max-width:360px){.short-rain-reading{font-size:10px;gap:0 3px}}
+.composite-mini,.composite-mini *{-webkit-user-select:none;user-select:none}
 .composite-mini{
   border-color:#cce6ff26;background:linear-gradient(#0a1b2e85,#0a1b2e3d);
   box-shadow:inset 0 1px 4px #06142333

@@ -135,3 +135,50 @@ picker.open = true;
 plotEvents.click({pointerType:'mouse',clientX:140});
 assert.deepEqual(shown,[[85,false],[140,false]]);
 console.log('Touch and mouse both dismiss layers before opening hourly details');
+
+const miniEvents={}, moves=[];
+const overview=vm.createContext({
+  mini:{
+    getBoundingClientRect:()=>({left:0,width:100}),querySelectorAll:()=>[],
+    addEventListener:(name,fn)=>{miniEvents[name]=fn;},setPointerCapture(){}
+  },
+  windowBox:{contains:()=>true},drag:null,position:20,span:40,n:100,
+  go:x=>moves.push([x]),setWindow:(left,right)=>moves.push([left,right])
+});
+vm.runInContext(composite.slice(composite.indexOf('  const hourAt = e => {'),
+  composite.indexOf("  root.querySelector('.composite-layer-options').addEventListener")),overview);
+for (const [pointerType,edge] of [['mouse',null],['mouse','left'],['mouse','right'],['touch',null]]) {
+  let blocked=false,focused=false;
+  const target={closest:()=>edge && {dataset:{edge},focus(){focused=true;}}};
+  const press={target,pointerType,pointerId:1,button:0,clientX:30,preventDefault(){blocked=true;}};
+  miniEvents.pointerdown(press);
+  assert.equal(blocked,pointerType==='mouse');
+  assert.equal(focused,!!edge);
+  miniEvents.pointermove({...press,clientX:35});
+  miniEvents.pointerup(press);
+}
+assert.deepEqual(moves,[[25],[25,60],[20,65],[25]]);
+console.log('Overview mouse drags suppress text selection and retain handle focus and touch scrolling');
+
+async function checkAirNotice() {
+  const notice={classList:{toggle(){}}};
+  let timer;
+  const app=vm.createContext({
+    requestId:0,URLSearchParams,$:id=>id==='status'?notice:{hidden:true},
+    render(){},renderAir(){},scrollToNow(){},clearTimeout(){},
+    setTimeout(fn,delay){timer={fn,delay};},
+    async api(url) {
+      if (url.startsWith('/api/air?')) throw Error('unavailable');
+      return {hourly:{time:['2026-12-20T10:00']},daily:{time:['2026-12-20']}};
+    }
+  });
+  vm.runInContext(source.slice(source.indexOf('const statusTimers'),source.indexOf('async function api('))+
+    source.slice(source.indexOf('function mergeAir('),source.indexOf("$('search').addEventListener")),app);
+  await app.load({latitude:32,longitude:118});
+  assert.equal(notice.textContent,'空气质量暂时不可用');
+  assert.equal(timer.delay,3000);
+  timer.fn();
+  assert.equal(notice.textContent,'');
+  console.log('Air quality failure notice clears after three seconds');
+}
+checkAirNotice().catch(error=>{console.error(error);process.exitCode=1;});

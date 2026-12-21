@@ -65,7 +65,7 @@ async function load(next=place){
     try{localStorage.setItem('weather-place',JSON.stringify(place));}catch{}
     const notices=[];
     if(address.status==='rejected')notices.push(address.reason?.message||'地址解析暂不可用，已保留定位坐标');
-    status(notices.join(' · '));
+    status(notices.join(' · '),notices.length>0);
     // Show weather immediately. A slow observation must not block the chart or replace a newer location.
     data=result;
     mergeAir(data,null);
@@ -79,7 +79,7 @@ async function load(next=place){
     mergeAir(data,air);
     renderAir();
     if(!$('weather-details').hidden)renderDay();
-    if(!air)status(['空气质量暂时不可用',...notices].join(' · '));
+    if(!air)status(['空气质量暂时不可用',...notices].join(' · '),true);
   }catch(e){if(id===requestId)status(`${e.message}。可点击刷新重试。`,true);}
   finally{if(id===requestId)$('refresh').disabled=false;}
 }

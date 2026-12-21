@@ -16,10 +16,12 @@ function skyWeather(current,hourly) {
   const rain=current.rain>0 || current.showers>0 || (code>=51 && code<=67) || (code>=80 && code<=82);
   const wet=storm || rain || snow;
   const mode=storm?'storm':snow?'snow':rain?'rain':fog?'fog':code===3?'cloudy':'clear';
-  const cover=clamp((sample('cloud_cover') ?? ([0,22,58][code] ?? 95))/100);
-  const low=clamp((sample('cloud_cover_low') ?? cover*60)/100);
-  const mid=clamp((sample('cloud_cover_mid') ?? cover*45)/100);
-  const high=clamp((sample('cloud_cover_high') ?? cover*35)/100);
+  const layers=['low','mid','high'].map(level=>sample('cloud_cover_'+level));
+  const cover=skyCloudCover(sample('cloud_cover'),...layers,[0,22,58][code] ?? 95);
+  // Only infer missing layers from cover not accounted for by the known layers.
+  const remaining=Math.max(0,cover-skyCloudCover(null,...layers));
+  const [low,mid,high]=layers.map((value,index)=>Number.isFinite(value)
+    ? clamp(value/100) : remaining*[.6,.45,.35][index]);
   const visibility=Math.min(fog?1000:Infinity,sample('visibility') ?? 24000);
   const haze=1-smoothSkyFade(visibility,600,18000);
   const beam=sample('direct_radiation_instant'), shortwave=sample('shortwave_radiation_instant');

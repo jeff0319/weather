@@ -1,6 +1,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const ctx=vm.createContext({Date,Astronomy:require('../public/vendor/astronomy-2.1.19.min.js'),windFactor:()=>1,windUnit:'m/s'});
 vm.runInContext(fs.readFileSync('public/sky.js','utf8'),ctx);
+vm.runInContext(fs.readFileSync('public/atmosphere.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('public/composite.js','utf8'),ctx);
 const nanjing = new ctx.Astronomy.Observer(32.06,118.78,0);
 const winterNoon = ctx.skyBodies(new Date('2026-12-19T04:00Z'),32.06,118.78).noon;
@@ -107,6 +108,13 @@ for (const sky of [together,newMoon]) {
   assert.equal(strokes.length,4,'both tracks need a past and future even at new moon');
 }
 const midday=skyAt('2026-12-19T12:00'),night=skyAt('2026-12-24T23:30');
+for (const [solar,times] of [
+  [true,['2026-12-20T07:04','2026-12-20T12:02','2026-12-20T16:59']],
+  [false,['2026-12-24T17:16','2026-12-25T00:45','2026-12-25T08:07']]
+]) {
+  const [rise,peak,set]=times.map(time=>ctx.skyLayout(skyAt(time),362,180).find(body=>body.solar===solar).radius);
+  assert.ok(rise>peak && set>peak,'both ends of the visible arc look larger than the peak');
+}
 assert.ok(midday.solar && !midday.lunar);
 assert.ok(!night.solar && night.lunar);
 const near=ctx.skyRadii(night,362),far=ctx.skyRadii(newMoon,362);
@@ -253,6 +261,8 @@ const cloudAt=(low,mid,high,cover=100)=>ctx.cloudSample({
 },0);
 const lowDeck=cloudAt(100,0,0), midDeck=cloudAt(0,100,0), highDeck=cloudAt(0,0,100);
 const deepDeck=cloudAt(100,100,100);
+assert.deepEqual(cloudAt(50,null,50,null),cloudAt(50,null,50,75));
+assert.equal(cloudAt(50,null,50,0).opacity,0);
 const depth=sample=>sample.above+sample.below;
 assert.ok(highDeck.above>midDeck.above && midDeck.above>lowDeck.above);
 assert.ok(highDeck.below<midDeck.below && midDeck.below<lowDeck.below);
@@ -270,6 +280,19 @@ assert.ok(sunThrough(0,80,800).opacity>highDeck.opacity);
 assert.ok(highDeck.opacity<lowDeck.opacity*.4);
 assert.equal(sunThrough(0,0,0).opacity,highDeck.opacity);
 assert.equal(sunThrough(null,450,800).opacity,highDeck.opacity);
+const radiation=(beam,global,incident=800)=>({
+  direct_radiation_instant:[beam],shortwave_radiation_instant:[global],
+  terrestrial_radiation_instant:[incident]
+});
+for (const deck of [highDeck,lowDeck,deepDeck]) {
+  assert.equal(ctx.solarTransmission(radiation(0,200),0,deck),0);
+  assert.equal(ctx.solarTransmission(radiation(0,35,65),0,deck),0);
+  assert.equal(ctx.solarTransmission(radiation(256,400),0,deck),.5,'use ground beam once');
+  assert.equal(ctx.solarTransmission(radiation(null,300),0,deck),1-deck.opacity);
+  assert.equal(ctx.solarTransmission(radiation(15,50,80),0,deck),1-deck.opacity);
+}
+const indirect=(beam,global)=>ctx.ambientLight(radiation(beam,global),0,deepDeck,45,false).opacity;
+assert.ok(indirect(0,220)>indirect(170,220) && indirect(0,90)>0);
 const smoothCover=values=>ctx.cloudProfile({time:values,cloud_cover:values,cloud_cover_low:values});
 const smoothed=smoothCover([10,10,100,10,10,0,100]);
 assert.ok(depth(smoothed[2])<depth(lowDeck)*.6 && depth(smoothed[2])>depth(smoothed[1]));
@@ -277,13 +300,50 @@ assert.equal(smoothed[2].cover,1);
 assert.equal(smoothed[5].opacity,0);
 assert.equal(depth(smoothed[4]),depth(smoothCover([10,10,100,10,10,0,10])[4]));
 assert.ok(smoothCover([100,100,100,100,100]).every(c=>Math.abs(depth(c)-depth(lowDeck))<1e-12));
+function cloudPixels(samples,altitude=30) {
+  const width=samples.length*16, height=80;
+  const pixels=new Uint8ClampedArray(4*width*height);
+  ctx.trendCloudPixels(samples,samples.map(()=>({altitude})),width,height,pixels);
+  return pixels;
+}
+const gapPixels=cloudPixels(clouds);
+const alphaColumn=x=>Array.from({length:80},(_,y)=>gapPixels[4*(48*y+x)+3]);
+assert.ok(alphaColumn(8).some(Boolean) && alphaColumn(40).some(Boolean));
+assert.ok(alphaColumn(23).every(v=>!v) && alphaColumn(24).every(v=>!v),'clear hour separates cloud banks');
+const cloudySpan=Array(12).fill(deepDeck);
+const lit=cloudPixels(cloudySpan), dark=cloudPixels(cloudySpan,-15);
+assert.deepEqual(lit,cloudPixels(cloudySpan),'same forecast renders stable cloud texture');
+const rows=pixels=>Array.from({length:80},(_,y)=>{
+  let sum=0;
+  for (let x=0;x<192;x++) sum+=pixels[(y*192+x)*4+3];
+  return sum;
+});
+assert.deepEqual(rows(lit),rows(dark),'lighting changes the tint without moving the clouds');
+assert.notDeepEqual(lit,dark);
+const highRows=rows(cloudPixels(Array(12).fill(highDeck)));
+const lowRows=rows(cloudPixels(Array(12).fill(lowDeck)));
+assert.ok(rows(lit).filter(v=>v>0).length>lowRows.filter(v=>v>0).length);
+assert.ok(highRows.findLastIndex(Boolean)<lowRows.findLastIndex(Boolean));
+const shadeAt=(opaque)=>{
+  const width=60,height=24,data=new Uint8ClampedArray(width*height*4);
+  const image={width,height,data:data.map((_,i)=>i%4===3 && opaque(Math.floor(i/4)%width) ? 255 : 0)};
+  ctx.projectCloudShade(image,{width,height,data});
+  return (x,y)=>data[4*(x+y*width)+3];
+};
+const shade=shadeAt(x=>x>=26 && x<=34);
+assert.equal(shade(30,0),0,'shadow starts beneath the cloud');
+assert.ok(shade(30,6)>shade(30,23),'shadows soften as they descend');
+assert.equal(shade(20,6),0,'gaps admit the direct light');
+assert.equal(shadeAt(()=>true)(30,6),0,'uniform cloud already accounted for by radiation');
 for (const mini of [false,true]) {
   const id = mini?'mini':'main';
-  const ribbon = ctx.cloudRibbon(clouds,10,id,mini,23,4);
-  assert.ok(ribbon.includes('stroke="url(#'+id+'-cloud-rim)"'));
-  const outline = ribbon.match(/cloud-shape" d="([^"]+)"/)[1];
-  assert.equal(outline.split('M').length-1,2,'clear hours break the cloud ribbon');
-  assert.match(outline,/C/);
+  const plot=h=>ctx.compositeSvg(h,300,mini,null,0,3,null,new Set(['clouds'])).svg;
+  const ribbon=plot(lightHours);
+  assert.match(ribbon,/href="#trend-clouds"/);
+  const shadowPlot=ctx.compositeSvg(lightHours,300,mini,null,0,3,null,new Set(['clouds','sunshine']),[],angles).svg;
+  assert.match(shadowPlot,/href="#trend-cloud-shade"/);
+  assert.doesNotMatch(ribbon,/href="#trend-cloud-shade"/);
+  assert.doesNotMatch(plot({...lightHours,cloud_cover:[0,0,0]}),/href="#trend-clouds"/);
   const glow = ctx.sunshineLayer(lightHours,clouds,angles,10,id,mini,ctx.solarCurve(angles,null,null,10,mini));
   const strip = glow.split('id="'+id+'-solar-tone"')[1].split('</linearGradient>')[0];
   const gains = [...strip.matchAll(/stop-opacity="([\d.]+)"/g)].map(m=>Number(m[1]));

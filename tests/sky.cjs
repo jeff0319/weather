@@ -31,6 +31,12 @@ for (const incident of [null,0,25]) {
 }
 const missing=scene({cloud_cover:null},{time:[]});
 assert.equal(missing.cover,.58);
+const layers={cloud_cover_low:50,cloud_cover_high:50};
+assert.equal(scene({...layers,cloud_cover:null},{time:[]}).cover,.75);
+assert.equal(scene({...layers,cloud_cover:55},{time:[]}).cover,.55);
+assert.equal(scene({...layers,cloud_cover:0},{time:[]}).cover,0);
+const veil=scene({cloud_cover:null,cloud_cover_high:100},{time:[]});
+assert.deepEqual([veil.cover,veil.low,veil.mid,veil.high],[1,0,0,1]);
 assert.equal(missing.visibility,24000);
 assert.ok(Number.isFinite(missing.sunlight));
 assert.equal(scene({weather_code:45}).mode,'fog');
@@ -90,6 +96,17 @@ assert.ok(Number.isFinite(a.view.tilt) && Math.abs(a.view.tilt-b.view.tilt)>.3);
 assert.ok(Math.abs(a.view.lat)<.15 && Math.abs(a.view.lon)<.15);
 const {solar,lunar}=ctx.skyRadii(a,362);
 assert.ok(Math.abs(solar/lunar-a.sun.angularRadius/a.moon.angularRadius)<1e-8);
+const horizonMoon=sunHeight=>ctx.skyLight({
+  sun:{altitude:sunHeight*Math.PI/180},moon:{altitude:0},illumination:{fraction:.9}
+},false,1,24000);
+const pale=horizonMoon(30), warm=horizonMoon(-10);
+assert.ok(Math.max(...pale.rgb)-Math.min(...pale.rgb)<20 && Math.min(...pale.rgb)>210);
+assert.equal(pale.glow,0);
+assert.ok(warm.rgb[0]>warm.rgb[1] && warm.rgb[1]>warm.rgb[2]);
+assert.ok(Math.abs(ctx.skyDiscRadius(12,0)-13.8)<1e-8);
+assert.ok(Math.abs(ctx.skyDiscRadius(12,Math.PI/12)-12.9)<1e-8);
+assert.equal(ctx.skyDiscRadius(12,Math.PI/6),12);
+assert.equal(ctx.skyDiscRadius(15,0),16);
 
 // Use a synthetic east/west albedo gradient to check the projection independently
 // of the real map's colors. The projected disk must rotate with the lunar pole.

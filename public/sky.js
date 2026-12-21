@@ -139,13 +139,21 @@ function skyRadii({sun,moon},width) {
   return {solar:scale*sun.angularRadius,lunar:scale*moon.angularRadius};
 }
 
+// A small perceptual enlargement near the horizon, separate from the physical
+// angular radius. The horizon is 21 px above a 5 px canvas fade.
+function skyDiscRadius(radius,altitude) {
+  const low=Math.min(16,radius*1.15);
+  return low+(radius-low)*smoothSkyFade(altitude,0,Math.PI/6);
+}
+
 function skyLayout(astronomy,width,height,clarity=1,visibility=24000,sunlight=clarity) {
   const radii=skyRadii(astronomy,width);
   const bodies=[];
   for (const key of ['solar','lunar']) {
     const passage=astronomy[key];
     if (!passage) continue;
-    const solar=key==='solar', radius=radii[key];
+    const solar=key==='solar';
+    const radius=skyDiscRadius(radii[key],(solar ? astronomy.sun : astronomy.moon).altitude);
     const peak=solar ? astronomy.peak : Math.PI/2;
     // Reserve a little space between the two arcs near the zenith.
     const horizon=height-21;
@@ -262,6 +270,15 @@ function smoothSkyFade(value,from,to) {
   return t*t*(3-2*t);
 }
 
+// Layer percentages overlap. Use the reported total where possible and
+// assume random overlap only for rendering when the total is missing.
+function skyCloudCover(total,low,mid,high,fallback=0) {
+  const fraction=v=>Math.max(0,Math.min(1,v/100));
+  if (Number.isFinite(total)) return fraction(total);
+  const layers=[low,mid,high].filter(Number.isFinite);
+  return layers.length ? 1-layers.reduce((clear,v)=>clear*(1-fraction(v)),1) : fraction(fallback);
+}
+
 // Cloud cover estimates how much of the sky is blocked, not the optical
 // depth along a particular sightline. Fade out completely under heavy cover.
 function skyClarity(cover,low,mid,high,wet) {
@@ -276,7 +293,9 @@ function skyLight({sun,moon,illumination},solar,clarity,visibility) {
   // Approximate the longer optical path near the horizon. Blue light is
   // attenuated faster than green. These RGB values are a visual estimate.
   const path=1/(.025+.975*Math.max(0,Math.sin(altitude)));
-  const reddening=(path-1)*(1+.65*haze);
+  // Daylight scattered in front of the Moon washes out the warm tint.
+  // Keep the Sun's stronger extinction and a soft amber Moon in twilight.
+  const reddening=(path-1)*(1+.65*haze)*(solar ? 1 : .44*(1-daylight)+.025*daylight);
   const base=solar ? [255,255,252] : [249-20*daylight,246-5*daylight,236+19*daylight];
   const rgb=base.map((channel,i)=>Math.round(channel*Math.exp(-[0,.024,.071][i]*reddening)));
   const phase=solar ? 1 : smoothSkyFade(illumination.fraction,.008,.065);
@@ -510,7 +529,7 @@ function updateSky(current, location, forecast) {
   }));
   const clouds=[
     cloudBank(Math.max(high,.24*mid),true,739),
-    cloudBank(Math.max(low,.77*mid,cover*(1-.7*high),wet ? .72 : 0),false,294)
+    cloudBank(Math.max(low,.77*mid,cover-high-mid,wet ? .72 : 0),false,294)
   ].filter(Boolean);
   let frame, minuteTimer, width, height, last=0, stopped=false;
   const staticSky=()=>motion.matches || (!wet && (!clouds.length || !drift));
