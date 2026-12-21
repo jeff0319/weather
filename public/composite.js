@@ -173,22 +173,27 @@ function projectCloudShade(image,shadow) {
   }
 }
 
+// Use native dimensions so narrow WebKit repaints don't have to map
+// a sliver of the chart back into a 1 x 1 SVG image.
+const cloudTextureWidth=count=>Math.min(4096,count*12);
+const cloudTextureHeight=64, cloudShadowHeight=24;
+
 function defineTrendClouds(root,samples,angles) {
   const canvas=document.createElement('canvas');
-  const width=canvas.width=Math.min(4096,samples.length*12), height=canvas.height=64;
+  const width=canvas.width=cloudTextureWidth(samples.length), height=canvas.height=cloudTextureHeight;
   const context=canvas.getContext('2d');
   const image=context.createImageData(width,height);
   trendCloudPixels(samples,angles,width,height,image.data);
   context.putImageData(image,0,0);
   const clouds=canvas.toDataURL();
-  const shadow=context.createImageData(width,24);
+  const shadow=context.createImageData(width,cloudShadowHeight);
   projectCloudShade(image,shadow);
   canvas.height=shadow.height;
   context.putImageData(shadow,0,0);
   root.insertAdjacentHTML('beforeend',`<svg aria-hidden="true" width="0" height="0" style="position:absolute">
     <defs>
-      <image id="trend-clouds" width="1" height="1" preserveAspectRatio="none" href="${clouds}"/>
-      <image id="trend-cloud-shade" width="1" height="1" preserveAspectRatio="none" href="${canvas.toDataURL()}"/>
+      <image id="trend-clouds" width="${width}" height="${height}" preserveAspectRatio="none" href="${clouds}"/>
+      <image id="trend-cloud-shade" width="${width}" height="${shadow.height}" preserveAspectRatio="none" href="${canvas.toDataURL()}"/>
     </defs></svg>`);
 }
 
@@ -390,7 +395,7 @@ function sunshineLayer(h,clouds,angles,step,id,mini,curve,cloudCenter=null) {
   // Only the downward spill receives the textured shadow. Keep the arc
   // and the current-time marker readable above an overcast sky.
   const shade=cloudCenter===null ? '' :
-    `<use href="#trend-cloud-shade" transform="translate(0 ${cloudCenter}) scale(${width} ${depth-cloudCenter})"/>`;
+    `<use href="#trend-cloud-shade" transform="translate(0 ${cloudCenter}) scale(${width/cloudTextureWidth(clouds.length)} ${(depth-cloudCenter)/cloudShadowHeight})"/>`;
   return `<g data-solar-height opacity="${mini ? .72 : 1}"><defs>
     <linearGradient id="${id}-solar-tone" gradientUnits="userSpaceOnUse" x2="${width}">${tones}</linearGradient>
     <linearGradient id="${id}-solar-light">${light}</linearGradient>
@@ -915,7 +920,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   if (solar) s += sunshineLayer(h,clouds,angles,step,id,mini,solar,showClouds ? cloudCenter : null);
   if (lunar) s += lunarLayer(lunar,id,mini);
   if (showClouds) {
-    s += `<use href="#trend-clouds" transform="translate(0 ${cloudCenter-cloudRadius}) scale(${width} ${2*cloudRadius})"/>`;
+    s += `<use href="#trend-clouds" transform="translate(0 ${cloudCenter-cloudRadius}) scale(${width/cloudTextureWidth(n)} ${2*cloudRadius/cloudTextureHeight})"/>`;
   }
   if ((layers.has('temperature') || layers.has('feels')) && values.length && lo <= 0 && hi >= 0) {
     const zeroY = ty(0);
@@ -1093,7 +1098,6 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
         <text x="0" y="${tagTop+13}" text-anchor="middle" fill="#defffd" font-size="11" font-weight="550">现在</text></g>`;
     }
   }
-  if (!mini) s += `<line data-hour-cursor visibility="hidden" y1="0" y2="${height}" stroke="#fff" stroke-opacity=".65" stroke-width="1" stroke-dasharray="3 5" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
   // Clip each visible line segment to the full width of a label, including stroke clearance.
   function curveBands(left,right) {
     const bands = [];
@@ -1123,7 +1127,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     }
     return bands;
   }
-  return {svg:s+'</svg>',rainMax,snowMax,curveBands,labelTop:top-9,labelBottom:base-barHeight};
+  return {svg:s+'</svg>',step,rainMax,snowMax,curveBands,labelTop:top-9,labelBottom:base-barHeight};
 }
 function upcomingWeather(h, now) {
   const hours = h.time.slice(now, now + 6);
@@ -1667,19 +1671,20 @@ function renderComposite(forecast,location=forecast){
     updateRangeReadout();
   }
   let temperatureFrame = 0, renderedWindow = '', renderedWidth = 0, selectedHour = null;
-  function paintCursor() {
-    const svg = scroll.querySelector('svg');
-    const line = svg?.querySelector('[data-hour-cursor]');
-    if (!line) return;
-    line.setAttribute('visibility', selectedHour === null ? 'hidden' : 'visible');
-    if (selectedHour !== null) {
-      const x = (selectedHour + 0.5) * Number(svg.getAttribute('width')) / n;
-      line.setAttribute('x1', x);
-      line.setAttribute('x2', x);
-    }
-  }
   let mainChart;
+  // Keep the guide outside the SVG so moving it cannot invalidate the
+  // cloud pixels under its previous position on iOS.
+  const cursor=document.createElement('div');
+  cursor.dataset.hourCursor='';
+  cursor.setAttribute('aria-hidden','true');
+  cursor.hidden=true;
+  function paintCursor() {
+    const x=selectedHour===null || !mainChart ? -1 : (selectedHour+.5)*mainChart.step-scroll.scrollLeft;
+    cursor.hidden=x<0 || x>=scroll.clientWidth;
+    if (!cursor.hidden) cursor.style.transform=`translate3d(${x-.5}px,0,0)`;
+  }
   function fitTimelineEdges() {
+    paintCursor();
     const left = scroll.scrollLeft, right = left + scroll.clientWidth;
     fitMoonMarker(scroll);
     for (const tick of scroll.querySelectorAll('[data-time-tick]')) {
@@ -1725,7 +1730,6 @@ function renderComposite(forecast,location=forecast){
     fitTimelineEdges();
     fitChartOverlays(scroll);
     fitTemperatureLabels(scroll,mainChart,left);
-    paintCursor();
   }
   function draw(updateMini=true) {
     if (layers.has('clouds') && clouds.some(c=>c.cover) && !root.querySelector('#trend-clouds')) {
@@ -1748,6 +1752,7 @@ function renderComposite(forecast,location=forecast){
     sync();
     updateRangeReadout();
     if (returning) {
+      paintCursor();
       clearTimeout(returnTimer);
       returnTimer = setTimeout(finishReturn,100);
       return;
@@ -1789,7 +1794,7 @@ function renderComposite(forecast,location=forecast){
   const chartFrame = document.createElement('div');
   chartFrame.className = 'composite-chart-frame';
   scroll.before(chartFrame);
-  chartFrame.append(scroll, hourCard);
+  chartFrame.append(scroll, cursor, hourCard);
   function positionHourCard(opening=false) {
     if (!detailsOpen || hourCard.hidden) return;
     const chart = chartFrame.getBoundingClientRect();

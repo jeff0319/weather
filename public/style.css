@@ -47,6 +47,11 @@
   background:linear-gradient(transparent,#0718294d 15%,#07182930 55%,transparent)
 }
 .composite-chart-frame .composite-scroll{border-radius:0;overflow-anchor:none}
+.composite-chart-frame [data-hour-cursor]{
+  position:absolute;inset:0 auto 0 0;width:1px;z-index:1;pointer-events:none;
+  background:repeating-linear-gradient(to bottom,#ffffffa6 0 3px,transparent 3px 8px);
+  will-change:transform
+}
 .composite-chart-frame+.composite-mini{margin-top:9px}
 /* Anchor the glass card to the chart without moving the plot or its overview. */
 .composite:has(.composite-hour-card:not([hidden])){overflow:visible}

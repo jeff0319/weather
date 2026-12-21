@@ -356,6 +356,11 @@ for (const mini of [false,true]) {
   assert.match(ribbon,/href="#trend-clouds"/);
   const shadowPlot=ctx.compositeSvg(lightHours,300,mini,null,0,3,null,new Set(['clouds','sunshine']),[],angles).svg;
   assert.match(shadowPlot,/href="#trend-cloud-shade"/);
+  assert.doesNotMatch(shadowPlot,/data-hour-cursor/,'the moving guide must stay outside the cloud SVG');
+  for (const id of ['trend-clouds','trend-cloud-shade']) {
+    const transform=shadowPlot.split('href="#'+id+'"')[1].match(/scale\((\S+) ([^)]+)\)/);
+    assert.equal(Number(transform[1])*lightHours.time.length*12,300,'native texture spans the timeline');
+  }
   assert.doesNotMatch(ribbon,/href="#trend-cloud-shade"/);
   assert.doesNotMatch(plot({...lightHours,cloud_cover:[0,0,0]}),/href="#trend-clouds"/);
   const glow = ctx.sunshineLayer(lightHours,clouds,angles,10,id,mini,ctx.solarCurve(angles,null,null,10,mini));

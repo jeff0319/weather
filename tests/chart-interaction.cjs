@@ -136,6 +136,32 @@ plotEvents.click({pointerType:'mouse',clientX:140});
 assert.deepEqual(shown,[[85,false],[140,false]]);
 console.log('Touch and mouse both dismiss layers before opening hourly details');
 
+// Scrubbing may move only the HTML guide. No SVG access is provided here:
+// dirtying the cloud image at each previous hour left stripes on iPhone.
+const guide=vm.createContext({
+  cursor:{style:{},hidden:true},scroll:{scrollLeft:115.25,clientWidth:360},
+  mainChart:{step:5.125},selectedHour:null
+});
+vm.runInContext(composite.slice(composite.indexOf('  function paintCursor()'),
+  composite.indexOf('  function fitTimelineEdges()')),guide);
+for (let i=23;i<90;i++) {
+  guide.selectedHour=i;
+  guide.paintCursor();
+  assert.equal(guide.cursor.hidden,false);
+  const x=(i+.5)*guide.mainChart.step-guide.scroll.scrollLeft;
+  assert.equal(guide.cursor.style.transform,`translate3d(${x-.5}px,0,0)`);
+}
+guide.scroll.scrollLeft=0;
+guide.paintCursor();
+assert.ok(guide.cursor.hidden,'the guide cannot escape the viewport');
+guide.mainChart.step=2;
+guide.paintCursor();
+assert.equal(guide.cursor.style.transform,'translate3d(178.5px,0,0)');
+guide.selectedHour=null;
+guide.paintCursor();
+assert.ok(guide.cursor.hidden);
+console.log('Independent hour guide tracks scrubbing, fractional scrolling, zoom and dismissal');
+
 const miniEvents={}, moves=[];
 const overview=vm.createContext({
   mini:{
