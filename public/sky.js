@@ -222,7 +222,7 @@ function drawSkyTrack(ctx, passage, peak, width, height, top, day) {
   ctx.lineCap = ctx.lineJoin = 'round';
   const opacity = ctx.globalAlpha;
   for (const future of [false, true]) {
-    ctx.globalAlpha = opacity * (future ? .30 : .42);
+    ctx.globalAlpha = opacity * (future ? .48 : .61);
     ctx.setLineDash(future ? [.8, 4] : []);
     ctx.beginPath();
     ctx.moveTo(center.x, center.y);
@@ -483,15 +483,16 @@ function lunarView(now, observer, { azimuth, airlessAltitude: altitude }) {
   return { tilt: Math.atan2(right, up), lat: elat * Math.PI / 180, lon: elon * Math.PI / 180 };
 }
 
-// Inverse orthographic projection. Rebuild only on a new sky calculation.
-function lunarSurface(map, { tilt, lat, lon }, rotation, fraction, rgb) {
-  const size = 112, layer = document.createElement('canvas');
+// Inverse orthographic projection with bilinear sampling. Rebuild only on a new sky calculation.
+function lunarSurface(map, { tilt, lat, lon }, rotation, fraction, rgb, size = 256) {
+  const layer = document.createElement('canvas');
   layer.width = layer.height = size;
   const ctx = layer.getContext('2d');
   const pixels = ctx.createImageData(size, size);
   const sin = Math.sin(tilt - rotation), cos = Math.cos(tilt - rotation);
   const b = Math.sin(lat), c = Math.cos(lat);
   const sunZ = 2 * fraction - 1, sunX = Math.sqrt(1 - sunZ * sunZ);
+  const mw = map.width, mh = map.height, mdata = map.data;
   for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
     const x = (2 * i + 1) / size - 1, y = (2 * j + 1) / size - 1;
     const r2 = x * x + y * y;
@@ -500,14 +501,23 @@ function lunarSurface(map, { tilt, lat, lon }, rotation, fraction, rgb) {
     const east = x * cos + y * sin, north = x * sin - y * cos;
     const longitude = lon + Math.atan2(east, z * c - north * b);
     const latitude = Math.asin(Math.max(-1, Math.min(1, north * c + z * b)));
-    const u = Math.floor((1.5 + longitude / (2 * Math.PI)) % 1 * map.width);
-    const v = Math.min(map.height - 1, Math.floor((.5 - latitude / Math.PI) * map.height));
-    const source = (v * map.width + u) * 4, dest = (j * size + i) * 4;
+    const fx = ((1.5 + longitude / (2 * Math.PI)) % 1) * mw - .5;
+    const fy = Math.max(0, Math.min(mh - 1.001, (.5 - latitude / Math.PI) * mh - .5));
+    const x0 = Math.floor(fx), y0 = Math.floor(fy);
+    const wx = fx - x0, wy = fy - y0;
+    const x0w = (x0 + mw) % mw, x1w = (x0w + 1) % mw;
+    const y1 = Math.min(mh - 1, y0 + 1);
+    const p00 = (y0 * mw + x0w) * 4, p10 = (y0 * mw + x1w) * 4;
+    const p01 = (y1 * mw + x0w) * 4, p11 = (y1 * mw + x1w) * 4;
+    const dest = (j * size + i) * 4;
     const incidence = Math.max(0, x * sunX + z * sunZ);
-    const light = (.58 + .42 * smoothSkyFade(incidence, 0, .33)) * (.84 + .16 * Math.sqrt(z));
+    const light = (.56 + .44 * smoothSkyFade(incidence, 0, .33)) * (.84 + .16 * Math.sqrt(z));
     for (let k = 0; k < 3; k++) {
-      const albedo = Math.min(1.1, .38 + map.data[source + k] / 246);
-      pixels.data[dest + k] = rgb[k] * light * albedo * 1.07;
+      const top = mdata[p00 + k] * (1 - wx) + mdata[p10 + k] * wx;
+      const bot = mdata[p01 + k] * (1 - wx) + mdata[p11 + k] * wx;
+      const sample = top * (1 - wy) + bot * wy;
+      const albedo = Math.min(1.18, .28 + sample / 212);
+      pixels.data[dest + k] = rgb[k] * light * albedo * 1.1;
     }
     pixels.data[dest + 3] = 255;
   }
@@ -515,6 +525,66 @@ function lunarSurface(map, { tilt, lat, lon }, rotation, fraction, rgb) {
   ctx.globalCompositeOperation = 'destination-in';
   ctx.fill(new Path2D(lunarDiscPath(fraction, size / 2, size / 2, size / 2)));
   return layer;
+}
+
+// Render an accurate textured Moon phase at any instant for the hourly inspection card.
+function drawHourlyMoonIcon(canvas, date, latitude, longitude, cacheEntry) {
+  if (!canvas || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  let appearance = cacheEntry?.appearance;
+  let view = cacheEntry?.view;
+  if (!appearance || !view) {
+    const observer = new Astronomy.Observer(latitude, longitude, 0);
+    appearance = lunarAppearance(date, latitude, longitude);
+    view = lunarView(date, observer, appearance.moon);
+    if (cacheEntry) {
+      cacheEntry.appearance = appearance;
+      cacheEntry.view = view;
+    }
+  }
+  const { moon, illumination, rotation } = appearance;
+  const light = skyLight(appearance, false, 1, 24000);
+  const rgb = moon.altitude >= 0 ? light.rgb : [218, 228, 242];
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const cssSize = canvas.clientWidth || 24;
+  const px = Math.round(cssSize * dpr);
+  if (canvas.width !== px || canvas.height !== px) {
+    canvas.width = px;
+    canvas.height = px;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return appearance;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssSize, cssSize);
+  const r = cssSize * .43;
+  const cx = cssSize / 2, cy = cssSize / 2;
+  ctx.save();
+  ctx.translate(cx, cy);
+  // Subtle earthshine silhouette so crescents and dark limb stay legible
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(130, 162, 198, 0.16)';
+  ctx.fill();
+  ctx.lineWidth = .7;
+  ctx.strokeStyle = 'rgba(202, 228, 252, 0.28)';
+  ctx.stroke();
+  if (illumination.fraction > .004) {
+    ctx.rotate(rotation);
+    if (moon.altitude >= 0) {
+      ctx.shadowBlur = r * .45;
+      ctx.shadowColor = 'rgba(204, 228, 255, 0.42)';
+    }
+    if (lunarMap) {
+      const surf = cacheEntry?.surface || lunarSurface(lunarMap, view, rotation, illumination.fraction, rgb, 96);
+      if (cacheEntry) cacheEntry.surface = surf;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(surf, -r, -r, 2 * r, 2 * r);
+    } else {
+      ctx.fillStyle = `rgb(${rgb.join(',')})`;
+      ctx.fill(new Path2D(lunarDiscPath(illumination.fraction, r)));
+    }
+  }
+  ctx.restore();
+  return appearance;
 }
 
 function drawLunarDisc(ctx, sky, radius, { rgb, glow }) {
@@ -601,26 +671,12 @@ function updateSky(current, location, forecast) {
   const degrees = radians => radians * 180 / Math.PI;
   let astronomy, astronomyMinute, twilight, twilightLayer, palette, waitingForMap = false;
   let dawn, sunProgress;
-  const heroEl = document.querySelector('.hero');
   let celestialWidth = 0, celestialHeight = 0, celestialScale = 0;
 
-  function syncCelestialScroll() {
-    const y = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
-    const fadeRange = Math.max(150, (heroEl?.offsetHeight || celestialHeight || 200) * 0.92);
-    const progress = Math.min(1, y / fadeRange);
-    const ease = 1 - progress * progress * (3 - 2 * progress);
-    celestialCanvas.style.setProperty('--celestial-opacity', (0.78 * ease).toFixed(3));
-    celestialCanvas.style.setProperty('--celestial-shift', (-Math.min(y * 0.22, 34)).toFixed(1) + 'px');
-  }
-
   function resizeCelestial() {
-    if (heroEl && heroEl.offsetHeight > 0) {
-      const targetHeight = Math.max(168, Math.round(heroEl.offsetHeight + 16));
-      celestialCanvas.style.setProperty('--celestial-height', targetHeight + 'px');
-    }
     const w = celestialCanvas.clientWidth, h = celestialCanvas.clientHeight;
     if (!w || !h) return;
-    const scale = Math.min(devicePixelRatio, 2);
+    const scale = Math.min(devicePixelRatio, 4);
     if (w !== celestialWidth || h !== celestialHeight || scale !== celestialScale) {
       celestialWidth = w;
       celestialHeight = h;
@@ -629,7 +685,6 @@ function updateSky(current, location, forecast) {
       celestialCanvas.height = Math.round(h * scale);
       celestialContext.setTransform(scale, 0, 0, scale, 0, 0);
     }
-    syncCelestialScroll();
     if (astronomy) drawSunAndMoon(astronomy);
   }
 
@@ -829,8 +884,6 @@ function updateSky(current, location, forecast) {
     if (staticSky()) paint(1000);
   });
   heroObserver.observe(celestialCanvas);
-  if (heroEl) heroObserver.observe(heroEl);
-  window.addEventListener('scroll', syncCelestialScroll, { passive: true });
   window.addEventListener('resize', resizeSky);
   document.addEventListener('visibilitychange', updatePlayback);
   motion.addEventListener('change', updatePlayback);
@@ -839,7 +892,6 @@ function updateSky(current, location, forecast) {
     heroObserver.disconnect();
     clearTimeout(minuteTimer);
     cancelAnimationFrame(frame);
-    window.removeEventListener('scroll', syncCelestialScroll);
     window.removeEventListener('resize', resizeSky);
     document.removeEventListener('visibilitychange', updatePlayback);
     motion.removeEventListener('change', updatePlayback);

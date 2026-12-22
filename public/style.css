@@ -147,26 +147,6 @@ main {
   -webkit-mask-image: linear-gradient(#000 0%, #000c 24%, #0007 65%, transparent);
 }
 
-#celestial-sky {
-  position: fixed;
-  top: env(safe-area-inset-top);
-  left: 50%;
-  width: min(100%, 540px);
-  height: var(--celestial-height, 210px);
-  transform: translate3d(-50%, var(--celestial-shift, 0px), 0);
-  opacity: var(--celestial-opacity, .78);
-  pointer-events: none;
-  will-change: opacity, transform;
-  -webkit-mask-image: linear-gradient(180deg, transparent, #000 12px, #000 calc(100% - 14px), transparent);
-  mask-image: linear-gradient(180deg, transparent, #000 12px, #000 calc(100% - 14px), transparent);
-}
-
-@media (min-width: 768px) {
-  #celestial-sky {
-    width: min(100%, 640px);
-  }
-}
-
 /* Location controls & status notices */
 main > .toolbar {
   position: absolute;
@@ -418,6 +398,17 @@ main > .toolbar {
 
 .hero p {
   margin-block: 2px;
+}
+
+#celestial-sky {
+  position: absolute;
+  inset: env(safe-area-inset-top) 0 0;
+  width: 100%;
+  height: calc(100% - env(safe-area-inset-top));
+  z-index: -1;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 10px, #000 calc(100% - 5px), transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 10px, #000 calc(100% - 5px), transparent);
 }
 
 .hero .city-title {
@@ -1532,24 +1523,24 @@ main > .toolbar {
   transform: translateX(-50%);
   top: calc(100% + var(--chart-gap));
   z-index: 3;
-  width: min(376px, calc(100% - 16px));
-  padding: 13px 16px 12px;
+  width: min(392px, calc(100% - 16px));
+  padding: 9px 14px 8px;
   overflow-y: auto;
   overflow-anchor: none;
   scrollbar-width: thin;
-  border: 1px solid rgba(210, 234, 255, .18);
-  border-radius: 20px;
-  background: linear-gradient(168deg, rgba(24, 48, 72, .52), rgba(11, 25, 42, .62) 55%, rgba(8, 19, 34, .68));
+  border: 1px solid rgba(226, 242, 255, .24);
+  border-radius: 18px;
+  background: linear-gradient(165deg, rgba(145, 200, 248, .12), rgba(20, 46, 72, .22) 52%, rgba(10, 26, 44, .28));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, .18),
-    0 18px 46px rgba(2, 9, 18, .48),
-    0 3px 10px rgba(4, 14, 26, .24);
-  -webkit-backdrop-filter: blur(26px) saturate(160%);
-  backdrop-filter: blur(26px) saturate(160%);
+    inset 0 1px 0 rgba(255, 255, 255, .28),
+    0 14px 36px rgba(2, 9, 18, .34),
+    0 2px 8px rgba(4, 14, 26, .16);
+  -webkit-backdrop-filter: blur(14px) saturate(180%) brightness(1.12);
+  backdrop-filter: blur(14px) saturate(180%) brightness(1.12);
   color: var(--primary);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 2px rgba(4, 14, 24, .34);
+  text-shadow: 0 1px 4px rgba(2, 10, 20, .68);
 }
 
 .composite-hour-card[data-side=above] {
@@ -1561,18 +1552,18 @@ main > .toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .composite-hour-hero {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   min-width: 0;
 }
 
 .composite-hour-temp {
-  font-size: 32px;
+  font-size: 27px;
   font-weight: 350;
   line-height: 1;
   letter-spacing: -.04em;
@@ -1582,7 +1573,7 @@ main > .toolbar {
 .composite-hour-summary {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
 }
 
@@ -1590,41 +1581,83 @@ main > .toolbar {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #f4f9ff;
-  font-size: 13.5px;
+  color: #f6fbff;
+  font-size: 13px;
   font-weight: 500;
-  line-height: 1.25;
+  line-height: 1.2;
 }
 
 .composite-hour-condition svg {
   display: block;
-  width: 19px;
-  height: 19px;
+  width: 17px;
+  height: 17px;
   flex: none;
 }
 
 .composite-hour-feels {
-  font-size: 11px;
-  color: #a5c0d8;
+  font-size: 10.5px;
+  color: #b4cde3;
   line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .composite-hour-feels b {
   font-weight: 550;
 }
 
+.composite-hour-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+
+.hour-moon-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.hour-moon-head .hour-moon-canvas {
+  display: block;
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+
+.hour-moon-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.15;
+}
+
+.hour-moon-meta strong {
+  font-size: 11px;
+  font-weight: 500;
+  color: #e4f0fc;
+}
+
+.hour-moon-meta small {
+  font-size: 10px;
+  color: #9cb9d2;
+}
+
 .composite-hour-time {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 2px;
+  gap: 1px;
   text-align: right;
   white-space: nowrap;
   flex: none;
 }
 
 .composite-hour-time strong {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 550;
   line-height: 1.15;
   letter-spacing: .01em;
@@ -1632,8 +1665,8 @@ main > .toolbar {
 }
 
 .composite-hour-time span {
-  font-size: 10.5px;
-  color: #9bb7d0;
+  font-size: 10px;
+  color: #a6c1d9;
   line-height: 1.2;
 }
 
@@ -1642,55 +1675,56 @@ main > .toolbar {
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
-  margin-top: 10px;
-  padding: 5px 10px;
-  border-radius: 10px;
-  background: linear-gradient(90deg, rgba(66, 198, 250, .14), rgba(66, 198, 250, .04));
-  font-size: 11.5px;
-  color: #c2e2f7;
+  margin-top: 7px;
+  padding: 4px 9px;
+  border-radius: 9px;
+  background: linear-gradient(90deg, rgba(84, 206, 255, .15), rgba(84, 206, 255, .04));
+  font-size: 11px;
+  color: #cde8fb;
+  line-height: 1.3;
 }
 
 .composite-hour-precip b {
   font-weight: 550;
-  color: #eaf7ff;
+  color: #f1f9ff;
 }
 
 .composite-hour-precip .hour-precip-amount {
   font-weight: 550;
-  color: #63dcff;
+  color: #7ae2ff;
 }
 
 .composite-hour-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 9px 12px;
-  margin-top: 11px;
-  padding-top: 10px;
-  border-top: 1px solid #cce3f71c;
+  gap: 6px 10px;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(212, 234, 255, .14);
 }
 
 .composite-hour-card .hour-metric {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
   white-space: nowrap;
 }
 
 .composite .composite-hour-card .hour-metric small {
   display: block;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 400;
-  line-height: 1.2;
-  color: #8faec8;
+  line-height: 1.15;
+  color: #9cb9d2;
 }
 
 .composite .composite-hour-card .hour-metric strong {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 550;
   color: #f5f9ff;
-  line-height: 1.25;
+  line-height: 1.2;
 }
 
 .composite .composite-hour-card .hour-wind-value {
@@ -1703,7 +1737,7 @@ main > .toolbar {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  color: #b8d3ea;
+  color: #c2dcf2;
 }
 
 .composite .composite-hour-card .hour-wind-arrow {
@@ -1716,42 +1750,49 @@ main > .toolbar {
   font-style: normal;
   font-size: 10px;
   font-weight: 400;
-  color: #a9c4dc;
+  color: #b5cfe6;
 }
 
 .composite .composite-hour-card .hour-uv-grade {
   font-style: normal;
   font-size: 10px;
   font-weight: 450;
-  opacity: .8;
+  opacity: .84;
 }
 
 .composite-hour-extras {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 14px;
-  margin-top: 9px;
-  padding-top: 8px;
-  border-top: 1px solid #cce3f714;
-  font-size: 11px;
-  color: #bfd4e8;
+  gap: 4px 12px;
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(212, 234, 255, .12);
+  font-size: 10.5px;
+  color: #cce0f2;
 }
 
 .composite-hour-extras small {
-  color: #88a7c2;
-  font-size: 10.5px;
+  color: #92b0cb;
+  font-size: 10px;
 }
 
 @media (max-width: 390px) {
   .composite .composite-hour-card {
-    padding: 12px 13px 11px;
+    padding: 8px 11px 7px;
   }
   .composite-hour-temp {
-    font-size: 28px;
+    font-size: 24px;
+  }
+  .composite-hour-right {
+    gap: 8px;
+  }
+  .hour-moon-head .hour-moon-canvas {
+    width: 26px;
+    height: 26px;
   }
   .composite-hour-grid {
-    gap: 8px 8px;
+    gap: 5px 8px;
   }
 }
 

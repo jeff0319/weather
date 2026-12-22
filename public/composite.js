@@ -1969,6 +1969,9 @@ function renderComposite(forecast,location=forecast){
     const text = value.toFixed(digits);
     return (Number(text) === 0 ? (0).toFixed(digits) : text) + unit;
   };
+  const moonPhaseNames = ['新月','蛾眉月','上弦月','盈凸月','满月','亏凸月','下弦月','残月'];
+  const moonPhaseLabel = phase => moonPhaseNames[Math.floor(((phase % 1) + 1) % 1 * 8 + .5) % 8];
+  const hourMoonCache = new Map();
   function showHour(i) {
     if (!hourCard.hidden && hourCard.dataset.hour === String(i)) return;
     const opening = hourCard.hidden;
@@ -1990,7 +1993,9 @@ function renderComposite(forecast,location=forecast){
     const precipItems = [];
     if (rain > 0) precipItems.push(`雨 ${fmt(rain, 1, ' mm')}`);
     if (snow > 0) precipItems.push(`雪 ${fmt(snow, 1, ' cm')}`);
-    const precipProb = fmt(h.precipitation_probability?.[i], 0, '%');
+    const precipProbVal = h.precipitation_probability?.[i];
+    const precipProb = fmt(precipProbVal, 0, '%');
+    const showPrecipRow = precipItems.length > 0 || (Number.isFinite(precipProbVal) && precipProbVal >= 40);
     const tempVal = h.temperature_2m[i];
     const feelsVal = h.apparent_temperature?.[i];
     const colors = {
@@ -2024,6 +2029,29 @@ function renderComposite(forecast,location=forecast){
       ['日照', fmt(Number.isFinite(h.sunshine_duration?.[i]) ? h.sunshine_duration[i]/60 : null,0,' 分钟')],
     ];
     const extras = [...twilight, ...moonEvents];
+    const hasCoords = Number.isFinite(location.latitude) && Number.isFinite(location.longitude) && typeof drawHourlyMoonIcon === 'function';
+    const hourDate = new Date(Date.parse(time + 'Z') - (forecast.utc_offset_seconds ?? 0) * 1000);
+    let moonMeta = null;
+    if (hasCoords) {
+      moonMeta = hourMoonCache.get(i);
+      if (!moonMeta) {
+        const observer = new Astronomy.Observer(location.latitude, location.longitude, 0);
+        const appearance = lunarAppearance(hourDate, location.latitude, location.longitude);
+        const view = lunarView(hourDate, observer, appearance.moon);
+        moonMeta = {
+          fraction: Math.round(appearance.illumination.fraction * 100),
+          label: moonPhaseLabel(appearance.illumination.phase),
+          up: appearance.moon.altitude >= 0,
+          appearance,
+          view,
+          surface: null,
+        };
+        hourMoonCache.set(i, moonMeta);
+      }
+    }
+    const moonHtml = moonMeta
+      ? `<span class="hour-moon-head" title="${moonMeta.label} · 照明 ${moonMeta.fraction}%${moonMeta.up ? '' : '（地平线下）'}"><canvas class="hour-moon-canvas" width="60" height="60" aria-hidden="true"></canvas><span class="hour-moon-meta"><strong>${moonMeta.label}</strong><small>${moonMeta.fraction}%</small></span></span>`
+      : '';
     hourCard.innerHTML = `<div class="composite-hour-head">
       <div class="composite-hour-hero">
         <strong class="composite-hour-temp" style="color:${colors['气温']}">${fmt(tempVal,0,'°')}</strong>
@@ -2032,14 +2060,28 @@ function renderComposite(forecast,location=forecast){
           <span class="composite-hour-feels">体感 <b style="color:${colors['体感']}">${fmt(feelsVal,0,'°')}</b></span>
         </div>
       </div>
-      <time class="composite-hour-time" datetime="${time}"><strong>${time.slice(11,16)}</strong><span>${dayLabel} ${time.slice(5,10).replace('-','/')}</span></time>
+      <div class="composite-hour-right">
+        ${moonHtml}
+        <time class="composite-hour-time" datetime="${time}"><strong>${time.slice(11,16)}</strong><span>${dayLabel} ${time.slice(5,10).replace('-','/')}</span></time>
+      </div>
     </div>
-    ${precipItems.length ? `<div class="composite-hour-precip"><span>降水概率 <b>${precipProb}</b></span><span class="hour-precip-amount">${precipItems.join(' · ')}</span></div>` : ''}
+    ${showPrecipRow ? `<div class="composite-hour-precip"><span>降水概率 <b>${precipProb}</b></span>${precipItems.length ? `<span class="hour-precip-amount">${precipItems.join(' · ')}</span>` : ''}</div>` : ''}
     <div class="composite-hour-grid">${cells(gridMetrics)}</div>
     ${extras.length ? `<div class="composite-hour-extras">${extras.map(([label,val]) => `<span><small>${label}</small> ${val}</span>`).join('')}</div>` : ''}`;
     hourCard.hidden = false;
     hourCard.scrollTop = 0;
     positionHourCard(opening);
+    if (moonMeta) {
+      const moonCanvas = hourCard.querySelector('.hour-moon-canvas');
+      const paintMoon = () => {
+        if (hourCard.dataset.hour !== String(i) || hourCard.hidden) return;
+        drawHourlyMoonIcon(moonCanvas, hourDate, location.latitude, location.longitude, moonMeta);
+      };
+      paintMoon();
+      if (typeof loadLunarMap === 'function' && !lunarMap) {
+        loadLunarMap().then(map => { if (map) paintMoon(); });
+      }
+    }
   }
   const touchHint = document.createElement('p');
   touchHint.className = 'composite-touch-hint';
