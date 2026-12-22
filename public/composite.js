@@ -952,12 +952,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   const humidityY = value => top + (base-top) * (.88 - .78 * Math.max(0,Math.min(100,value))/100);
   if (layers.has('humidity')) {
     const {path} = hourlyCurve(h.relative_humidity_2m || [],tx,humidityY);
-    const dots = `d="${path}" fill="none" stroke-linecap="round" stroke-dasharray="0 ${mini?5:8}"`;
-    s += `<defs><mask id="${id}-humidity" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${base}">
-      <rect width="${width}" height="${base}" fill="white"/>
-      <path ${dots} stroke="black" stroke-width="${mini ? .9 : 1.55}"/>
-    </mask></defs>
-    <path ${dots} stroke="#70baff" stroke-width="${mini?2.1:3.25}" stroke-opacity="${air ? mini ? .35 : .52 : .78}" mask="url(#${id}-humidity)"/>`;
+    s += `<path id="${id}-humidity" d="${path}" fill="none" stroke="#70baff" stroke-linecap="round" stroke-dasharray="0 ${mini?5:7.5}" stroke-width="${mini?2:2.6}" stroke-opacity="${air ? mini ? .38 : .56 : .82}"/>`;
   }
   if (layers.has('pressure')) {
     const pressureValues = (h.pressure_msl || []).slice(start,end).filter(Number.isFinite);
@@ -979,22 +974,34 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   const windMin = validSpeeds.length ? Math.min(...validSpeeds) : 0;
   const windRange = Math.max(1, Math.max(windMin, ...validSpeeds) - windMin);
   const windPoints = [];
+  const windNodes = [];
   const windY = speed => (base - (mini ? 9 : 18)) - (speed - windMin) / windRange * (mini ? 31 : 90);
   const arrowInterval = Math.max(mini ? 12 : 3, Math.ceil((mini ? 34 : 49) / step));
-  let windPath = '', windArrows = '', windGaps = '', connectedWind = false, lastWindArrow = -Infinity;
+  let windPath = '', windArrows = '', connectedWind = false, lastWindArrow = -Infinity;
   if (layers.has('wind')) speeds.forEach((speed,i) => {
     if (!Number.isFinite(speed)) { connectedWind = false; return; }
     if (connectedWind && i % arrowInterval !== 0 && Number.isFinite(speeds[i+1])) return;
     const x = tx(i), y = windY(speed);
     if (!mini) windPoints.push({x,y,connected:connectedWind});
-    windPath += `${connectedWind ? 'L' : 'M'}${x},${y} `;
-    connectedWind = true;
     const direction = h.wind_direction_10m?.[i];
-    if (!Number.isFinite(direction) || x-lastWindArrow < (mini ? 27 : 40)) return;
-    lastWindArrow = x;
-    const scale = (mini ? .8 : 1.15) * (.65 + .68 * (speed - windMin) / windRange);
-    windGaps += `<circle cx="${x}" cy="${y}" r="${6 * scale + 1.5}" fill="black"/>`;
-    windArrows += `<path d="M0 -6L3.5 4L0 2L-3.5 4Z" transform="translate(${x} ${y}) rotate(${direction+180}) scale(${scale})" fill="${windColor}"><title>风速 ${(speed*windFactor()).toFixed(1)} ${windUnit}，风从 ${direction}° 来</title></path>`;
+    let gap = 0;
+    if (Number.isFinite(direction) && x-lastWindArrow >= (mini ? 27 : 40)) {
+      lastWindArrow = x;
+      const scale = (mini ? .8 : 1.15) * (.65 + .68 * (speed - windMin) / windRange);
+      gap = 6 * scale + 1.5;
+      windArrows += `<path d="M0 -6L3.5 4L0 2L-3.5 4Z" transform="translate(${x} ${y}) rotate(${direction+180}) scale(${scale})" fill="${windColor}"><title>风速 ${(speed*windFactor()).toFixed(1)} ${windUnit}，风从 ${direction}° 来</title></path>`;
+    }
+    const prev = connectedWind ? windNodes[windNodes.length - 1] : null;
+    if (prev) {
+      const dx = x - prev.x, dy = y - prev.y, dist = Math.hypot(dx, dy);
+      if (dist > prev.gap + gap + .5) {
+        const sx = prev.x + dx * (prev.gap / dist), sy = prev.y + dy * (prev.gap / dist);
+        const ex = x - dx * (gap / dist), ey = y - dy * (gap / dist);
+        windPath += `M${sx.toFixed(2)},${sy.toFixed(2)}L${ex.toFixed(2)},${ey.toFixed(2)} `;
+      }
+    }
+    windNodes.push({x, y, gap});
+    connectedWind = true;
   });
   if (layers.has('uv')) s += ultravioletLayer(h,step,id,mini,base);
   const arms = Array.from({length:6}, (_, arm) =>
@@ -1042,7 +1049,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     }
     previousType = type;
   });
-  if (layers.has('wind')) s += `<defs><mask id="${id}-wind-gaps" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="white"/>${windGaps}</mask></defs><path d="${windPath}" mask="url(#${id}-wind-gaps)" fill="none" stroke="${windColor}" stroke-width="${mini ? .9 : 1.4}" stroke-linejoin="round"/>` + windArrows;
+  if (layers.has('wind')) s += `<path d="${windPath}" fill="none" stroke="${windColor}" stroke-width="${mini ? .9 : 1.4}" stroke-linecap="round" stroke-linejoin="round"/>` + windArrows;
   if (!mini) {
     for (const [series,feels] of [[h.temperature_2m,false],[h.apparent_temperature || [],true]]) {
       if (!layers.has(feels ? 'feels' : 'temperature')) continue;
@@ -1065,7 +1072,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
         for (const [i,offset] of labels) {
           const value = series[i];
           const color = temperatureColor(value);
-          if (i < start || i >= end || value < lo || value > hi) continue;
+          if (value < lo || value > hi) continue;
           s += `<text data-thermal-label="${offset}" data-series="${feels ? 'feels' : 'temperature'}" data-day="${h.time[i].slice(0,10)}" paint-order="stroke" stroke="#142c44" stroke-opacity=".84" stroke-linejoin="round" x="${tx(i)}" y="${ty(value)+offset}" text-anchor="middle" fill="${color}" font-weight="500" fill-opacity="${feels ? .76 : 1}" font-size="${(feels ? 11 : 12) - (step*24<70 ? 1 : 0)}">${value.toFixed(1)}°</text>`;
         }
       }
@@ -1532,39 +1539,54 @@ function fitChartOverlays(container) {
 
 function fitTemperatureLabels(container,{curveBands,labelTop,labelBottom},left=container.scrollLeft) {
   const right = left + container.clientWidth;
-  const labels = [...container.querySelectorAll('[data-thermal-label]')];
+  const labels = container._thermalLabels || [...container.querySelectorAll('[data-thermal-label]')];
   const scale = chartTextScale(container);
-  const boxes = labels.map(label => {
+  const visible = [];
+  for (const label of labels) {
+    const rawX = Number(label.getAttribute('x'));
+    if (Number.isFinite(rawX) && (rawX < left - 36 || rawX > right + 36)) {
+      if (label._vis !== 'hidden') {
+        label.setAttribute('visibility', 'hidden');
+        label._vis = 'hidden';
+      }
+      continue;
+    }
     const box = label._bbox || (label._bbox = label.getBBox());
+    if (box.x + box.width < left - 20 || box.x > right + 20) {
+      if (label._vis !== 'hidden') {
+        label.setAttribute('visibility', 'hidden');
+        label._vis = 'hidden';
+      }
+      continue;
+    }
     const baseline = Number(label.getAttribute('y'));
     const x = Math.max(left+4,Math.min(box.x,right-4-box.width));
-    return {x,dx:x-box.x,width:box.width,y:baseline+(box.y-baseline)*scale,height:box.height*scale};
-  });
+    visible.push({label, x, dx:x-box.x, width:box.width, y:baseline+(box.y-baseline)*scale, height:box.height*scale, baseline});
+  }
   const occupied = [];
   // Air temperature is emitted first, so apparent temperature yields to it.
-  labels.forEach((label,index) => {
-    const box = boxes[index];
+  for (const item of visible) {
+    const {label, baseline} = item;
     const direction = Math.sign(Number(label.dataset.thermalLabel));
     // Look for a nearby clear spot on either side of a steep section.
     const primary=label.dataset.series!=='feels';
-    const baseline=Number(label.getAttribute('y'));
     const anchor=baseline-Number(label.dataset.thermalLabel);
     let best=null;
     for (const dx of [0,-5,5,-10,10,-16,16]) {
-      const x=box.x+dx;
-      if (x<left+4 || x+box.width>right-4) continue;
+      const x=item.x+dx;
+      if (x<left+4 || x+item.width>right-4) continue;
       if (best && best.cost<=Math.abs(dx)*1.5) continue;
-      const blocked=curveBands(x-3,x+box.width+3);
+      const blocked=curveBands(x-3,x+item.width+3);
       for (const other of occupied) {
-        if (x<=other.right+3 && x+box.width>=other.left-3) {
+        if (x<=other.right+3 && x+item.width>=other.left-3) {
           blocked.push({top:other.top-3,bottom:other.bottom+3});
         }
       }
       // The nearest free position is either the preferred baseline or a band edge.
-      const candidates=[box.y,labelTop,labelBottom-box.height];
-      for (const band of blocked) candidates.push(band.top-box.height,band.bottom);
+      const candidates=[item.y,labelTop,labelBottom-item.height];
+      for (const band of blocked) candidates.push(band.top-item.height,band.bottom);
       for (const top of candidates) {
-        const bottom=top+box.height, dy=top-box.y;
+        const bottom=top+item.height, dy=top-item.y;
         if (top<labelTop || bottom>labelBottom || Math.abs(dy)>(primary ? 68 : 44)) continue;
         const reverse=direction<0 ? bottom>anchor : top<anchor;
         let cost=Math.abs(dy)+Math.abs(dx)*1.5+(reverse ? 12 : 0);
@@ -1582,12 +1604,16 @@ function fitTemperatureLabels(container,{curveBands,labelTop,labelBottom},left=c
         if (!best || cost<best.cost) best={x,dx,dy,top,bottom,cost,halo};
       }
     }
-    label.setAttribute('visibility',best ? 'visible' : 'hidden');
-    if (!best) return;
+    const nextVis = best ? 'visible' : 'hidden';
+    if (label._vis !== nextVis) {
+      label.setAttribute('visibility', nextVis);
+      label._vis = nextVis;
+    }
+    if (!best) continue;
     label.setAttribute('stroke-width',best.halo ? 3.6 : 1.6);
-    label.setAttribute('transform',`translate(${box.dx+best.dx} ${best.dy+baseline*(1-scale)}) scale(1 ${scale})`);
-    occupied.push({left:best.x,right:best.x+box.width,top:best.top,bottom:best.bottom});
-  });
+    label.setAttribute('transform',`translate(${item.dx+best.dx} ${best.dy+baseline*(1-scale)}) scale(1 ${scale})`);
+    occupied.push({left:best.x,right:best.x+item.width,top:best.top,bottom:best.bottom});
+  }
 }
 
 function centerDate(label,left,right) {
@@ -1730,8 +1756,10 @@ function renderComposite(forecast,location=forecast){
     sync();
     updateRangeReadout();
   }
-  let temperatureFrame = 0, renderedWindow = '', renderedWidth = 0, selectedHour = null;
+  let temperatureFrame = 0, settleTimer = 0, renderedWindow = '', renderedLayout = '', renderedWidth = 0, selectedHour = null;
   let mainChart;
+  let cachedTicks = [], cachedDates = [], cachedNowTag = null;
+  const skyCanvas = document.getElementById('sky');
   // Keep the guide outside the SVG so moving it cannot invalidate the
   // cloud pixels under its previous position on iOS.
   const cursor=document.createElement('div');
@@ -1751,18 +1779,29 @@ function renderComposite(forecast,location=forecast){
     paintCursor();
     const left = scroll.scrollLeft, right = left + scroll.clientWidth;
     fitMoonMarker(scroll);
-    for (const tick of scroll.querySelectorAll('[data-time-tick]')) {
-      const x = Number(tick.getAttribute('x'));
-      const inset = tick.textContent.length===2 ? 9 : 17;
-      tick.setAttribute('visibility',x < left+inset || x > right-inset ? 'hidden' : 'visible');
+    for (const item of cachedTicks) {
+      const vis = item.x < left + item.inset || item.x > right - item.inset ? 'hidden' : 'visible';
+      if (item.vis !== vis) {
+        item.el.setAttribute('visibility', vis);
+        item.vis = vis;
+      }
     }
-    const tag=scroll.querySelector('[data-now-tag]');
-    if (tag) {
-      const x=Number(tag.dataset.nowTag);
-      tag.setAttribute('visibility',x>=left && x<=right ? 'visible' : 'hidden');
-      tag.setAttribute('transform',`translate(${Math.max(left+22,Math.min(right-22,x))} 0)`);
+    if (cachedNowTag) {
+      const {el, x} = cachedNowTag;
+      const vis = x >= left && x <= right ? 'visible' : 'hidden';
+      if (cachedNowTag.vis !== vis) {
+        el.setAttribute('visibility', vis);
+        cachedNowTag.vis = vis;
+      }
+      if (vis === 'visible') {
+        const clamped = Math.max(left + 22, Math.min(right - 22, x));
+        if (cachedNowTag.tx !== clamped) {
+          el.setAttribute('transform', `translate(${clamped} 0)`);
+          cachedNowTag.tx = clamped;
+        }
+      }
     }
-    for (const label of scroll.querySelectorAll('[data-date-label]')) {
+    for (const label of cachedDates) {
       centerDate(label,left,right);
     }
   }
@@ -1786,9 +1825,7 @@ function renderComposite(forecast,location=forecast){
         if (Number.isFinite(v)) { if (v < pMin) pMin = v; if (v > pMax) pMax = v; }
       }
     }
-    const firstDay = h.time[start]?.slice(0, 10) || '';
-    const lastDay = h.time[Math.max(start, end - 1)]?.slice(0, 10) || '';
-    return [tMin, tMax, pMin, pMax, firstDay, lastDay].join(',');
+    return [tMin, tMax, pMin, pMax].join(',');
   }
   function updateLegendGradients(start, end) {
     for (const [key,series] of [['temperature',h.temperature_2m],['feels',h.apparent_temperature]]) {
@@ -1802,12 +1839,25 @@ function renderComposite(forecast,location=forecast){
       mark.style.background = temperatureGradient(min,max);
     }
   }
-  function drawMain() {
+  function cacheMainNodes() {
+    cachedTicks = [...scroll.querySelectorAll('[data-time-tick]')].map(el => ({
+      el,
+      x: Number(el.getAttribute('x')),
+      inset: el.textContent.length === 2 ? 9 : 17,
+      vis: '',
+    }));
+    cachedDates = [...scroll.querySelectorAll('[data-date-label]')];
+    const tag = scroll.querySelector('[data-now-tag]');
+    cachedNowTag = tag ? { el: tag, x: Number(tag.dataset.nowTag), vis: '', tx: null } : null;
+    scroll._thermalLabels = [...scroll.querySelectorAll('[data-thermal-label]')];
+  }
+  function drawMain(deferRebuild = false) {
     const viewport = scroll.clientWidth || root.clientWidth || 700;
     const width = Math.max(viewport, viewport * n / span);
     const start = Math.max(0, Math.floor(position));
     const end = Math.min(n, Math.ceil(position + span));
-    const key = [span, width, scroll.clientHeight, visibleDomainKey(start, end)].join('/');
+    const layoutKey = [span, width, scroll.clientHeight].join('/');
+    const key = [layoutKey, visibleDomainKey(start, end)].join('/');
     const left = Math.min(n-span,Math.max(0,position))*width/n;
     if (key === renderedWindow) {
       updateLegendGradients(start, end);
@@ -1815,10 +1865,27 @@ function renderComposite(forecast,location=forecast){
       fitTemperatureLabels(scroll,mainChart,left);
       return;
     }
+    // During active scrolling/dragging, keep the existing SVG for silky 60fps panning
+    // and defer vertical domain rescaling until the pan pauses briefly.
+    if (deferRebuild && mainChart && layoutKey === renderedLayout) {
+      updateLegendGradients(start, end);
+      fitTimelineEdges();
+      fitTemperatureLabels(scroll,mainChart,left);
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        settleTimer = 0;
+        if (!drag && !pinch && renderedWidth === scroll.clientWidth) drawMain(false);
+      }, 130);
+      return;
+    }
+    clearTimeout(settleTimer);
+    settleTimer = 0;
     renderedWindow = key;
+    renderedLayout = layoutKey;
     renderedWidth = viewport;
     mainChart = compositeSvg(h, width, false, chartTime(), position, span, daily, layers,moonPeriods,angles,celestialCanvas.astronomy,clouds);
     scroll.innerHTML = mainChart.svg;
+    cacheMainNodes();
     updateLegendGradients(start, end);
     fitDateLabels(scroll);
     fitTimelineEdges();
@@ -1829,7 +1896,7 @@ function renderComposite(forecast,location=forecast){
     if (layers.has('clouds') && clouds.some(c=>c.cover) && !root.querySelector('#trend-clouds')) {
       defineTrendClouds(root,clouds,angles);
     }
-    drawMain();
+    drawMain(false);
     if (updateMini) {
       const small = compositeSvg(h,mini.clientWidth || scroll.clientWidth || 700,true,chartTime(),0,n,daily,layers,moonPeriods,angles,celestialCanvas.astronomy,clouds);
       mini.querySelector('svg')?.remove();
@@ -1843,6 +1910,7 @@ function renderComposite(forecast,location=forecast){
   scroll.addEventListener('scroll', () => {
     // Ignore pixels from the old SVG while ResizeObserver restores the time range.
     if (pinch || renderedWidth!==scroll.clientWidth) return;
+    skyCanvas?.pauseBriefly?.(220);
     sync();
     updateRangeReadout();
     if (returning) {
@@ -1853,7 +1921,7 @@ function renderComposite(forecast,location=forecast){
     }
     if (!temperatureFrame) temperatureFrame = requestAnimationFrame(() => {
       temperatureFrame = 0;
-      if (renderedWidth===scroll.clientWidth) drawMain();
+      if (renderedWidth===scroll.clientWidth) drawMain(true);
     });
   }, {passive:true});
   root.querySelectorAll('[data-hours]').forEach(button=>button.onclick=()=>{span=Math.min(Number(button.dataset.hours),n);root.querySelectorAll('[data-hours]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));draw(false);});
@@ -2063,6 +2131,7 @@ function renderComposite(forecast,location=forecast){
   celestialCanvas.addEventListener('skychange',()=>{
     currentMarker=markerPosition();
     renderedWindow='';
+    renderedLayout='';
     draw();
   },{signal});
   const reposition = () => positionHourCard();
@@ -2134,7 +2203,11 @@ function renderComposite(forecast,location=forecast){
     resizeEdge(edge, (edge === 'left' ? start : end) + (e.key === 'ArrowRight' ? 1 : -1), start, end);
   });
   for (const event of ['pointerup','pointercancel','lostpointercapture']) {
-    mini.addEventListener(event, e => { if (drag?.id === e.pointerId) drag = null; });
+    mini.addEventListener(event, e => {
+      if (drag?.id !== e.pointerId) return;
+      drag = null;
+      drawMain(false);
+    });
   }
   const layerOptionsEl = root.querySelector('.composite-layer-options');
   function syncLayerPresetButtons() {
@@ -2158,6 +2231,7 @@ function renderComposite(forecast,location=forecast){
     try { localStorage.setItem('weather-chart-layers', JSON.stringify({version:2,selected:[...layers]})); } catch {}
     syncLayerPresetButtons();
     renderedWindow = '';
+    renderedLayout = '';
     draw();
   });
   layerOptionsEl.addEventListener('change', e => {
@@ -2167,6 +2241,7 @@ function renderComposite(forecast,location=forecast){
     try { localStorage.setItem('weather-chart-layers', JSON.stringify({version:2,selected:[...layers]})); } catch {}
     syncLayerPresetButtons();
     renderedWindow = '';
+    renderedLayout = '';
     draw();
   });
   root._compositeObserver?.disconnect();root._compositeObserver=new ResizeObserver(()=>draw());root._compositeObserver.observe(scroll);

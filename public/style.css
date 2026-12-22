@@ -1143,7 +1143,7 @@ main > .toolbar {
   width: 18px;
   height: 6px;
   border: 0;
-  background: radial-gradient(circle, transparent 1px, #70baff 1.2px 2px, transparent 2.2px) 0 0 / 6px 6px;
+  background: radial-gradient(circle, #70baff 0 1.6px, transparent 1.9px) 0 0 / 6px 6px;
 }
 
 .composite-layer-options i[data-mark=pressure] {

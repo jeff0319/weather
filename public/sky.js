@@ -592,9 +592,12 @@ function updateSky(current, location, forecast) {
     ].filter(Boolean);
     canvas._cloudCache = { key: cloudKey, clouds };
   }
-  let frame, minuteTimer, width, height, last = 0, stopped = false;
+  let frame, minuteTimer, width, height, last = 0, stopped = false, pausedUntil = 0;
   const staticSky = () => motion.matches || (!wet && (!clouds.length || !drift));
   const frameInterval = () => wet || storm ? 33 : 66;
+  canvas.pauseBriefly = (ms = 220) => {
+    pausedUntil = Math.max(pausedUntil, performance.now() + ms);
+  };
   const degrees = radians => radians * 180 / Math.PI;
   let astronomy, astronomyMinute, twilight, twilightLayer, palette, waitingForMap = false;
   let dawn, sunProgress;
@@ -776,7 +779,7 @@ function updateSky(current, location, forecast) {
   }
 
   function animate(time) {
-    if (time - last >= frameInterval()) {
+    if (time >= pausedUntil && time - last >= frameInterval()) {
       paint(time);
       last = time;
     }
