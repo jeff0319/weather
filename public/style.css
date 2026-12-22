@@ -147,6 +147,26 @@ main {
   -webkit-mask-image: linear-gradient(#000 0%, #000c 24%, #0007 65%, transparent);
 }
 
+#celestial-sky {
+  position: fixed;
+  top: env(safe-area-inset-top);
+  left: 50%;
+  width: min(100%, 540px);
+  height: var(--celestial-height, 210px);
+  transform: translate3d(-50%, var(--celestial-shift, 0px), 0);
+  opacity: var(--celestial-opacity, .78);
+  pointer-events: none;
+  will-change: opacity, transform;
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 12px, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 12px, #000 calc(100% - 14px), transparent);
+}
+
+@media (min-width: 768px) {
+  #celestial-sky {
+    width: min(100%, 640px);
+  }
+}
+
 /* Location controls & status notices */
 main > .toolbar {
   position: absolute;
@@ -398,17 +418,6 @@ main > .toolbar {
 
 .hero p {
   margin-block: 2px;
-}
-
-#celestial-sky {
-  position: absolute;
-  inset: env(safe-area-inset-top) 0 0;
-  width: 100%;
-  height: calc(100% - env(safe-area-inset-top));
-  z-index: -1;
-  pointer-events: none;
-  -webkit-mask-image: linear-gradient(180deg, transparent, #000 10px, #000 calc(100% - 5px), transparent);
-  mask-image: linear-gradient(180deg, transparent, #000 10px, #000 calc(100% - 5px), transparent);
 }
 
 .hero .city-title {
@@ -1301,7 +1310,6 @@ main > .toolbar {
 .composite-chart-frame {
   position: relative;
   margin-inline: -12px;
-  isolation: isolate;
   background: linear-gradient(transparent, #0718294d 15%, #07182930 55%, transparent);
 }
 
@@ -1524,21 +1532,24 @@ main > .toolbar {
   transform: translateX(-50%);
   top: calc(100% + var(--chart-gap));
   z-index: 3;
-  width: min(392px, calc(100% - 16px));
-  padding: 11px 13px 10px;
+  width: min(376px, calc(100% - 16px));
+  padding: 13px 16px 12px;
   overflow-y: auto;
   overflow-anchor: none;
   scrollbar-width: thin;
-  border: 1px solid #d9eeff38;
-  border-radius: 14px;
-  background: linear-gradient(155deg, #1b3854d6, #0d2138e6 65%, #091829eb);
-  box-shadow: inset 0 1px 0 #ffffff1c, 0 12px 30px #030e1c78;
-  -webkit-backdrop-filter: blur(18px) saturate(125%);
-  backdrop-filter: blur(18px) saturate(125%);
+  border: 1px solid rgba(210, 234, 255, .18);
+  border-radius: 20px;
+  background: linear-gradient(168deg, rgba(24, 48, 72, .52), rgba(11, 25, 42, .62) 55%, rgba(8, 19, 34, .68));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .18),
+    0 18px 46px rgba(2, 9, 18, .48),
+    0 3px 10px rgba(4, 14, 26, .24);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  backdrop-filter: blur(26px) saturate(160%);
   color: var(--primary);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 2px #0614234a;
+  text-shadow: 0 1px 2px rgba(4, 14, 24, .34);
 }
 
 .composite-hour-card[data-side=above] {
@@ -1546,87 +1557,133 @@ main > .toolbar {
   bottom: calc(100% + var(--chart-gap));
 }
 
-.composite-hour-meta,
-.composite-hour-group {
+.composite-hour-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 5px 12px;
-}
-
-.composite-hour-meta {
   justify-content: space-between;
-  padding-bottom: 8px;
-  color: #d1dfed;
+  gap: 12px;
 }
 
-.composite-hour-meta time {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 7px;
-  font-size: 11px;
-  color: #b5cde3;
+.composite-hour-hero {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
 
-.composite-hour-meta time strong {
-  font-size: 19px;
-  font-weight: 550;
-  line-height: 1.1;
-  letter-spacing: .01em;
-  color: #fff;
+.composite-hour-temp {
+  font-size: 32px;
+  font-weight: 350;
+  line-height: 1;
+  letter-spacing: -.04em;
+  white-space: nowrap;
+}
+
+.composite-hour-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .composite-hour-condition {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 9px 2px 6px;
-  border: 1px solid #cbe6ff24;
-  border-radius: 999px;
-  background: #cde7ff14;
+  gap: 4px;
   color: #f4f9ff;
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 500;
+  line-height: 1.25;
 }
 
 .composite-hour-condition svg {
   display: block;
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
+  flex: none;
 }
 
-.composite-hour-card .composite-hour-primary {
+.composite-hour-feels {
+  font-size: 11px;
+  color: #a5c0d8;
+  line-height: 1.25;
+}
+
+.composite-hour-feels b {
+  font-weight: 550;
+}
+
+.composite-hour-time {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+  white-space: nowrap;
+  flex: none;
+}
+
+.composite-hour-time strong {
+  font-size: 15px;
+  font-weight: 550;
+  line-height: 1.15;
+  letter-spacing: .01em;
+  color: #f5faff;
+}
+
+.composite-hour-time span {
+  font-size: 10.5px;
+  color: #9bb7d0;
+  line-height: 1.2;
+}
+
+.composite-hour-precip {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, rgba(66, 198, 250, .14), rgba(66, 198, 250, .04));
+  font-size: 11.5px;
+  color: #c2e2f7;
+}
+
+.composite-hour-precip b {
+  font-weight: 550;
+  color: #eaf7ff;
+}
+
+.composite-hour-precip .hour-precip-amount {
+  font-weight: 550;
+  color: #63dcff;
+}
+
+.composite-hour-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  padding: 8px 0 0;
-  border-top: 1px solid #c8def324;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px 12px;
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1px solid #cce3f71c;
 }
 
-.composite-hour-card .composite-hour-primary .hour-metric {
+.composite-hour-card .hour-metric {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
-  padding: 6px 8px;
-  border-radius: 9px;
-  background: #c8e4ff0d;
-  border: 1px solid #c8e4ff12;
-  white-space: nowrap;
-}
-
-.composite-hour-card .hour-metric {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
+  min-width: 0;
   white-space: nowrap;
 }
 
 .composite .composite-hour-card .hour-metric small {
-  display: inline;
+  display: block;
   font-size: 10.5px;
   font-weight: 400;
-  color: #9cb8d1;
+  line-height: 1.2;
+  color: #8faec8;
 }
 
 .composite .composite-hour-card .hour-metric strong {
@@ -1636,26 +1693,17 @@ main > .toolbar {
   line-height: 1.25;
 }
 
-.composite-hour-primary .hour-metric:first-child strong {
-  font-size: 15px;
-  line-height: 1.15;
-}
-
 .composite .composite-hour-card .hour-wind-value {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .composite .composite-hour-card .hour-wind-dir {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 0 5px 0 4px;
-  border-radius: 999px;
-  background: #a4d9ee17;
-  color: #cde3f5;
-  line-height: 1.45;
+  color: #b8d3ea;
 }
 
 .composite .composite-hour-card .hour-wind-arrow {
@@ -1667,76 +1715,43 @@ main > .toolbar {
 .composite .composite-hour-card .hour-wind-compass {
   font-style: normal;
   font-size: 10px;
-  font-weight: 450;
-  letter-spacing: .01em;
+  font-weight: 400;
+  color: #a9c4dc;
 }
 
 .composite .composite-hour-card .hour-uv-grade {
   font-style: normal;
   font-size: 10px;
   font-weight: 450;
-  opacity: .84;
+  opacity: .8;
 }
 
-.composite-hour-group {
-  border-top: 1px solid #c8def31f;
-  padding-top: 7px;
-  margin-top: 7px;
-}
-
-.hour-core {
-  padding: 6px 9px;
-  border: 1px solid #4bc6f52b;
-  border-radius: 9px;
-  background: #26b8f214;
-}
-
-.hour-core > span:not(.hour-metric) {
-  display: inline-flex;
-  align-items: baseline;
+.composite-hour-extras {
+  display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
-}
-
-.hour-core > span:not(.hour-metric) > small {
-  display: inline;
-  font-size: 10.5px;
-  font-weight: 550;
-  color: #8cdbf7;
-}
-
-.composite-hour-card .hour-secondary {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 12px;
   align-items: center;
-}
-
-.composite-hour-card .hour-secondary .hour-metric {
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.composite-hour-card .hour-extras {
   gap: 4px 14px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid #cce3f714;
   font-size: 11px;
+  color: #bfd4e8;
 }
 
-.composite-hour-card .hour-extras .hour-metric strong {
-  font-size: 11.5px;
-  font-weight: 500;
-  color: #d6e6f5;
+.composite-hour-extras small {
+  color: #88a7c2;
+  font-size: 10.5px;
 }
 
-@media (max-width: 400px) {
-  .composite-hour-card .composite-hour-primary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 390px) {
+  .composite .composite-hour-card {
+    padding: 12px 13px 11px;
   }
-  .composite-hour-card .hour-secondary {
-    gap: 5px 10px;
+  .composite-hour-temp {
+    font-size: 28px;
   }
-  .composite-hour-primary .hour-metric:first-child strong {
-    font-size: 14.5px;
+  .composite-hour-grid {
+    gap: 8px 8px;
   }
 }
 

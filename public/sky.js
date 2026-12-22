@@ -222,7 +222,7 @@ function drawSkyTrack(ctx, passage, peak, width, height, top, day) {
   ctx.lineCap = ctx.lineJoin = 'round';
   const opacity = ctx.globalAlpha;
   for (const future of [false, true]) {
-    ctx.globalAlpha = opacity * (future ? .48 : .61);
+    ctx.globalAlpha = opacity * (future ? .30 : .42);
     ctx.setLineDash(future ? [.8, 4] : []);
     ctx.beginPath();
     ctx.moveTo(center.x, center.y);
@@ -601,9 +601,23 @@ function updateSky(current, location, forecast) {
   const degrees = radians => radians * 180 / Math.PI;
   let astronomy, astronomyMinute, twilight, twilightLayer, palette, waitingForMap = false;
   let dawn, sunProgress;
+  const heroEl = document.querySelector('.hero');
   let celestialWidth = 0, celestialHeight = 0, celestialScale = 0;
 
+  function syncCelestialScroll() {
+    const y = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
+    const fadeRange = Math.max(150, (heroEl?.offsetHeight || celestialHeight || 200) * 0.92);
+    const progress = Math.min(1, y / fadeRange);
+    const ease = 1 - progress * progress * (3 - 2 * progress);
+    celestialCanvas.style.setProperty('--celestial-opacity', (0.78 * ease).toFixed(3));
+    celestialCanvas.style.setProperty('--celestial-shift', (-Math.min(y * 0.22, 34)).toFixed(1) + 'px');
+  }
+
   function resizeCelestial() {
+    if (heroEl && heroEl.offsetHeight > 0) {
+      const targetHeight = Math.max(168, Math.round(heroEl.offsetHeight + 16));
+      celestialCanvas.style.setProperty('--celestial-height', targetHeight + 'px');
+    }
     const w = celestialCanvas.clientWidth, h = celestialCanvas.clientHeight;
     if (!w || !h) return;
     const scale = Math.min(devicePixelRatio, 2);
@@ -615,6 +629,7 @@ function updateSky(current, location, forecast) {
       celestialCanvas.height = Math.round(h * scale);
       celestialContext.setTransform(scale, 0, 0, scale, 0, 0);
     }
+    syncCelestialScroll();
     if (astronomy) drawSunAndMoon(astronomy);
   }
 
@@ -814,6 +829,8 @@ function updateSky(current, location, forecast) {
     if (staticSky()) paint(1000);
   });
   heroObserver.observe(celestialCanvas);
+  if (heroEl) heroObserver.observe(heroEl);
+  window.addEventListener('scroll', syncCelestialScroll, { passive: true });
   window.addEventListener('resize', resizeSky);
   document.addEventListener('visibilitychange', updatePlayback);
   motion.addEventListener('change', updatePlayback);
@@ -822,6 +839,7 @@ function updateSky(current, location, forecast) {
     heroObserver.disconnect();
     clearTimeout(minuteTimer);
     cancelAnimationFrame(frame);
+    window.removeEventListener('scroll', syncCelestialScroll);
     window.removeEventListener('resize', resizeSky);
     document.removeEventListener('visibilitychange', updatePlayback);
     motion.removeEventListener('change', updatePlayback);

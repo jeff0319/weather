@@ -1982,23 +1982,20 @@ function renderComposite(forecast,location=forecast){
     const speed = h.wind_speed_10m?.[i];
     const speedText = fmt(Number.isFinite(speed) ? speed * windFactor() : null, 1, ' ' + windUnit);
     const windCombinedHtml = Number.isFinite(direction)
-      ? `<span class="hour-wind-value">${speedText}<span class="hour-wind-dir"><svg class="hour-wind-arrow" width="10" height="10" viewBox="-5 -7 10 14" aria-hidden="true" style="transform:rotate(${Math.round(direction + 180)}deg)"><path d="M0 -6L3.5 4L0 2L-3.5 4Z" fill="currentColor"/></svg><em class="hour-wind-compass">${compass}</em></span></span>`
+      ? `<span class="hour-wind-value">${speedText}<span class="hour-wind-dir"><svg class="hour-wind-arrow" width="9" height="9" viewBox="-5 -7 10 14" aria-hidden="true" style="transform:rotate(${Math.round(direction + 180)}deg)"><path d="M0 -6L3.5 4L0 2L-3.5 4Z" fill="currentColor"/></svg><em class="hour-wind-compass">${compass}</em></span></span>`
       : speedText;
     const uvText = uvLabel ? `${fmt(uv, 1)} <em class="hour-uv-grade">${uvLabel}</em>` : '—';
-    const primary = [
-      ['气温', fmt(h.temperature_2m[i],0,'°C')],
-      ['体感', fmt(h.apparent_temperature?.[i],0,'°C')],
-      ['湿度', fmt(h.relative_humidity_2m?.[i],0,'%')],
-      ['气压', fmt(h.pressure_msl?.[i],0,' hPa')],
-    ];
-    const precipitation = [['概率', fmt(h.precipitation_probability?.[i],0,'%')]];
     const rain = compositeRain(h,i);
     const snow = h.snowfall?.[i];
-    if (rain > 0) precipitation.push(['雨量',fmt(rain,1,' mm')]);
-    if (snow > 0) precipitation.push(['雪量',fmt(snow,1,' cm')]);
+    const precipItems = [];
+    if (rain > 0) precipItems.push(`雨 ${fmt(rain, 1, ' mm')}`);
+    if (snow > 0) precipItems.push(`雪 ${fmt(snow, 1, ' cm')}`);
+    const precipProb = fmt(h.precipitation_probability?.[i], 0, '%');
+    const tempVal = h.temperature_2m[i];
+    const feelsVal = h.apparent_temperature?.[i];
     const colors = {
-      '气温':metricColor('temperature_2m',h.temperature_2m[i]),
-      '体感':metricColor('apparent_temperature',h.apparent_temperature?.[i]),
+      '气温':metricColor('temperature_2m',tempVal),
+      '体感':metricColor('apparent_temperature',feelsVal),
       '湿度':hourMetricColors.relative_humidity_2m, '气压':hourMetricColors.pressure_msl,
       '雨量':hourMetricColors.rain, '雪量':hourMetricColors.snowfall,
       '风况':windColor, 'UV':metricColor('uv_index',uv), '日照':'#ffda80',
@@ -2018,22 +2015,28 @@ function renderComposite(forecast,location=forecast){
         .map(event => [label,twilightQuality(h,event)]))
       .filter(([,score]) => score !== null)
       .map(([label,score]) => [label,Math.round(score*100)+'/100']);
-    const secondary = [
+    const gridMetrics = [
       ['风况', windCombinedHtml],
+      ['湿度', fmt(h.relative_humidity_2m?.[i],0,'%')],
+      ['气压', fmt(h.pressure_msl?.[i],0,' hPa')],
       ['云量', fmt(h.cloud_cover?.[i],0,'%')],
       ['UV', uvText],
       ['日照', fmt(Number.isFinite(h.sunshine_duration?.[i]) ? h.sunshine_duration[i]/60 : null,0,' 分钟')],
     ];
     const extras = [...twilight, ...moonEvents];
-    hourCard.innerHTML = `<div class="composite-hour-meta">
-      <time datetime="${time}"><strong>${time.slice(11,16)}</strong><span>${dayLabel} · ${time.slice(5,10).replace('-','/')}</span></time>
-      <span class="composite-hour-condition"><span aria-hidden="true">${glyph}</span>${condition}</span></div>
-      <div class="composite-hour-primary">${cells(primary)}</div>
-      ${rain > 0 || snow > 0 ? `<div class="composite-hour-group hour-core">
-        <span><small>降水</small>${cells(precipitation)}</span>
-      </div>` : ''}
-      <div class="composite-hour-group hour-secondary">${cells(secondary)}</div>
-      ${extras.length ? `<div class="composite-hour-group hour-extras">${cells(extras)}</div>` : ''}`;
+    hourCard.innerHTML = `<div class="composite-hour-head">
+      <div class="composite-hour-hero">
+        <strong class="composite-hour-temp" style="color:${colors['气温']}">${fmt(tempVal,0,'°')}</strong>
+        <div class="composite-hour-summary">
+          <span class="composite-hour-condition"><span aria-hidden="true">${glyph}</span>${condition}</span>
+          <span class="composite-hour-feels">体感 <b style="color:${colors['体感']}">${fmt(feelsVal,0,'°')}</b></span>
+        </div>
+      </div>
+      <time class="composite-hour-time" datetime="${time}"><strong>${time.slice(11,16)}</strong><span>${dayLabel} ${time.slice(5,10).replace('-','/')}</span></time>
+    </div>
+    ${precipItems.length ? `<div class="composite-hour-precip"><span>降水概率 <b>${precipProb}</b></span><span class="hour-precip-amount">${precipItems.join(' · ')}</span></div>` : ''}
+    <div class="composite-hour-grid">${cells(gridMetrics)}</div>
+    ${extras.length ? `<div class="composite-hour-extras">${extras.map(([label,val]) => `<span><small>${label}</small> ${val}</span>`).join('')}</div>` : ''}`;
     hourCard.hidden = false;
     hourCard.scrollTop = 0;
     positionHourCard(opening);
