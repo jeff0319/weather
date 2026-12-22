@@ -832,10 +832,10 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
       (compositeRain(h,i)>0 || h.snowfall?.[i]>0));
   const headerBottom=mini ? 42 : horizonY+(showSky ? 88 : 80);
   const top=headerBottom+(wetNow ? 10 : 0);
-  const start = Math.max(0, Math.floor(startHour));
-  const end = Math.min(n, Math.ceil(startHour + visibleHours));
+  // Use the full forecast horizon for vertical domains so panning across days
+  // never rescales or redraws curves.
   const values = [layers.has('temperature') ? h.temperature_2m : [], layers.has('feels') ? h.apparent_temperature || [] : []]
-    .flatMap(series => series.slice(start, end)).filter(Number.isFinite);
+    .flat().filter(Number.isFinite);
   const low = values.length ? Math.min(...values) : 0;
   const high = values.length ? Math.max(...values) : 10;
   const padding = Math.max(0.75, (high - low) * (mini ? 0.07 : 0.11));
@@ -933,8 +933,9 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   if (showClouds) {
     s += `<use href="#trend-clouds" transform="translate(0 ${cloudCenter-cloudRadius}) scale(${width/cloudTextureWidth(n)} ${2*cloudRadius/cloudTextureHeight})"/>`;
   }
+  let zeroY = null;
   if ((layers.has('temperature') || layers.has('feels')) && values.length && lo <= 0 && hi >= 0) {
-    const zeroY = ty(0);
+    zeroY = ty(0);
     s += `<path d="M0 ${zeroY}H${width}" stroke="#fff" stroke-opacity=".58" stroke-width=".75" stroke-dasharray="3 5"><title>0°C</title></path>`;
   }
   if (showSky) s += sky.marks;
@@ -955,7 +956,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     s += `<path id="${id}-humidity" d="${path}" fill="none" stroke="#70baff" stroke-linecap="round" stroke-dasharray="0 ${mini?5:7.5}" stroke-width="${mini?2:2.6}" stroke-opacity="${air ? mini ? .38 : .56 : .82}"/>`;
   }
   if (layers.has('pressure')) {
-    const pressureValues = (h.pressure_msl || []).slice(start,end).filter(Number.isFinite);
+    const pressureValues = (h.pressure_msl || []).filter(Number.isFinite);
     const pressureLow = pressureValues.length ? Math.min(...pressureValues)-1 : 990;
     const pressureHigh = pressureValues.length ? Math.max(...pressureValues)+1 : 1040;
     const pressureY = value => temperatureBottom - (value-pressureLow)/(pressureHigh-pressureLow)*(temperatureBottom-top);
@@ -989,7 +990,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
       lastWindArrow = x;
       const scale = (mini ? .8 : 1.15) * (.65 + .68 * (speed - windMin) / windRange);
       gap = 6 * scale + 1.5;
-      windArrows += `<path d="M0 -6L3.5 4L0 2L-3.5 4Z" transform="translate(${x} ${y}) rotate(${direction+180}) scale(${scale})" fill="${windColor}"><title>风速 ${(speed*windFactor()).toFixed(1)} ${windUnit}，风从 ${direction}° 来</title></path>`;
+      windArrows += `<path data-wind-speed="${speed}" data-wind-dir="${direction}" d="M0 -6L3.5 4L0 2L-3.5 4Z" transform="translate(${x} ${y}) rotate(${direction+180}) scale(${scale})" fill="${windColor}"><title>风速 ${(speed*windFactor()).toFixed(1)} ${windUnit}，风从 ${direction}° 来</title></path>`;
     }
     const prev = connectedWind ? windNodes[windNodes.length - 1] : null;
     if (prev) {
@@ -1058,10 +1059,6 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
         if (!Number.isFinite(value)) return;
         const day = h.time[i].slice(0,10);
         const extremes = days.get(day) || {high:i, low:i};
-        // Prefer an on-screen occurrence when an extremum lasts several hours.
-        const inView = i >= start && i < end;
-        if (inView && extremes.high < start && value === series[extremes.high]) extremes.high=i;
-        if (inView && extremes.low < start && value === series[extremes.low]) extremes.low=i;
         if (value > series[extremes.high]) extremes.high = i;
         if (value < series[extremes.low]) extremes.low = i;
         days.set(day,extremes);
@@ -1145,7 +1142,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     }
     return bands;
   }
-  return {svg:s+'</svg>',step,rainMax,snowMax,curveBands,labelTop:top-9,labelBottom:base-barHeight};
+  return {svg:s+'</svg>',step,rainMax,snowMax,curveBands,labelTop:top-9,labelBottom:base-barHeight,zeroRatio:zeroY===null ? null : zeroY/height};
 }
 function upcomingWeather(h, now) {
   const hours = h.time.slice(now, now + 6);
@@ -1172,7 +1169,7 @@ function hourMetrics(h) {
     uv_index: ['紫外线', '', 1],
   };
   const format = (value, key) => Number.isFinite(value) ?
-    value.toFixed(metrics[key][2]) + metrics[key][1] : '—';
+    value.toFixed(metrics[key][2]) + (key === 'wind_speed_10m' ? ' ' + windUnit : metrics[key][1]) : '—';
   const valueAt = (i, key) => key === 'rain' ? compositeRain(h,i) :
     key === 'wind_speed_10m' && Number.isFinite(h[key]?.[i]) ?
       h[key][i] * windFactor() : h[key]?.[i];
@@ -1382,6 +1379,7 @@ function renderHourlyTimeline(panel, h, now, lineObserver) {
     update();
   });
   update();
+  return () => { if (metric === 'wind_speed_10m') update(); };
 }
 
 function renderWeekList(list, forecast, today, lineObserver, onJump) {
@@ -1466,6 +1464,7 @@ function renderWeekList(list, forecast, today, lineObserver, onJump) {
     showMetric();
   });
   showMetric();
+  return () => { if (key === 'wind_speed_10m') showMetric(); };
 }
 
 function chartTextScale(container) {
@@ -1705,8 +1704,8 @@ function renderComposite(forecast,location=forecast){
   root._hourlyLineObserver?.disconnect();
   const lineObserver = new ResizeObserver(entries => entries.forEach(({target}) => alignHourlyLines(target)));
   root._hourlyLineObserver = lineObserver;
-  renderHourlyTimeline(root.querySelector('.hourly-timeline'), h, now, lineObserver);
-  renderWeekList(root.querySelector('.day-list'), forecast, today, lineObserver, day => {
+  const refreshHourlyWind = renderHourlyTimeline(root.querySelector('.hourly-timeline'), h, now, lineObserver);
+  const refreshWeekWind = renderWeekList(root.querySelector('.day-list'), forecast, today, lineObserver, day => {
     const start = h.time.findIndex(time => time.startsWith(day));
     if (start >= 0) setWindow(start, Math.min(n, start + 24));
     root.scrollIntoView({block:'start'});
@@ -1716,6 +1715,13 @@ function renderComposite(forecast,location=forecast){
   const markerPosition=()=>.5+(currentHourPosition(h.time,chartTime()) ?? now);
   let currentMarker=markerPosition();
   const todayStart = Math.max(0,h.time.findIndex(time=>time.startsWith(today)));
+  let chartFrame = null;
+  function syncScrollEdges() {
+    if (!chartFrame) return;
+    const maxScroll = Math.max(0, scroll.scrollWidth - scroll.clientWidth);
+    chartFrame.classList.toggle('can-scroll-left', scroll.scrollLeft > 4);
+    chartFrame.classList.toggle('can-scroll-right', maxScroll - scroll.scrollLeft > 4);
+  }
   const sync = () => {
     position = scroll.scrollLeft / Math.max(1,scroll.scrollWidth-scroll.clientWidth) * (n-span);
     windowBox.style.left = `${position/n*100}%`;
@@ -1725,6 +1731,7 @@ function renderComposite(forecast,location=forecast){
     nowButton.hidden = !direction;
     nowButton.title = direction === 'left' ? '向左回到今天' : '向右回到今天';
     nowDirection.textContent = direction === 'left' ? '←' : '→';
+    syncScrollEdges();
   };
   const readout = root.querySelector('.composite-readout');
   function updateRangeReadout() {
@@ -1756,7 +1763,7 @@ function renderComposite(forecast,location=forecast){
     sync();
     updateRangeReadout();
   }
-  let temperatureFrame = 0, settleTimer = 0, renderedWindow = '', renderedLayout = '', renderedWidth = 0, selectedHour = null;
+  let temperatureFrame = 0, renderedLayout = '', renderedWidth = 0, selectedHour = null;
   let mainChart;
   let cachedTicks = [], cachedDates = [], cachedNowTag = null;
   const skyCanvas = document.getElementById('sky');
@@ -1766,6 +1773,19 @@ function renderComposite(forecast,location=forecast){
   cursor.dataset.hourCursor='';
   cursor.setAttribute('aria-hidden','true');
   cursor.hidden=true;
+  const zeroBadge = document.createElement('span');
+  zeroBadge.className = 'composite-zero-tag';
+  zeroBadge.textContent = '0°';
+  zeroBadge.setAttribute('aria-hidden', 'true');
+  zeroBadge.hidden = true;
+  function updateZeroBadge() {
+    if (mainChart?.zeroRatio == null) {
+      zeroBadge.hidden = true;
+      return;
+    }
+    zeroBadge.hidden = false;
+    zeroBadge.style.top = `${(mainChart.zeroRatio * 100).toFixed(2)}%`;
+  }
   function paintCursor() {
     const x=selectedHour===null || !mainChart ? -1 : (selectedHour+.5)*mainChart.step-scroll.scrollLeft;
     cursor.hidden=x<0 || x>=scroll.clientWidth;
@@ -1805,28 +1825,6 @@ function renderComposite(forecast,location=forecast){
       centerDate(label,left,right);
     }
   }
-  function visibleDomainKey(start, end) {
-    let tMin = Infinity, tMax = -Infinity, pMin = Infinity, pMax = -Infinity;
-    if (layers.has('temperature')) {
-      for (let i = start; i < end; i++) {
-        const v = h.temperature_2m?.[i];
-        if (Number.isFinite(v)) { if (v < tMin) tMin = v; if (v > tMax) tMax = v; }
-      }
-    }
-    if (layers.has('feels')) {
-      for (let i = start; i < end; i++) {
-        const v = h.apparent_temperature?.[i];
-        if (Number.isFinite(v)) { if (v < tMin) tMin = v; if (v > tMax) tMax = v; }
-      }
-    }
-    if (layers.has('pressure')) {
-      for (let i = start; i < end; i++) {
-        const v = h.pressure_msl?.[i];
-        if (Number.isFinite(v)) { if (v < pMin) pMin = v; if (v > pMax) pMax = v; }
-      }
-    }
-    return [tMin, tMax, pMin, pMax].join(',');
-  }
   function updateLegendGradients(start, end) {
     for (const [key,series] of [['temperature',h.temperature_2m],['feels',h.apparent_temperature]]) {
       const mark = root.querySelector(`[data-mark="${key}"]`);
@@ -1851,52 +1849,38 @@ function renderComposite(forecast,location=forecast){
     cachedNowTag = tag ? { el: tag, x: Number(tag.dataset.nowTag), vis: '', tx: null } : null;
     scroll._thermalLabels = [...scroll.querySelectorAll('[data-thermal-label]')];
   }
-  function drawMain(deferRebuild = false) {
+  function drawMain() {
     const viewport = scroll.clientWidth || root.clientWidth || 700;
     const width = Math.max(viewport, viewport * n / span);
     const start = Math.max(0, Math.floor(position));
     const end = Math.min(n, Math.ceil(position + span));
     const layoutKey = [span, width, scroll.clientHeight].join('/');
-    const key = [layoutKey, visibleDomainKey(start, end)].join('/');
     const left = Math.min(n-span,Math.max(0,position))*width/n;
-    if (key === renderedWindow) {
+    if (layoutKey === renderedLayout && mainChart) {
       updateLegendGradients(start, end);
       fitTimelineEdges();
       fitTemperatureLabels(scroll,mainChart,left);
+      syncScrollEdges();
       return;
     }
-    // During active scrolling/dragging, keep the existing SVG for silky 60fps panning
-    // and defer vertical domain rescaling until the pan pauses briefly.
-    if (deferRebuild && mainChart && layoutKey === renderedLayout) {
-      updateLegendGradients(start, end);
-      fitTimelineEdges();
-      fitTemperatureLabels(scroll,mainChart,left);
-      clearTimeout(settleTimer);
-      settleTimer = setTimeout(() => {
-        settleTimer = 0;
-        if (!drag && !pinch && renderedWidth === scroll.clientWidth) drawMain(false);
-      }, 130);
-      return;
-    }
-    clearTimeout(settleTimer);
-    settleTimer = 0;
-    renderedWindow = key;
     renderedLayout = layoutKey;
     renderedWidth = viewport;
     mainChart = compositeSvg(h, width, false, chartTime(), position, span, daily, layers,moonPeriods,angles,celestialCanvas.astronomy,clouds);
     scroll.innerHTML = mainChart.svg;
     cacheMainNodes();
+    updateZeroBadge();
     updateLegendGradients(start, end);
     fitDateLabels(scroll);
     fitTimelineEdges();
     fitChartOverlays(scroll);
     fitTemperatureLabels(scroll,mainChart,left);
+    syncScrollEdges();
   }
   function draw(updateMini=true) {
     if (layers.has('clouds') && clouds.some(c=>c.cover) && !root.querySelector('#trend-clouds')) {
       defineTrendClouds(root,clouds,angles);
     }
-    drawMain(false);
+    drawMain();
     if (updateMini) {
       const small = compositeSvg(h,mini.clientWidth || scroll.clientWidth || 700,true,chartTime(),0,n,daily,layers,moonPeriods,angles,celestialCanvas.astronomy,clouds);
       mini.querySelector('svg')?.remove();
@@ -1921,7 +1905,7 @@ function renderComposite(forecast,location=forecast){
     }
     if (!temperatureFrame) temperatureFrame = requestAnimationFrame(() => {
       temperatureFrame = 0;
-      if (renderedWidth===scroll.clientWidth) drawMain(true);
+      if (renderedWidth===scroll.clientWidth) drawMain();
     });
   }, {passive:true});
   root.querySelectorAll('[data-hours]').forEach(button=>button.onclick=()=>{span=Math.min(Number(button.dataset.hours),n);root.querySelectorAll('[data-hours]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));draw(false);});
@@ -1953,10 +1937,10 @@ function renderComposite(forecast,location=forecast){
   hourCard.setAttribute('role','region');
   hourCard.setAttribute('aria-label','小时天气详情');
   hourCard.hidden = true;
-  const chartFrame = document.createElement('div');
+  chartFrame = document.createElement('div');
   chartFrame.className = 'composite-chart-frame';
   scroll.before(chartFrame);
-  chartFrame.append(scroll, cursor, hourCard);
+  chartFrame.append(scroll, zeroBadge, cursor, hourCard);
   function positionHourCard(opening=false) {
     if (!detailsOpen || hourCard.hidden) return;
     const chart = chartFrame.getBoundingClientRect();
@@ -1991,6 +1975,9 @@ function renderComposite(forecast,location=forecast){
     const direction = h.wind_direction_10m?.[i];
     const compass = Number.isFinite(direction) ?
       ['北','东北','东','东南','南','西南','西','西北'][Math.round(direction / 45) % 8] : '—';
+    const windDirHtml = Number.isFinite(direction)
+      ? `<span class="hour-wind-dir"><svg class="hour-wind-arrow" width="11" height="11" viewBox="-5 -7 10 14" aria-hidden="true" style="transform:rotate(${Math.round(direction + 180)}deg)"><path d="M0 -6L3.5 4L0 2L-3.5 4Z" fill="currentColor"/></svg>${compass}</span>`
+      : '—';
     const speed = h.wind_speed_10m?.[i];
     const primary = [
       ['气温', fmt(h.temperature_2m[i],0,'°C')],
@@ -2032,7 +2019,7 @@ function renderComposite(forecast,location=forecast){
       ${rain > 0 || snow > 0 ? `<div class="composite-hour-group hour-core">
         <span><small>降水</small> ${cells(precipitation)}</span>
       </div>` : ''}
-      <div class="composite-hour-group hour-secondary">${cells([['云量',fmt(h.cloud_cover?.[i],0,'%')],['风速',fmt(Number.isFinite(speed) ? speed * windFactor() : null,1,' '+windUnit)],['风向',compass],['UV',uvLabel ? `${fmt(uv,1)} · ${uvLabel}` : '—'],['日照',fmt(Number.isFinite(h.sunshine_duration?.[i]) ? h.sunshine_duration[i]/60 : null,0,' 分钟')],...twilight,...moonEvents])}</div>`;
+      <div class="composite-hour-group hour-secondary">${cells([['云量',fmt(h.cloud_cover?.[i],0,'%')],['风速',fmt(Number.isFinite(speed) ? speed * windFactor() : null,1,' '+windUnit)],['风向',windDirHtml],['UV',uvLabel ? `${fmt(uv,1)} · ${uvLabel}` : '—'],['日照',fmt(Number.isFinite(h.sunshine_duration?.[i]) ? h.sunshine_duration[i]/60 : null,0,' 分钟')],...twilight,...moonEvents])}</div>`;
     hourCard.hidden = false;
     hourCard.scrollTop = 0;
     positionHourCard(opening);
@@ -2054,9 +2041,61 @@ function renderComposite(forecast,location=forecast){
     if (touch) touchHint.textContent = '左右拖动查看小时天气，再轻点退出';
     inspect(point);
   }
+  let pan = null, suppressClick = false;
+  scroll.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (scroll.scrollWidth <= scroll.clientWidth + 1) return;
+    pan = { id: e.pointerId, startX: e.clientX, startLeft: scroll.scrollLeft, moved: false };
+    scroll.setPointerCapture(e.pointerId);
+  });
   scroll.addEventListener('pointermove', e => {
+    if (pan && pan.id === e.pointerId) {
+      const dx = e.clientX - pan.startX;
+      if (!pan.moved && Math.abs(dx) > 5) {
+        pan.moved = true;
+        scroll.classList.add('is-dragging');
+        if (detailsOpen) clearCursor();
+      }
+      if (pan.moved) {
+        scroll.scrollLeft = pan.startLeft - dx;
+        return;
+      }
+    }
     if (e.pointerType !== 'touch') inspect(e);
   });
+  function endPan(e) {
+    if (!pan || pan.id !== e.pointerId) return;
+    const moved = pan.moved;
+    pan = null;
+    scroll.classList.remove('is-dragging');
+    if (moved) {
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 0);
+    }
+  }
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    scroll.addEventListener(ev, endPan);
+  }
+  scroll.addEventListener('wheel', e => {
+    if (e.ctrlKey || e.metaKey) {
+      if (!e.deltaY) return;
+      e.preventDefault();
+      const rect = scroll.getBoundingClientRect();
+      const fraction = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+      const anchorHour = position + fraction * span;
+      const factor = e.deltaY > 0 ? 1.25 : 0.8;
+      const nextSpan = Math.min(n, Math.max(Math.min(12, n), Math.round(span * factor)));
+      if (nextSpan === span) return;
+      const nextStart = Math.max(0, Math.min(n - nextSpan, Math.round(anchorHour - fraction * nextSpan)));
+      setWindow(nextStart, nextStart + nextSpan);
+      return;
+    }
+    if (e.shiftKey && Math.abs(e.deltaY) > 0 && Math.abs(e.deltaX) === 0) {
+      if (scroll.scrollWidth <= scroll.clientWidth + 1) return;
+      e.preventDefault();
+      scroll.scrollLeft += e.deltaY;
+    }
+  }, { passive: false });
   scroll.addEventListener('touchstart', e => {
     if (e.touches.length === 2) {
       const {distance,fraction} = pinchGeometry(e.touches);
@@ -2122,6 +2161,7 @@ function renderComposite(forecast,location=forecast){
   }
   scroll.addEventListener('touchcancel', () => {touchGesture = null; finishPinch();});
   scroll.addEventListener('click', e => {
+    if (suppressClick) { suppressClick = false; return; }
     if (e.pointerType === 'touch' || e.sourceCapabilities?.firesTouchEvents) return;
     toggleHour(e,false);
   });
@@ -2130,7 +2170,6 @@ function renderComposite(forecast,location=forecast){
   const {signal} = root._hourCardEvents;
   celestialCanvas.addEventListener('skychange',()=>{
     currentMarker=markerPosition();
-    renderedWindow='';
     renderedLayout='';
     draw();
   },{signal});
@@ -2206,9 +2245,30 @@ function renderComposite(forecast,location=forecast){
     mini.addEventListener(event, e => {
       if (drag?.id !== e.pointerId) return;
       drag = null;
-      drawMain(false);
     });
   }
+  mini.addEventListener('dblclick', e => {
+    if (e.target.closest('[data-edge]')) return;
+    const hour = hourAt(e);
+    go(Math.round(hour - span / 2), true);
+  });
+  root._refreshWindUnit = () => {
+    refreshHourlyWind?.();
+    refreshWeekWind?.();
+    if (detailsOpen && !hourCard.hidden && hourCard.dataset.hour !== undefined) {
+      const idx = Number(hourCard.dataset.hour);
+      hourCard.dataset.hour = '';
+      showHour(idx);
+    }
+    for (const el of root.querySelectorAll('[data-wind-speed]')) {
+      const speed = Number(el.dataset.windSpeed);
+      const dir = el.dataset.windDir;
+      const title = el.querySelector('title');
+      if (title && Number.isFinite(speed)) {
+        title.textContent = `风速 ${(speed*windFactor()).toFixed(1)} ${windUnit}，风从 ${dir}° 来`;
+      }
+    }
+  };
   const layerOptionsEl = root.querySelector('.composite-layer-options');
   function syncLayerPresetButtons() {
     for (const btn of layerOptionsEl.querySelectorAll('[data-layer-preset]')) {
@@ -2230,7 +2290,6 @@ function renderComposite(forecast,location=forecast){
     }
     try { localStorage.setItem('weather-chart-layers', JSON.stringify({version:2,selected:[...layers]})); } catch {}
     syncLayerPresetButtons();
-    renderedWindow = '';
     renderedLayout = '';
     draw();
   });
@@ -2240,7 +2299,6 @@ function renderComposite(forecast,location=forecast){
     else layers.delete(key);
     try { localStorage.setItem('weather-chart-layers', JSON.stringify({version:2,selected:[...layers]})); } catch {}
     syncLayerPresetButtons();
-    renderedWindow = '';
     renderedLayout = '';
     draw();
   });

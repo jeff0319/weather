@@ -17,6 +17,81 @@ if (place.name === '我的位置' && !place.autoLocated) {
   place.admin1 = '';
 }
 
+const RECENT_PLACES_KEY = 'weather-recent-places';
+function loadRecentPlaces() {
+  try {
+    const list = JSON.parse(localStorage.getItem(RECENT_PLACES_KEY));
+    if (!Array.isArray(list)) return [];
+    return list.filter(p => p && p.name && Number.isFinite(p.latitude) && Number.isFinite(p.longitude)).slice(0, 5);
+  } catch { return []; }
+}
+function saveRecentPlaces(list) {
+  try { localStorage.setItem(RECENT_PLACES_KEY, JSON.stringify(list.slice(0, 5))); } catch {}
+}
+function placeKey(p) {
+  return `${Number(p.latitude).toFixed(3)},${Number(p.longitude).toFixed(3)}`;
+}
+function recordRecentPlace(p) {
+  if (!p || !p.name || p.name === '我的位置') return;
+  const entry = {
+    name: p.name,
+    admin1: p.admin1 || '',
+    country: p.country || '',
+    latitude: p.latitude,
+    longitude: p.longitude,
+    adcode: p.adcode || '',
+  };
+  const key = placeKey(entry);
+  const next = [entry, ...loadRecentPlaces().filter(item => placeKey(item) !== key)].slice(0, 5);
+  saveRecentPlaces(next);
+}
+function renderRecentPlaces() {
+  const box = $('results');
+  if ($('search').hidden || $('city-input').value.trim()) return;
+  const list = loadRecentPlaces();
+  box.replaceChildren();
+  if (!list.length) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'recent-places';
+  const title = document.createElement('div');
+  title.className = 'recent-places-title';
+  title.textContent = '最近查看';
+  const chips = document.createElement('div');
+  chips.className = 'recent-places-list';
+  const currentKey = placeKey(place);
+  for (const item of list) {
+    const chip = document.createElement('div');
+    chip.className = 'recent-place-chip';
+    const selectBtn = document.createElement('button');
+    selectBtn.type = 'button';
+    selectBtn.className = 'recent-place-select';
+    selectBtn.textContent = item.name;
+    selectBtn.title = [item.name, item.admin1, item.country].filter(Boolean).join(' · ');
+    if (placeKey(item) === currentKey) selectBtn.setAttribute('aria-current', 'true');
+    selectBtn.onclick = () => {
+      $('results').replaceChildren();
+      $('city-input').value = '';
+      closeLocationSearch();
+      load(item);
+    };
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'recent-place-remove';
+    removeBtn.textContent = '×';
+    removeBtn.setAttribute('aria-label', `从最近查看移除 ${item.name}`);
+    removeBtn.onclick = e => {
+      e.stopPropagation();
+      const filtered = loadRecentPlaces().filter(p => placeKey(p) !== placeKey(item));
+      saveRecentPlaces(filtered);
+      renderRecentPlaces();
+    };
+    chip.append(selectBtn, removeBtn);
+    chips.append(chip);
+  }
+  wrap.append(title, chips);
+  box.append(wrap);
+}
+
 const num = (v, digits = 0) => Number.isFinite(v) ? v.toFixed(digits) : '—';
 const fmt = (v, digits = 0, unit = '') => Number.isFinite(v) ? v.toFixed(digits) + unit : '—';
 
@@ -102,6 +177,7 @@ async function load(next = place) {
   const id = ++requestId;
   status('正在获取天气…');
   $('refresh').disabled = true;
+  $('weather').classList.add('is-refreshing');
   try {
     const coord = `lat=${next.latitude}&lon=${next.longitude}`;
     const [forecast, address] = await Promise.allSettled([
@@ -118,6 +194,7 @@ async function load(next = place) {
       ? { ...next, ...address.value, addressResolved: true }
       : next;
     try { localStorage.setItem('weather-place', JSON.stringify(place)); } catch {}
+    recordRecentPlace(place);
     const notices = [];
     if (address.status === 'rejected') {
       notices.push(address.reason?.message || '地址解析暂不可用，已保留定位坐标');
@@ -128,6 +205,7 @@ async function load(next = place) {
     mergeAir(data, null);
     render();
     $('weather').hidden = false;
+    $('weather').classList.remove('is-refreshing');
     $('updated').textContent = `更新于 ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`;
     const air = await api('/api/air?' + airQuery(place, data.timezone)).catch(() => null);
     if (id !== requestId) return;
@@ -137,7 +215,10 @@ async function load(next = place) {
   } catch (e) {
     if (id === requestId) status(`${e.message || '获取天气失败'}。可点击刷新重试。`, true);
   } finally {
-    if (id === requestId) $('refresh').disabled = false;
+    if (id === requestId) {
+      $('refresh').disabled = false;
+      $('weather').classList.remove('is-refreshing');
+    }
   }
 }
 
@@ -189,8 +270,13 @@ $('toggle-search').onclick = () => {
   if (!$('search').hidden) return closeLocationSearch();
   $('search').hidden = false;
   $('toggle-search').setAttribute('aria-expanded', 'true');
+  renderRecentPlaces();
   $('city-input').focus();
 };
+
+$('city-input').addEventListener('input', () => {
+  if (!$('city-input').value.trim()) renderRecentPlaces();
+});
 
 document.addEventListener('click', e => {
   if (!e.target.closest('.toolbar')) closeLocationSearch();
@@ -213,8 +299,10 @@ function fadeActions() {
   scrollRest = setTimeout(() => floatingActions.classList.remove('is-scrolling'), 420);
 }
 
+// Only dim the floating bar during vertical page/list scrolling so panning the
+// horizontal trend chart never makes the "back to today / refresh" pill flicker.
 document.addEventListener('scroll', e => {
-  if (e.target === document || e.target.matches?.('.hourly-timeline-rows,.composite-scroll')) fadeActions();
+  if (e.target === document || e.target.matches?.('.hourly-timeline-rows')) fadeActions();
 }, { capture: true, passive: true });
 
 $('locate').onclick = () => {
@@ -360,7 +448,6 @@ function render() {
   $('temperature').textContent = fmt(c.temperature_2m, 0, '°');
   $('condition').textContent = label;
 
-  const windVal = Number.isFinite(c.wind_speed_10m) ? c.wind_speed_10m * windFactor() : null;
   const feelsEl = $('feels');
   const s1 = document.createElement('span');
   s1.textContent = `体感 ${fmt(c.apparent_temperature, 0, '°')}`;
@@ -368,13 +455,18 @@ function render() {
   const windBtn = document.createElement('button');
   windBtn.type = 'button';
   windBtn.className = 'wind-unit-toggle';
-  windBtn.textContent = `风速 ${fmt(windVal, 1, ' ' + windUnit)}`;
-  windBtn.title = `点击切换风速单位（当前 ${windUnit}）`;
-  windBtn.setAttribute('aria-label', `风速 ${fmt(windVal, 1, ' ' + windUnit)}，点击切换单位`);
+  function syncHeroWind() {
+    const val = Number.isFinite(c.wind_speed_10m) ? c.wind_speed_10m * windFactor() : null;
+    windBtn.textContent = `风速 ${fmt(val, 1, ' ' + windUnit)}`;
+    windBtn.title = `点击切换风速单位（当前 ${windUnit}）`;
+    windBtn.setAttribute('aria-label', `风速 ${fmt(val, 1, ' ' + windUnit)}，点击切换单位`);
+  }
+  syncHeroWind();
   windBtn.onclick = () => {
     windUnit = windUnit === 'm/s' ? 'km/h' : 'm/s';
     try { localStorage.setItem('weather-wind-unit', windUnit); } catch {}
-    render();
+    syncHeroWind();
+    $('composite')._refreshWindUnit?.();
   };
   s2.append(windBtn);
   feelsEl.replaceChildren(s1, s2);
@@ -405,14 +497,29 @@ function render() {
     return row;
   }
 
+  const currentUv = data.hourly.uv_index?.[hour];
   for (const [metricLabel, value] of [
     ['气压', fmt(pressure, 0, ' hPa')],
     ['PM2.5', '—'],
-    ['UV', num(data.hourly.uv_index?.[hour], 1)],
+    ['UV', num(currentUv, 1)],
     ['湿度', fmt(c.relative_humidity_2m, 0, '%')],
     ['云量', fmt(c.cloud_cover, 0, '%')],
   ]) {
-    stats.append(reading(metricLabel, value));
+    const cell = reading(metricLabel, value);
+    if (metricLabel === 'UV' && Number.isFinite(currentUv) && typeof uvBands !== 'undefined') {
+      const band = uvBands.find(b => currentUv < b.max) || uvBands.at(-1);
+      if (band) {
+        const dot = document.createElement('i');
+        dot.className = 'uv-dot';
+        dot.style.background = band.color;
+        dot.setAttribute('aria-hidden', 'true');
+        const strong = cell.querySelector('strong');
+        strong.style.color = band.color;
+        strong.prepend(dot);
+        cell.title = `紫外线指数 ${currentUv.toFixed(1)} · ${band.label}`;
+      }
+    }
+    stats.append(cell);
   }
 
   const precipitationRow = document.createElement('div');

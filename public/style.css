@@ -272,6 +272,70 @@ main > .toolbar {
   background: var(--selected);
 }
 
+.toolbar .recent-places {
+  padding: 9px 10px 10px;
+}
+
+.toolbar .recent-places-title {
+  margin: 0 0 7px;
+  font-size: 11px;
+  color: var(--secondary);
+  letter-spacing: .04em;
+}
+
+.toolbar .recent-places-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.toolbar .recent-place-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid #c8e5ff2e;
+  border-radius: 999px;
+  background: #c8e5ff14;
+  overflow: hidden;
+}
+
+.toolbar .recent-place-chip:has([aria-current="true"]) {
+  border-color: #9ed8ff73;
+  background: #8ccaff26;
+}
+
+.toolbar .results .recent-place-select {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  min-height: 28px;
+  padding: 0 7px 0 10px;
+  border: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--primary);
+  white-space: nowrap;
+}
+
+.toolbar .results .recent-place-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--secondary);
+}
+
+.toolbar .results .recent-place-remove:hover,
+.toolbar .results .recent-place-remove:focus-visible {
+  background: #ff9f8e2e;
+  color: #ffd0c4;
+}
+
 .weather-notices {
   position: absolute;
   z-index: 4;
@@ -598,6 +662,21 @@ main > .toolbar {
   font-size: 12px;
   font-weight: 550;
   white-space: nowrap;
+}
+
+.hero #today-stats .uv-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  box-shadow: 0 0 6px currentColor;
+}
+
+#weather.is-refreshing {
+  opacity: .74;
+  transition: opacity .2s ease;
 }
 
 .hero #today-stats .stat small {
@@ -1235,6 +1314,54 @@ main > .toolbar {
   background: linear-gradient(transparent, #0718294d 15%, #07182930 55%, transparent);
 }
 
+.composite-chart-frame::before,
+.composite-chart-frame::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 22px;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .2s ease;
+}
+
+.composite-chart-frame::before {
+  left: 0;
+  background: linear-gradient(to right, #0818298c, transparent);
+}
+
+.composite-chart-frame::after {
+  right: 0;
+  background: linear-gradient(to left, #0818298c, transparent);
+}
+
+.composite-chart-frame.can-scroll-left::before {
+  opacity: 1;
+}
+
+.composite-chart-frame.can-scroll-right::after {
+  opacity: 1;
+}
+
+.composite-zero-tag {
+  position: absolute;
+  left: 6px;
+  z-index: 2;
+  transform: translateY(-50%);
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #0c1f35a6;
+  color: #e6f4ffbf;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: .01em;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (min-width: 768px) {
   .composite-chart-frame {
     margin-inline: -16px;
@@ -1251,6 +1378,15 @@ main > .toolbar {
   overscroll-behavior-x: contain;
   overflow-anchor: none;
   scrollbar-width: none;
+  cursor: grab;
+}
+
+.composite-scroll.is-dragging {
+  cursor: grabbing;
+}
+
+.composite-scroll.is-dragging svg {
+  pointer-events: none;
 }
 
 .composite-scroll::-webkit-scrollbar {
@@ -1486,6 +1622,18 @@ main > .toolbar {
   font-size: 12px;
   font-weight: 550;
   color: #f5f9ff;
+}
+
+.composite .composite-hour-card .hour-wind-dir {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.composite .composite-hour-card .hour-wind-arrow {
+  display: block;
+  color: #8ee5db;
+  flex: none;
 }
 
 .composite-hour-primary .hour-metric:first-child strong {
