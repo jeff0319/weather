@@ -1785,6 +1785,7 @@ main > .toolbar {
 }
 
 .hourly-timeline-track {
+  grid-column: 2;
   position: relative;
   min-width: 0;
   height: 21px;
