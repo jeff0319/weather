@@ -1912,6 +1912,7 @@ function renderComposite(forecast,location=forecast){
   root.querySelector('[data-now]').onclick=()=>{ clearCursor(); go(todayStart,true); };
   function clearCursor() {
     detailsOpen = false;
+    scroll.classList.remove('is-inspecting');
     selectedHour = null;
     paintCursor();
     hourCard.hidden = true;
@@ -1963,22 +1964,27 @@ function renderComposite(forecast,location=forecast){
     }
     hourCard.style.maxHeight = Math.max(minimum,available)+'px';
   }
-  const fmt = (value, digits = 0, unit = '') =>
-    Number.isFinite(value) ? value.toFixed(digits) + unit : '—';
+  const fmt = (value, digits = 0, unit = '') => {
+    if (!Number.isFinite(value)) return '—';
+    const text = value.toFixed(digits);
+    return (Number(text) === 0 ? (0).toFixed(digits) : text) + unit;
+  };
   function showHour(i) {
     if (!hourCard.hidden && hourCard.dataset.hour === String(i)) return;
     const opening = hourCard.hidden;
     hourCard.dataset.hour = String(i);
     const [icon, condition] = weather(h.weather_code?.[i]);
     const uv = h.uv_index?.[i];
-    const uvLabel = Number.isFinite(uv) ? uvBands.find(band => uv < band.max)?.label : null;
+    const uvLabel = Number.isFinite(uv) ? (uvBands.find(band => uv < band.max) || uvBands.at(-1))?.label : null;
     const direction = h.wind_direction_10m?.[i];
     const compass = Number.isFinite(direction) ?
-      ['北','东北','东','东南','南','西南','西','西北'][Math.round(direction / 45) % 8] : '—';
-    const windDirHtml = Number.isFinite(direction)
-      ? `<span class="hour-wind-dir"><svg class="hour-wind-arrow" width="11" height="11" viewBox="-5 -7 10 14" aria-hidden="true" style="transform:rotate(${Math.round(direction + 180)}deg)"><path d="M0 -6L3.5 4L0 2L-3.5 4Z" fill="currentColor"/></svg>${compass}</span>`
-      : '—';
+      ['北','东北','东','东南','南','西南','西','西北'][Math.round(direction / 45) % 8] : '';
     const speed = h.wind_speed_10m?.[i];
+    const speedText = fmt(Number.isFinite(speed) ? speed * windFactor() : null, 1, ' ' + windUnit);
+    const windCombinedHtml = Number.isFinite(direction)
+      ? `<span class="hour-wind-value">${speedText}<span class="hour-wind-dir"><svg class="hour-wind-arrow" width="10" height="10" viewBox="-5 -7 10 14" aria-hidden="true" style="transform:rotate(${Math.round(direction + 180)}deg)"><path d="M0 -6L3.5 4L0 2L-3.5 4Z" fill="currentColor"/></svg><em class="hour-wind-compass">${compass}</em></span></span>`
+      : speedText;
+    const uvText = uvLabel ? `${fmt(uv, 1)} <em class="hour-uv-grade">${uvLabel}</em>` : '—';
     const primary = [
       ['气温', fmt(h.temperature_2m[i],0,'°C')],
       ['体感', fmt(h.apparent_temperature?.[i],0,'°C')],
@@ -1995,7 +2001,7 @@ function renderComposite(forecast,location=forecast){
       '体感':metricColor('apparent_temperature',h.apparent_temperature?.[i]),
       '湿度':hourMetricColors.relative_humidity_2m, '气压':hourMetricColors.pressure_msl,
       '雨量':hourMetricColors.rain, '雪量':hourMetricColors.snowfall,
-      '风速':windColor, 'UV':metricColor('uv_index',uv), '日照':'#ffda80',
+      '风况':windColor, 'UV':metricColor('uv_index',uv), '日照':'#ffda80',
     };
     const cells = list => list.map(([label,value]) =>
       `<span class="hour-metric"><small>${label}</small><strong style="color:${colors[label] || 'inherit'}">${value}</strong></span>`).join('');
@@ -2012,14 +2018,22 @@ function renderComposite(forecast,location=forecast){
         .map(event => [label,twilightQuality(h,event)]))
       .filter(([,score]) => score !== null)
       .map(([label,score]) => [label,Math.round(score*100)+'/100']);
+    const secondary = [
+      ['风况', windCombinedHtml],
+      ['云量', fmt(h.cloud_cover?.[i],0,'%')],
+      ['UV', uvText],
+      ['日照', fmt(Number.isFinite(h.sunshine_duration?.[i]) ? h.sunshine_duration[i]/60 : null,0,' 分钟')],
+    ];
+    const extras = [...twilight, ...moonEvents];
     hourCard.innerHTML = `<div class="composite-hour-meta">
-      <time datetime="${time}"><strong>${time.slice(11,16)}</strong> ${dayLabel} · ${time.slice(5,10).replace('-','/')}</time>
-      <span class="composite-hour-condition"><span aria-hidden="true">${glyph}</span> ${condition}</span></div>
+      <time datetime="${time}"><strong>${time.slice(11,16)}</strong><span>${dayLabel} · ${time.slice(5,10).replace('-','/')}</span></time>
+      <span class="composite-hour-condition"><span aria-hidden="true">${glyph}</span>${condition}</span></div>
       <div class="composite-hour-primary">${cells(primary)}</div>
       ${rain > 0 || snow > 0 ? `<div class="composite-hour-group hour-core">
-        <span><small>降水</small> ${cells(precipitation)}</span>
+        <span><small>降水</small>${cells(precipitation)}</span>
       </div>` : ''}
-      <div class="composite-hour-group hour-secondary">${cells([['云量',fmt(h.cloud_cover?.[i],0,'%')],['风速',fmt(Number.isFinite(speed) ? speed * windFactor() : null,1,' '+windUnit)],['风向',windDirHtml],['UV',uvLabel ? `${fmt(uv,1)} · ${uvLabel}` : '—'],['日照',fmt(Number.isFinite(h.sunshine_duration?.[i]) ? h.sunshine_duration[i]/60 : null,0,' 分钟')],...twilight,...moonEvents])}</div>`;
+      <div class="composite-hour-group hour-secondary">${cells(secondary)}</div>
+      ${extras.length ? `<div class="composite-hour-group hour-extras">${cells(extras)}</div>` : ''}`;
     hourCard.hidden = false;
     hourCard.scrollTop = 0;
     positionHourCard(opening);
@@ -2038,6 +2052,7 @@ function renderComposite(forecast,location=forecast){
     // The tap handler cancels the click that normally dismisses the layer picker.
     layerPicker.open = false;
     detailsOpen = true;
+    scroll.classList.add('is-inspecting');
     if (touch) touchHint.textContent = '左右拖动查看小时天气，再轻点退出';
     inspect(point);
   }
@@ -2107,7 +2122,9 @@ function renderComposite(forecast,location=forecast){
       return;
     }
     const finger = e.touches[0];
-    touchGesture = e.touches.length === 1 ? {x:finger.clientX, y:finger.clientY, axis:null} : null;
+    touchGesture = e.touches.length === 1
+      ? {x:finger.clientX, y:finger.clientY, axis:null, lockLeft:scroll.scrollLeft}
+      : null;
   }, {passive:false});
   scroll.addEventListener('touchmove', e => {
     if (pinch && e.touches.length === 2) {
@@ -2133,10 +2150,17 @@ function renderComposite(forecast,location=forecast){
     const finger = e.touches[0];
     const dx = Math.abs(finger.clientX - touchGesture.x);
     const dy = Math.abs(finger.clientY - touchGesture.y);
-    if (!touchGesture.axis && Math.max(dx,dy) > 6) touchGesture.axis = dx > dy ? 'x' : 'y';
-    if (detailsOpen && touchGesture.axis === 'x' && e.cancelable) {
-      e.preventDefault();
-      inspect(finger);
+    if (!touchGesture.axis && Math.max(dx,dy) > 4) {
+      touchGesture.axis = dx >= dy ? 'x' : 'y';
+    }
+    if (detailsOpen) {
+      // Lock horizontal panning while scrubbing hours on touch devices so the
+      // browser never hands the gesture off to native horizontal scroll.
+      if (touchGesture.axis !== 'y') {
+        if (e.cancelable) e.preventDefault();
+        if (scroll.scrollLeft !== touchGesture.lockLeft) scroll.scrollLeft = touchGesture.lockLeft;
+        if (touchGesture.axis === 'x') inspect(finger);
+      }
     }
   }, {passive:false});
   scroll.addEventListener('touchend', e => {

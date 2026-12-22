@@ -509,13 +509,8 @@ function render() {
     if (metricLabel === 'UV' && Number.isFinite(currentUv) && typeof uvBands !== 'undefined') {
       const band = uvBands.find(b => currentUv < b.max) || uvBands.at(-1);
       if (band) {
-        const dot = document.createElement('i');
-        dot.className = 'uv-dot';
-        dot.style.background = band.color;
-        dot.setAttribute('aria-hidden', 'true');
         const strong = cell.querySelector('strong');
         strong.style.color = band.color;
-        strong.prepend(dot);
         cell.title = `紫外线指数 ${currentUv.toFixed(1)} · ${band.label}`;
       }
     }
