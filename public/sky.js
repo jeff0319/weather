@@ -527,6 +527,54 @@ function lunarSurface(map, { tilt, lat, lon }, rotation, fraction, rgb, size = 2
   return layer;
 }
 
+// Pre-project one full unclipped lunar sphere per libration bucket so scrubbing
+// across hours only composites a GPU-friendly masked/rotated drawImage (<0.1ms).
+const lunarSphereCache = new Map();
+let lunarScratchCanvas = null;
+
+function lunarSphereLayer(map, lat, lon, size = 96) {
+  const key = `${size}/${Math.round(lat * 40)}/${Math.round(lon * 40)}`;
+  const cached = lunarSphereCache.get(key);
+  if (cached) return cached;
+  const layer = document.createElement('canvas');
+  layer.width = layer.height = size;
+  const ctx = layer.getContext('2d');
+  const pixels = ctx.createImageData(size, size);
+  const b = Math.sin(lat), c = Math.cos(lat);
+  const mw = map.width, mh = map.height, mdata = map.data;
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const x = (2 * i + 1) / size - 1, y = (2 * j + 1) / size - 1;
+    const r2 = x * x + y * y;
+    if (r2 > 1.04) continue;
+    const z = Math.sqrt(Math.max(0, 1 - r2));
+    const east = x, north = -y;
+    const longitude = lon + Math.atan2(east, z * c - north * b);
+    const latitude = Math.asin(Math.max(-1, Math.min(1, north * c + z * b)));
+    const fx = ((1.5 + longitude / (2 * Math.PI)) % 1) * mw - .5;
+    const fy = Math.max(0, Math.min(mh - 1.001, (.5 - latitude / Math.PI) * mh - .5));
+    const x0 = Math.floor(fx), y0 = Math.floor(fy);
+    const wx = fx - x0, wy = fy - y0;
+    const x0w = (x0 + mw) % mw, x1w = (x0w + 1) % mw;
+    const y1 = Math.min(mh - 1, y0 + 1);
+    const p00 = (y0 * mw + x0w) * 4, p10 = (y0 * mw + x1w) * 4;
+    const p01 = (y1 * mw + x0w) * 4, p11 = (y1 * mw + x1w) * 4;
+    const dest = (j * size + i) * 4;
+    const limb = .84 + .16 * Math.sqrt(z);
+    for (let k = 0; k < 3; k++) {
+      const top = mdata[p00 + k] * (1 - wx) + mdata[p10 + k] * wx;
+      const bot = mdata[p01 + k] * (1 - wx) + mdata[p11 + k] * wx;
+      const sample = top * (1 - wy) + bot * wy;
+      const albedo = Math.min(1.18, .28 + sample / 212);
+      pixels.data[dest + k] = Math.min(255, 255 * limb * albedo * 1.1);
+    }
+    pixels.data[dest + 3] = 255;
+  }
+  ctx.putImageData(pixels, 0, 0);
+  if (lunarSphereCache.size >= 12) lunarSphereCache.clear();
+  lunarSphereCache.set(key, layer);
+  return layer;
+}
+
 // Render an accurate textured Moon phase at any instant for the hourly inspection card.
 function drawHourlyMoonIcon(canvas, date, latitude, longitude, cacheEntry) {
   if (!canvas || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
@@ -545,7 +593,7 @@ function drawHourlyMoonIcon(canvas, date, latitude, longitude, cacheEntry) {
   const light = skyLight(appearance, false, 1, 24000);
   const rgb = moon.altitude >= 0 ? light.rgb : [218, 228, 242];
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  const cssSize = canvas.clientWidth || 24;
+  const cssSize = canvas.clientWidth || 30;
   const px = Math.round(cssSize * dpr);
   if (canvas.width !== px || canvas.height !== px) {
     canvas.width = px;
@@ -568,17 +616,54 @@ function drawHourlyMoonIcon(canvas, date, latitude, longitude, cacheEntry) {
   ctx.strokeStyle = 'rgba(202, 228, 252, 0.28)';
   ctx.stroke();
   if (illumination.fraction > .004) {
-    ctx.rotate(rotation);
-    if (moon.altitude >= 0) {
-      ctx.shadowBlur = r * .45;
-      ctx.shadowColor = 'rgba(204, 228, 255, 0.42)';
-    }
     if (lunarMap) {
-      const surf = cacheEntry?.surface || lunarSurface(lunarMap, view, rotation, illumination.fraction, rgb, 96);
-      if (cacheEntry) cacheEntry.surface = surf;
+      const bufSize = 96;
+      if (!lunarScratchCanvas) {
+        lunarScratchCanvas = document.createElement('canvas');
+        lunarScratchCanvas.width = lunarScratchCanvas.height = bufSize;
+      }
+      const sctx = lunarScratchCanvas.getContext('2d');
+      const half = bufSize / 2;
+      sctx.setTransform(1, 0, 0, 1, 0, 0);
+      sctx.globalCompositeOperation = 'source-over';
+      sctx.clearRect(0, 0, bufSize, bufSize);
+      // Draw full pre-projected lunar texture rotated by the lunar pole tilt
+      const sphere = lunarSphereLayer(lunarMap, view.lat, view.lon, bufSize);
+      sctx.save();
+      sctx.translate(half, half);
+      sctx.rotate(view.tilt);
+      sctx.imageSmoothingQuality = 'high';
+      sctx.drawImage(sphere, -half, -half, bufSize, bufSize);
+      sctx.restore();
+      // Soft terminator shading along the phase direction
+      sctx.save();
+      sctx.translate(half, half);
+      sctx.rotate(rotation);
+      const termX = half * (1 - 2 * illumination.fraction);
+      const grad = sctx.createLinearGradient(termX - half * .22, 0, termX + half * .65, 0);
+      grad.addColorStop(0, 'rgba(255,255,255,0.52)');
+      grad.addColorStop(.45, 'rgba(255,255,255,0.88)');
+      grad.addColorStop(1, 'rgba(255,255,255,1)');
+      sctx.globalCompositeOperation = 'multiply';
+      sctx.fillStyle = grad;
+      sctx.fillRect(-half, -half, bufSize, bufSize);
+      // Tint with atmospheric RGB (warm near horizon, silvery high up)
+      if (rgb[0] < 252 || rgb[1] < 252 || rgb[2] < 252) {
+        sctx.fillStyle = `rgb(${rgb.join(',')})`;
+        sctx.fillRect(-half, -half, bufSize, bufSize);
+      }
+      // Clip to exact lit phase silhouette
+      sctx.globalCompositeOperation = 'destination-in';
+      sctx.fill(new Path2D(lunarDiscPath(illumination.fraction, half, 0, 0)));
+      sctx.restore();
+      if (moon.altitude >= 0) {
+        ctx.shadowBlur = r * .42;
+        ctx.shadowColor = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.36)`;
+      }
       ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(surf, -r, -r, 2 * r, 2 * r);
+      ctx.drawImage(lunarScratchCanvas, -r, -r, 2 * r, 2 * r);
     } else {
+      ctx.rotate(rotation);
       ctx.fillStyle = `rgb(${rgb.join(',')})`;
       ctx.fill(new Path2D(lunarDiscPath(illumination.fraction, r)));
     }

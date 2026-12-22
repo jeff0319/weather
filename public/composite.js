@@ -1910,17 +1910,40 @@ function renderComposite(forecast,location=forecast){
   }, {passive:true});
   root.querySelectorAll('[data-hours]').forEach(button=>button.onclick=()=>{span=Math.min(Number(button.dataset.hours),n);root.querySelectorAll('[data-hours]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));draw(false);});
   root.querySelector('[data-now]').onclick=()=>{ clearCursor(); go(todayStart,true); };
+  let pendingInspectHour = null;
+  let inspectFrame = 0;
+  function flushInspect() {
+    inspectFrame = 0;
+    if (!detailsOpen || pendingInspectHour === null) return;
+    showHour(pendingInspectHour);
+  }
   function clearCursor() {
     detailsOpen = false;
+    pendingInspectHour = null;
+    if (inspectFrame) {
+      cancelAnimationFrame(inspectFrame);
+      inspectFrame = 0;
+    }
     scroll.classList.remove('is-inspecting');
     selectedHour = null;
     paintCursor();
     hourCard.hidden = true;
+    hourCard.dataset.hour = '';
     touchHint.textContent = '轻点查看小时天气 · 双指缩放';
   }
-  const inspect=e=>{const rect=scroll.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.floor((e.clientX-rect.left+scroll.scrollLeft)/scroll.scrollWidth*n)));selectedHour = i;
+  const inspect=(e, immediate = false)=>{
+    const rect=scroll.getBoundingClientRect();
+    const i=Math.max(0,Math.min(n-1,Math.floor((e.clientX-rect.left+scroll.scrollLeft)/scroll.scrollWidth*n)));
+    selectedHour = i;
     paintCursor();
-    if (detailsOpen) showHour(i);
+    if (!detailsOpen) return;
+    pendingInspectHour = i;
+    if (immediate) {
+      if (inspectFrame) { cancelAnimationFrame(inspectFrame); inspectFrame = 0; }
+      showHour(i);
+    } else if (!inspectFrame) {
+      inspectFrame = requestAnimationFrame(flushInspect);
+    }
   };
   let detailsOpen = false;
   let touchGesture = null;
@@ -1938,11 +1961,43 @@ function renderComposite(forecast,location=forecast){
   hourCard.setAttribute('role','region');
   hourCard.setAttribute('aria-label','小时天气详情');
   hourCard.hidden = true;
+  hourCard.innerHTML = `<div class="composite-hour-head">
+      <div class="composite-hour-hero">
+        <strong class="composite-hour-temp" data-h="temp"></strong>
+        <div class="composite-hour-summary">
+          <span class="composite-hour-condition"><span class="hour-cond-icon" data-h="glyph" aria-hidden="true"></span><span data-h="cond"></span></span>
+          <span class="composite-hour-feels">体感 <b data-h="feels"></b></span>
+        </div>
+      </div>
+      <time class="composite-hour-time" data-h="time"><strong data-h="clock"></strong><span data-h="date"></span></time>
+    </div>
+    <div class="composite-hour-moon" data-h="moonRow" hidden>
+      <canvas class="hour-moon-canvas" width="60" height="60" aria-hidden="true"></canvas>
+      <div class="hour-moon-text">
+        <span class="hour-moon-primary"><strong data-h="moonLabel"></strong><span class="hour-moon-frac" data-h="moonFrac"></span><em class="hour-moon-state" data-h="moonState"></em></span>
+        <span class="hour-moon-events" data-h="moonEvents" hidden></span>
+      </div>
+    </div>
+    <div class="composite-hour-grid">
+      <span class="hour-metric"><small>风况</small><strong data-h="wind" style="color:${windColor}"><span data-h="windSpeed"></span><span class="hour-wind-dir" data-h="windDirWrap" hidden><svg class="hour-wind-arrow" data-h="windArrow" width="9" height="9" viewBox="-5 -7 10 14" aria-hidden="true"><path d="M0 -6L3.5 4L0 2L-3.5 4Z" fill="currentColor"/></svg><em class="hour-wind-compass" data-h="windCompass"></em></span></strong></span>
+      <span class="hour-metric"><small>湿度</small><strong data-h="humidity" style="color:${hourMetricColors.relative_humidity_2m}"></strong></span>
+      <span class="hour-metric"><small>气压</small><strong data-h="pressure" style="color:${hourMetricColors.pressure_msl}"></strong></span>
+      <span class="hour-metric"><small>云量</small><strong data-h="cloud"></strong></span>
+      <span class="hour-metric"><small>UV</small><strong data-h="uv"><span data-h="uvVal"></span> <em class="hour-uv-grade" data-h="uvGrade"></em></strong></span>
+      <span class="hour-metric"><small>日照</small><strong data-h="sunshine" style="color:#ffda80"></strong></span>
+    </div>
+    <div class="composite-hour-precip" data-h="precipRow" hidden><span>降水概率 <b data-h="precipProb"></b></span><span class="hour-precip-amount" data-h="precipAmount" hidden></span></div>
+    <div class="composite-hour-extras" data-h="twilightRow" hidden></div>`;
+  const hRefs = {};
+  hourCard.querySelectorAll('[data-h]').forEach(el => { hRefs[el.dataset.h] = el; });
+  hRefs.moonCanvas = hourCard.querySelector('.hour-moon-canvas');
+  let cardAnchorTop = null;
+  let cardSide = 'above';
   chartFrame = document.createElement('div');
   chartFrame.className = 'composite-chart-frame';
   scroll.before(chartFrame);
   chartFrame.append(scroll, zeroBadge, cursor, hourCard);
-  function positionHourCard(opening=false) {
+  function positionHourCard(opening=false, lockTop=false) {
     if (!detailsOpen || hourCard.hidden) return;
     const chart = chartFrame.getBoundingClientRect();
     const viewport = window.visualViewport;
@@ -1953,16 +2008,59 @@ function renderComposite(forecast,location=forecast){
       parseFloat(style.getPropertyValue('--safe-bottom'));
     if (chart.bottom <= top || chart.top >= bottom) return clearCursor();
     const height = hourCard.scrollHeight + hourCard.offsetHeight - hourCard.clientHeight;
-    const {side,available,gap} = hourCardPlacement(chart,height,top,bottom);
-    hourCard.dataset.side = side;
-    hourCard.style.setProperty('--chart-gap',gap+'px');
-    // In a short landscape viewport, reveal enough room for the header and key readings once.
-    const minimum = Math.min(102,height,Math.floor((bottom-top)/2));
-    if (opening && available < minimum) {
-      const delta = side === 'above' ? chart.top-gap-minimum-top : chart.bottom+gap+minimum-bottom;
-      window.scrollBy({top:delta,behavior:'instant'});
+    // Reserve typical expanded height (~204px) when opening above so subsequent
+    // optional precipitation/twilight rows expand downward without moving the top edge.
+    const reserveHeight = opening ? Math.max(height, 206) : height;
+    const {side,available,gap} = hourCardPlacement(chart, reserveHeight, top, bottom);
+    const minimum = Math.min(102, height, Math.floor((bottom - top) / 2));
+    if (opening) {
+      cardSide = side;
+      hourCard.dataset.side = side;
+      hourCard.style.setProperty('--chart-gap', gap + 'px');
+      if (available < minimum) {
+        const delta = side === 'above' ? chart.top - gap - minimum - top : chart.bottom + gap + minimum - bottom;
+        window.scrollBy({top: delta, behavior: 'instant'});
+      }
+      if (side === 'above') {
+        const boxHeight = Math.min(reserveHeight, Math.max(minimum, available));
+        cardAnchorTop = -(gap + boxHeight);
+        hourCard.style.top = cardAnchorTop + 'px';
+        hourCard.style.bottom = 'auto';
+        hourCard.style.maxHeight = boxHeight + 'px';
+      } else {
+        cardAnchorTop = null;
+        hourCard.style.top = '';
+        hourCard.style.bottom = '';
+        hourCard.style.maxHeight = Math.max(minimum, available) + 'px';
+      }
+      return;
     }
-    hourCard.style.maxHeight = Math.max(minimum,available)+'px';
+    if (lockTop && cardSide === 'above' && cardAnchorTop !== null) {
+      // Keep the top edge anchored while scrubbing hours; only lift if height overflows into the chart.
+      const neededTop = -(gap + height);
+      if (neededTop < cardAnchorTop) {
+        const maxRoom = Math.max(minimum, Math.floor(chart.top - top - gap));
+        cardAnchorTop = -Math.min(maxRoom + gap, gap + height);
+        hourCard.style.top = cardAnchorTop + 'px';
+        hourCard.style.maxHeight = Math.min(maxRoom, Math.max(minimum, -cardAnchorTop - gap)) + 'px';
+      }
+      return;
+    }
+    cardSide = side;
+    hourCard.dataset.side = side;
+    hourCard.style.setProperty('--chart-gap', gap + 'px');
+    if (side === 'above') {
+      const boxHeight = Math.min(Math.max(height, 206), Math.max(minimum, available));
+      cardAnchorTop = -(gap + boxHeight);
+      hourCard.style.top = cardAnchorTop + 'px';
+      hourCard.style.bottom = 'auto';
+      hourCard.style.maxHeight = boxHeight + 'px';
+    } else {
+      cardAnchorTop = null;
+      hourCard.style.top = '';
+      hourCard.style.bottom = '';
+      hourCard.style.maxHeight = Math.max(minimum, available) + 'px';
+    }
   }
   const fmt = (value, digits = 0, unit = '') => {
     if (!Number.isFinite(value)) return '—';
@@ -1972,11 +2070,14 @@ function renderComposite(forecast,location=forecast){
   const moonPhaseNames = ['新月','蛾眉月','上弦月','盈凸月','满月','亏凸月','下弦月','残月'];
   const moonPhaseLabel = phase => moonPhaseNames[Math.floor(((phase % 1) + 1) % 1 * 8 + .5) % 8];
   const hourMoonCache = new Map();
+  let lastGlyphKey = '';
   function showHour(i) {
     if (!hourCard.hidden && hourCard.dataset.hour === String(i)) return;
     const opening = hourCard.hidden;
     hourCard.dataset.hour = String(i);
-    const [icon, condition] = weather(h.weather_code?.[i]);
+    const code = h.weather_code?.[i];
+    const isDay = h.is_day?.[i] !== 0;
+    const [icon, condition] = weather(code);
     const uv = h.uv_index?.[i];
     const uvLabel = Number.isFinite(uv) ? (uvBands.find(band => uv < band.max) || uvBands.at(-1))?.label : null;
     const direction = h.wind_direction_10m?.[i];
@@ -1984,10 +2085,6 @@ function renderComposite(forecast,location=forecast){
       ['北','东北','东','东南','南','西南','西','西北'][Math.round(direction / 45) % 8] : '';
     const speed = h.wind_speed_10m?.[i];
     const speedText = fmt(Number.isFinite(speed) ? speed * windFactor() : null, 1, ' ' + windUnit);
-    const windCombinedHtml = Number.isFinite(direction)
-      ? `<span class="hour-wind-value">${speedText}<span class="hour-wind-dir"><svg class="hour-wind-arrow" width="9" height="9" viewBox="-5 -7 10 14" aria-hidden="true" style="transform:rotate(${Math.round(direction + 180)}deg)"><path d="M0 -6L3.5 4L0 2L-3.5 4Z" fill="currentColor"/></svg><em class="hour-wind-compass">${compass}</em></span></span>`
-      : speedText;
-    const uvText = uvLabel ? `${fmt(uv, 1)} <em class="hour-uv-grade">${uvLabel}</em>` : '—';
     const rain = compositeRain(h,i);
     const snow = h.snowfall?.[i];
     const precipItems = [];
@@ -1998,37 +2095,47 @@ function renderComposite(forecast,location=forecast){
     const showPrecipRow = precipItems.length > 0 || (Number.isFinite(precipProbVal) && precipProbVal >= 40);
     const tempVal = h.temperature_2m[i];
     const feelsVal = h.apparent_temperature?.[i];
-    const colors = {
-      '气温':metricColor('temperature_2m',tempVal),
-      '体感':metricColor('apparent_temperature',feelsVal),
-      '湿度':hourMetricColors.relative_humidity_2m, '气压':hourMetricColors.pressure_msl,
-      '雨量':hourMetricColors.rain, '雪量':hourMetricColors.snowfall,
-      '风况':windColor, 'UV':metricColor('uv_index',uv), '日照':'#ffda80',
-    };
-    const cells = list => list.map(([label,value]) =>
-      `<span class="hour-metric"><small>${label}</small><strong style="color:${colors[label] || 'inherit'}">${value}</strong></span>`).join('');
     const time = h.time[i];
     const dayLabel = time.startsWith(today) ? '今天' : '周' + shortWeekday(time);
-    const glyph = weatherGlyph(h.weather_code?.[i],h.is_day?.[i] !== 0,'hour') || icon;
+
+    // Update fixed header nodes in place (no innerHTML churn)
+    hRefs.temp.textContent = fmt(tempVal, 0, '°');
+    hRefs.temp.style.color = metricColor('temperature_2m', tempVal);
+    const glyphKey = `${code}/${isDay ? 1 : 0}`;
+    if (glyphKey !== lastGlyphKey) {
+      lastGlyphKey = glyphKey;
+      hRefs.glyph.innerHTML = weatherGlyph(code, isDay, 'hour') || icon;
+    }
+    hRefs.cond.textContent = condition;
+    hRefs.feels.textContent = fmt(feelsVal, 0, '°');
+    hRefs.feels.style.color = metricColor('apparent_temperature', feelsVal);
+    hRefs.time.setAttribute('datetime', time);
+    hRefs.clock.textContent = time.slice(11, 16);
+    hRefs.date.textContent = `${dayLabel} ${time.slice(5, 10).replace('-', '/')}`;
+
+    // Update 3x2 metric grid in place
+    hRefs.windSpeed.textContent = speedText;
+    if (Number.isFinite(direction)) {
+      hRefs.windDirWrap.hidden = false;
+      hRefs.windArrow.style.transform = `rotate(${Math.round(direction + 180)}deg)`;
+      hRefs.windCompass.textContent = compass;
+    } else {
+      hRefs.windDirWrap.hidden = true;
+    }
+    hRefs.humidity.textContent = fmt(h.relative_humidity_2m?.[i], 0, '%');
+    hRefs.pressure.textContent = fmt(h.pressure_msl?.[i], 0, ' hPa');
+    hRefs.cloud.textContent = fmt(h.cloud_cover?.[i], 0, '%');
+    hRefs.uv.style.color = metricColor('uv_index', uv);
+    hRefs.uvVal.textContent = uvLabel ? fmt(uv, 1) : '—';
+    hRefs.uvGrade.textContent = uvLabel || '';
+    hRefs.sunshine.textContent = fmt(Number.isFinite(h.sunshine_duration?.[i]) ? h.sunshine_duration[i] / 60 : null, 0, ' 分钟');
+
+    // Dedicated moon row (left-anchored icon + left-aligned expanding text)
     const moonEvents = moonPeriods.filter(period => time.slice(0,13)>=period.from.slice(0,13) &&
       time.slice(0,13)<=period.to.slice(0,13))
       .flatMap(period => [['月出',period.rise],['月落',period.set]])
       .filter(([,event])=>event)
-      .map(([label,event])=>[label,event.startsWith(time.slice(0,10)) ? event.slice(11,16) : event.slice(5).replace('T',' ')]);
-    const twilight = [['sunrise','朝霞'],['sunset','晚霞']].flatMap(([key,label]) =>
-      (daily?.[key] || []).filter(event => event && event.slice(0,13) === time.slice(0,13))
-        .map(event => [label,twilightQuality(h,event)]))
-      .filter(([,score]) => score !== null)
-      .map(([label,score]) => [label,Math.round(score*100)+'/100']);
-    const gridMetrics = [
-      ['风况', windCombinedHtml],
-      ['湿度', fmt(h.relative_humidity_2m?.[i],0,'%')],
-      ['气压', fmt(h.pressure_msl?.[i],0,' hPa')],
-      ['云量', fmt(h.cloud_cover?.[i],0,'%')],
-      ['UV', uvText],
-      ['日照', fmt(Number.isFinite(h.sunshine_duration?.[i]) ? h.sunshine_duration[i]/60 : null,0,' 分钟')],
-    ];
-    const extras = [...twilight, ...moonEvents];
+      .map(([label,event])=>`${label} ${event.startsWith(time.slice(0,10)) ? event.slice(11,16) : event.slice(5).replace('T',' ')}`);
     const hasCoords = Number.isFinite(location.latitude) && Number.isFinite(location.longitude) && typeof drawHourlyMoonIcon === 'function';
     const hourDate = new Date(Date.parse(time + 'Z') - (forecast.utc_offset_seconds ?? 0) * 1000);
     let moonMeta = null;
@@ -2042,40 +2149,62 @@ function renderComposite(forecast,location=forecast){
           fraction: Math.round(appearance.illumination.fraction * 100),
           label: moonPhaseLabel(appearance.illumination.phase),
           up: appearance.moon.altitude >= 0,
+          altDeg: Math.round(appearance.moon.altitude * 180 / Math.PI),
           appearance,
           view,
-          surface: null,
         };
         hourMoonCache.set(i, moonMeta);
       }
     }
-    const moonHtml = moonMeta
-      ? `<span class="hour-moon-head" title="${moonMeta.label} · 照明 ${moonMeta.fraction}%${moonMeta.up ? '' : '（地平线下）'}"><canvas class="hour-moon-canvas" width="60" height="60" aria-hidden="true"></canvas><span class="hour-moon-meta"><strong>${moonMeta.label}</strong><small>${moonMeta.fraction}%</small></span></span>`
-      : '';
-    hourCard.innerHTML = `<div class="composite-hour-head">
-      <div class="composite-hour-hero">
-        <strong class="composite-hour-temp" style="color:${colors['气温']}">${fmt(tempVal,0,'°')}</strong>
-        <div class="composite-hour-summary">
-          <span class="composite-hour-condition"><span aria-hidden="true">${glyph}</span>${condition}</span>
-          <span class="composite-hour-feels">体感 <b style="color:${colors['体感']}">${fmt(feelsVal,0,'°')}</b></span>
-        </div>
-      </div>
-      <div class="composite-hour-right">
-        ${moonHtml}
-        <time class="composite-hour-time" datetime="${time}"><strong>${time.slice(11,16)}</strong><span>${dayLabel} ${time.slice(5,10).replace('-','/')}</span></time>
-      </div>
-    </div>
-    ${showPrecipRow ? `<div class="composite-hour-precip"><span>降水概率 <b>${precipProb}</b></span>${precipItems.length ? `<span class="hour-precip-amount">${precipItems.join(' · ')}</span>` : ''}</div>` : ''}
-    <div class="composite-hour-grid">${cells(gridMetrics)}</div>
-    ${extras.length ? `<div class="composite-hour-extras">${extras.map(([label,val]) => `<span><small>${label}</small> ${val}</span>`).join('')}</div>` : ''}`;
-    hourCard.hidden = false;
-    hourCard.scrollTop = 0;
-    positionHourCard(opening);
     if (moonMeta) {
-      const moonCanvas = hourCard.querySelector('.hour-moon-canvas');
+      hRefs.moonRow.hidden = false;
+      hRefs.moonLabel.textContent = moonMeta.label;
+      hRefs.moonFrac.textContent = `${moonMeta.fraction}%`;
+      hRefs.moonState.textContent = moonMeta.up ? `仰角 ${moonMeta.altDeg}°` : '地平线下';
+      if (moonEvents.length) {
+        hRefs.moonEvents.hidden = false;
+        hRefs.moonEvents.textContent = moonEvents.join(' · ');
+      } else {
+        hRefs.moonEvents.hidden = true;
+      }
+    } else {
+      hRefs.moonRow.hidden = true;
+    }
+
+    // Optional precipitation row at the bottom (grows downward only)
+    if (showPrecipRow) {
+      hRefs.precipRow.hidden = false;
+      hRefs.precipProb.textContent = precipProb;
+      if (precipItems.length) {
+        hRefs.precipAmount.hidden = false;
+        hRefs.precipAmount.textContent = precipItems.join(' · ');
+      } else {
+        hRefs.precipAmount.hidden = true;
+      }
+    } else {
+      hRefs.precipRow.hidden = true;
+    }
+
+    // Optional twilight row at the bottom (grows downward only)
+    const twilight = [['sunrise','朝霞'],['sunset','晚霞']].flatMap(([key,label]) =>
+      (daily?.[key] || []).filter(event => event && event.slice(0,13) === time.slice(0,13))
+        .map(event => [label,twilightQuality(h,event)]))
+      .filter(([,score]) => score !== null)
+      .map(([label,score]) => `<span><small>${label}</small> ${Math.round(score*100)}/100</span>`);
+    if (twilight.length) {
+      hRefs.twilightRow.hidden = false;
+      hRefs.twilightRow.innerHTML = twilight.join('');
+    } else {
+      hRefs.twilightRow.hidden = true;
+    }
+
+    hourCard.hidden = false;
+    if (opening) hourCard.scrollTop = 0;
+    positionHourCard(opening, !opening);
+    if (moonMeta) {
       const paintMoon = () => {
         if (hourCard.dataset.hour !== String(i) || hourCard.hidden) return;
-        drawHourlyMoonIcon(moonCanvas, hourDate, location.latitude, location.longitude, moonMeta);
+        drawHourlyMoonIcon(hRefs.moonCanvas, hourDate, location.latitude, location.longitude, moonMeta);
       };
       paintMoon();
       if (typeof loadLunarMap === 'function' && !lunarMap) {
@@ -2091,7 +2220,7 @@ function renderComposite(forecast,location=forecast){
   function toggleHour(point, touch) {
     if (detailsOpen) {
       clearCursor();
-      if (!touch) inspect(point);
+      if (!touch) inspect(point, true);
       return;
     }
     // The tap handler cancels the click that normally dismisses the layer picker.
@@ -2099,7 +2228,7 @@ function renderComposite(forecast,location=forecast){
     detailsOpen = true;
     scroll.classList.add('is-inspecting');
     if (touch) touchHint.textContent = '左右拖动查看小时天气，再轻点退出';
-    inspect(point);
+    inspect(point, true);
   }
   let pan = null, suppressClick = false;
   scroll.addEventListener('pointerdown', e => {
