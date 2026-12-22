@@ -18,6 +18,7 @@ from urllib.error import URLError
 
 ROOT = os.path.join(os.path.dirname(__file__), 'public')
 CACHE = {}
+INFLIGHT = {}
 STATIC_GZIP_CACHE = {}
 LOCK = threading.Lock()
 REVERSE_LOCK = threading.Lock()
@@ -147,6 +148,22 @@ def cached_fetch(url, reverse=False, *, ttl=600, timeout=20):
             CACHE[url] = (now_mono, data)
         return data
     if not reverse:
+        with LOCK:
+            item = CACHE.get(url)
+            if item and time.monotonic() - item[0] < ttl:
+                CACHE[url] = CACHE.pop(url)
+                return item[1]
+            event = INFLIGHT.get(url)
+            is_leader = event is None
+            if is_leader:
+                event = threading.Event()
+                INFLIGHT[url] = event
+        if not is_leader:
+            event.wait(timeout=timeout + 2)
+            result = cached()
+            if result is not None:
+                return result
+            # Leader failed or timed out; fall through to perform a direct attempt.
         try:
             return fetch()
         except (OSError, HTTPException, ValueError) as error:
@@ -158,6 +175,11 @@ def cached_fetch(url, reverse=False, *, ttl=600, timeout=20):
                     return previous[1]
                 raise ValueError('CNEMC unavailable') from error
             raise
+        finally:
+            if is_leader:
+                with LOCK:
+                    INFLIGHT.pop(url, None)
+                    event.set()
     with REVERSE_LOCK:
         result = cached()
         if result is not None:
@@ -281,6 +303,8 @@ class Handler(SimpleHTTPRequestHandler):
         if not parsed.path.startswith('/api/'):
             if parsed.query.startswith('v=') or parsed.path.startswith('/vendor/'):
                 self.send_header('Cache-Control', 'public, max-age=31536000, immutable')
+            elif parsed.path in ('', '/', '/index.html') or parsed.path.endswith('.html'):
+                self.send_header('Cache-Control', 'no-cache')
             else:
                 self.send_header('Cache-Control', 'public, max-age=300')
         super().end_headers()
@@ -317,13 +341,16 @@ class Handler(SimpleHTTPRequestHandler):
             key = (path, st.st_mtime_ns, st.st_size)
             with LOCK:
                 body = STATIC_GZIP_CACHE.get(key)
+                if body is not None:
+                    STATIC_GZIP_CACHE[key] = STATIC_GZIP_CACHE.pop(key)
             if body is None:
                 with open(path, 'rb') as f:
                     raw = f.read()
                 body = gzip.compress(raw, compresslevel=6)
                 with LOCK:
+                    STATIC_GZIP_CACHE.pop(key, None)
                     if len(STATIC_GZIP_CACHE) >= 64:
-                        STATIC_GZIP_CACHE.clear()
+                        STATIC_GZIP_CACHE.pop(next(iter(STATIC_GZIP_CACHE)))
                     STATIC_GZIP_CACHE[key] = body
         except OSError:
             return False

@@ -1225,15 +1225,26 @@ function alignHourlyLines(rows) {
   for (const row of rows.querySelectorAll('.hourly-timeline-row')) {
     if (!row.getClientRects().length) continue;
     const condition = row.querySelector('.hourly-timeline-condition');
-    const label = condition.textContent ? condition : row.querySelector('time');
     const track = row.querySelector('.hourly-timeline-track');
-    const start = label.getBoundingClientRect().right + 10 - track.getBoundingClientRect().left;
-    const halfWidth = track.querySelector('b').getBoundingClientRect().width / 2;
-    updates.push([track, start, halfWidth]);
+    const trackRect = track.getBoundingClientRect();
+    const badge = track.querySelector('b');
+    const halfWidth = badge.getBoundingClientRect().width / 2;
+    const hasCondition = Boolean(condition.textContent);
+    const start = hasCondition
+      ? Math.max(0, condition.getBoundingClientRect().right + 8 - trackRect.left)
+      : 0;
+    const ratio = Number(track.dataset.ratio ?? 0);
+    const usable = Math.max(0, trackRect.width - 2 * halfWidth);
+    const minLeft = halfWidth + usable * .08;
+    const maxLeft = Math.max(minLeft, trackRect.width - halfWidth - usable * .06);
+    const center = minLeft + Math.max(0, Math.min(1, ratio)) * (maxLeft - minLeft);
+    updates.push([track, start, halfWidth, center, hasCondition]);
   }
-  for (const [track, start, halfWidth] of updates) {
+  for (const [track, start, halfWidth, center, hasCondition] of updates) {
     track.style.setProperty('--line-start', `${start}px`);
     track.style.setProperty('--badge-half', `${halfWidth}px`);
+    track.style.setProperty('--value-position', `${center}px`);
+    track.classList.toggle('is-continued', !hasCondition);
   }
 }
 
@@ -1248,7 +1259,9 @@ function updateHourlyValues(rows, values, key, format, count, domain = values.sl
   rows.querySelectorAll('.hourly-timeline-track b').forEach((value,index) => {
     const reading = values[index];
     const ratio = Number.isFinite(reading) ? (high > low ? (reading-low)/(high-low) : (high === 0 && !temperature ? 0 : .5)) : 0;
-    value.parentElement.style.setProperty('--value-position', `${31 + Math.max(0,Math.min(1,ratio))*43}%`);
+    const clamped = Math.max(0, Math.min(1, ratio));
+    value.parentElement.dataset.ratio = String(clamped);
+    value.parentElement.style.setProperty('--value-position', `${31 + clamped * 43}%`);
     value.style.setProperty('--reading-color',metricColor(key,reading));
     value.textContent = format(reading,key);
   });
@@ -1324,13 +1337,36 @@ function renderHourlyTimeline(panel, h, now, lineObserver) {
   let metric='temperature_2m';
   let count = available[0];
   const rows = panel.querySelector('.hourly-timeline-rows');
-  rows.innerHTML = hourlyRows(h,ids,now);
-  lineObserver.observe(rows);
-  const slots = [...rows.children];
   const scale = panel.querySelector('.hourly-timeline-scale');
+  const container = panel.closest('details');
+  let slots = null;
+  function summarize(values) {
+    const valid = values.slice(0, count).filter(Number.isFinite);
+    if (!valid.length) return '此时段暂无数据';
+    const minimum = Math.min(...valid), maximum = Math.max(...valid);
+    if (minimum === maximum) return format(maximum, metric);
+    return `${format(minimum, metric).split(' ')[0]} – ${format(maximum, metric)}`;
+  }
+  function ensureRows() {
+    if (slots) return;
+    rows.innerHTML = hourlyRows(h,ids,now);
+    lineObserver.observe(rows);
+    slots = [...rows.children];
+  }
   function update() {
+    const values = ids.map(i => valueAt(i,metric));
+    if (container && !container.open && !slots) {
+      scale.textContent = summarize(values);
+      return;
+    }
+    ensureRows();
     slots.forEach((slot,index) => {slot.hidden = index >= count;});
-    scale.textContent = updateHourlyValues(rows,ids.map(i => valueAt(i,metric)),metric,format,count);
+    scale.textContent = updateHourlyValues(rows,values,metric,format,count);
+  }
+  if (container) {
+    container.addEventListener('toggle', () => {
+      if (container.open) update();
+    });
   }
   bindMetricPicker(panel,metric,value=>{metric=value;update();});
   panel.querySelectorAll('[data-count]').forEach(button => button.onclick = () => {
@@ -1601,7 +1637,16 @@ function renderComposite(forecast,location=forecast){
       for (const key of layers) if (!selected.includes(key)) layers.delete(key);
     }
   } catch {}
-  const layerOptions = Object.entries(chartLayers).map(([key,label]) => {
+  const layerPresets = {
+    minimal: ['temperature', 'precipitation', 'clouds', 'daylight'],
+    rain: ['temperature', 'precipitation', 'clouds', 'wind', 'humidity', 'daylight'],
+    all: Object.keys(chartLayers),
+  };
+  const layerOptions = `<div class="layer-presets" role="group" aria-label="快捷图层预设">
+    <button type="button" data-layer-preset="minimal">精简</button>
+    <button type="button" data-layer-preset="rain">降水</button>
+    <button type="button" data-layer-preset="all">全部</button>
+  </div>` + Object.entries(chartLayers).map(([key,label]) => {
     const mark = type => `<i data-mark="${type}" aria-hidden="true"></i>`;
     const content = key === 'precipitation'
       ? `${mark('rain')}雨 ${mark('snow')}雪`
@@ -1696,7 +1741,11 @@ function renderComposite(forecast,location=forecast){
   function paintCursor() {
     const x=selectedHour===null || !mainChart ? -1 : (selectedHour+.5)*mainChart.step-scroll.scrollLeft;
     cursor.hidden=x<0 || x>=scroll.clientWidth;
-    if (!cursor.hidden) cursor.style.transform=`translate3d(${x-.5}px,0,0)`;
+    if (!cursor.hidden) {
+      const bandWidth = Math.max(8, Math.min(34, mainChart.step));
+      cursor.style.setProperty('--cursor-band', `${bandWidth}px`);
+      cursor.style.transform=`translate3d(${x-.5}px,0,0)`;
+    }
   }
   function fitTimelineEdges() {
     paintCursor();
@@ -1717,12 +1766,51 @@ function renderComposite(forecast,location=forecast){
       centerDate(label,left,right);
     }
   }
+  function visibleDomainKey(start, end) {
+    let tMin = Infinity, tMax = -Infinity, pMin = Infinity, pMax = -Infinity;
+    if (layers.has('temperature')) {
+      for (let i = start; i < end; i++) {
+        const v = h.temperature_2m?.[i];
+        if (Number.isFinite(v)) { if (v < tMin) tMin = v; if (v > tMax) tMax = v; }
+      }
+    }
+    if (layers.has('feels')) {
+      for (let i = start; i < end; i++) {
+        const v = h.apparent_temperature?.[i];
+        if (Number.isFinite(v)) { if (v < tMin) tMin = v; if (v > tMax) tMax = v; }
+      }
+    }
+    if (layers.has('pressure')) {
+      for (let i = start; i < end; i++) {
+        const v = h.pressure_msl?.[i];
+        if (Number.isFinite(v)) { if (v < pMin) pMin = v; if (v > pMax) pMax = v; }
+      }
+    }
+    const firstDay = h.time[start]?.slice(0, 10) || '';
+    const lastDay = h.time[Math.max(start, end - 1)]?.slice(0, 10) || '';
+    return [tMin, tMax, pMin, pMax, firstDay, lastDay].join(',');
+  }
+  function updateLegendGradients(start, end) {
+    for (const [key,series] of [['temperature',h.temperature_2m],['feels',h.apparent_temperature]]) {
+      const mark = root.querySelector(`[data-mark="${key}"]`);
+      const visible = (series || []).slice(start, end).filter(Number.isFinite);
+      if (!visible.length) {
+        mark.style.background = '#8295a6';
+        continue;
+      }
+      const min = Math.min(...visible), max = Math.max(...visible);
+      mark.style.background = temperatureGradient(min,max);
+    }
+  }
   function drawMain() {
     const viewport = scroll.clientWidth || root.clientWidth || 700;
     const width = Math.max(viewport, viewport * n / span);
-    const key = [Math.floor(position), Math.ceil(position + span), width, scroll.clientHeight].join('/');
+    const start = Math.max(0, Math.floor(position));
+    const end = Math.min(n, Math.ceil(position + span));
+    const key = [span, width, scroll.clientHeight, visibleDomainKey(start, end)].join('/');
     const left = Math.min(n-span,Math.max(0,position))*width/n;
     if (key === renderedWindow) {
+      updateLegendGradients(start, end);
       fitTimelineEdges();
       fitTemperatureLabels(scroll,mainChart,left);
       return;
@@ -1731,16 +1819,7 @@ function renderComposite(forecast,location=forecast){
     renderedWidth = viewport;
     mainChart = compositeSvg(h, width, false, chartTime(), position, span, daily, layers,moonPeriods,angles,celestialCanvas.astronomy,clouds);
     scroll.innerHTML = mainChart.svg;
-    for (const [key,series] of [['temperature',h.temperature_2m],['feels',h.apparent_temperature]]) {
-      const mark = root.querySelector(`[data-mark="${key}"]`);
-      const visible = (series || []).slice(Math.floor(position),Math.ceil(position+span)).filter(Number.isFinite);
-      if (!visible.length) {
-        mark.style.background = '#8295a6';
-        continue;
-      }
-      const min = Math.min(...visible), max = Math.max(...visible);
-      mark.style.background = temperatureGradient(min,max);
-    }
+    updateLegendGradients(start, end);
     fitDateLabels(scroll);
     fitTimelineEdges();
     fitChartOverlays(scroll);
@@ -2057,11 +2136,36 @@ function renderComposite(forecast,location=forecast){
   for (const event of ['pointerup','pointercancel','lostpointercapture']) {
     mini.addEventListener(event, e => { if (drag?.id === e.pointerId) drag = null; });
   }
-  root.querySelector('.composite-layer-options').addEventListener('change', e => {
+  const layerOptionsEl = root.querySelector('.composite-layer-options');
+  function syncLayerPresetButtons() {
+    for (const btn of layerOptionsEl.querySelectorAll('[data-layer-preset]')) {
+      const preset = layerPresets[btn.dataset.layerPreset];
+      const active = preset.length === layers.size && preset.every(k => layers.has(k));
+      btn.setAttribute('aria-pressed', String(active));
+    }
+  }
+  syncLayerPresetButtons();
+  layerOptionsEl.addEventListener('click', e => {
+    const btn = e.target.closest('[data-layer-preset]');
+    if (!btn) return;
+    const preset = layerPresets[btn.dataset.layerPreset];
+    if (!preset) return;
+    layers.clear();
+    for (const key of preset) layers.add(key);
+    for (const input of layerOptionsEl.querySelectorAll('input[type="checkbox"]')) {
+      input.checked = layers.has(input.value);
+    }
+    try { localStorage.setItem('weather-chart-layers', JSON.stringify({version:2,selected:[...layers]})); } catch {}
+    syncLayerPresetButtons();
+    renderedWindow = '';
+    draw();
+  });
+  layerOptionsEl.addEventListener('change', e => {
     const key = e.target.value;
     if (e.target.checked) layers.add(key);
     else layers.delete(key);
     try { localStorage.setItem('weather-chart-layers', JSON.stringify({version:2,selected:[...layers]})); } catch {}
+    syncLayerPresetButtons();
     renderedWindow = '';
     draw();
   });

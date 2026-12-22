@@ -576,15 +576,25 @@ function updateSky(current, location, forecast) {
     x: Math.random(),
     y: Math.random(),
     z: .25 + Math.random() * .75,
-    tint: starTints[idx % 7 === 0 ? 2 : idx % 5 === 0 ? 3 : idx % 2],
+    tintIdx: idx % 7 === 0 ? 2 : idx % 5 === 0 ? 3 : idx % 2,
     phase: idx * 1.37
   }));
-  const clouds = [
-    cloudBank(Math.max(high, .24 * mid), true, 739),
-    cloudBank(Math.max(low, .77 * mid, cover - high - mid, wet ? .72 : 0), false, 294)
-  ].filter(Boolean);
+  const highAmount = Math.max(high, .24 * mid);
+  const lowAmount = Math.max(low, .77 * mid, cover - high - mid, wet ? .72 : 0);
+  const cloudKey = `${Math.round(highAmount * 50)}/${Math.round(lowAmount * 50)}`;
+  let clouds;
+  if (canvas._cloudCache?.key === cloudKey) {
+    clouds = canvas._cloudCache.clouds;
+  } else {
+    clouds = [
+      cloudBank(highAmount, true, 739),
+      cloudBank(lowAmount, false, 294)
+    ].filter(Boolean);
+    canvas._cloudCache = { key: cloudKey, clouds };
+  }
   let frame, minuteTimer, width, height, last = 0, stopped = false;
   const staticSky = () => motion.matches || (!wet && (!clouds.length || !drift));
+  const frameInterval = () => wet || storm ? 33 : 66;
   const degrees = radians => radians * 180 / Math.PI;
   let astronomy, astronomyMinute, twilight, twilightLayer, palette, waitingForMap = false;
   let dawn, sunProgress;
@@ -646,20 +656,35 @@ function updateSky(current, location, forecast) {
     if (palette.stars > .02) {
       const horizon = Math.min(height * .45, 410);
       const animateTwinkle = !motion.matches && !staticSky();
+      // Batch stars by tint and alpha bucket to avoid hundreds of state changes per frame.
+      const buckets = Array.from({ length: starTints.length * 4 }, () => []);
       for (const star of particles) {
         const extinction = 1 - smoothSkyFade(star.y, .52, 1);
         const twinkle = animateTwinkle ? .88 + .12 * Math.sin(tSec * 1.15 + star.phase) : 1;
         const alpha = palette.stars * star.z * .88 * extinction * twinkle;
         if (alpha < .025) continue;
-        const sx = star.x * width, sy = star.y * horizon;
-        ctx.fillStyle = `rgba(${star.tint},${alpha})`;
-        if (star.z > .72) {
+        const level = Math.min(3, Math.floor(alpha * 4));
+        buckets[star.tintIdx * 4 + level].push(star);
+      }
+      const levelAlpha = [.15, .37, .62, .86];
+      for (let t = 0; t < starTints.length; t++) {
+        for (let lv = 0; lv < 4; lv++) {
+          const group = buckets[t * 4 + lv];
+          if (!group.length) continue;
+          ctx.fillStyle = `rgba(${starTints[t]},${levelAlpha[lv]})`;
           ctx.beginPath();
-          ctx.arc(sx, sy, star.z * .92, 0, Math.PI * 2);
+          for (const star of group) {
+            const sx = star.x * width, sy = star.y * horizon;
+            if (star.z > .72) {
+              const r = star.z * .92;
+              ctx.moveTo(sx + r, sy);
+              ctx.arc(sx, sy, r, 0, Math.PI * 2);
+            } else {
+              const s = star.z * 1.25;
+              ctx.rect(sx, sy, s, s);
+            }
+          }
           ctx.fill();
-        } else {
-          const s = star.z * 1.25;
-          ctx.fillRect(sx, sy, s, s);
         }
       }
     }
@@ -708,23 +733,42 @@ function updateSky(current, location, forecast) {
     if (wet) {
       const count = Math.min(particles.length, Math.ceil((25 + strength * (snow ? 245 : 160)) * width / 425));
       const slant = drift * Math.min(.55, wind * .045);
+      // Batch raindrops and snowflakes into 3 depth buckets to cut per-particle style/stroke calls.
+      const rainBuckets = [[], [], []];
+      const snowBuckets = [[], [], []];
       for (let i = 0; i < count; i++) {
         const p = particles[i];
         const flake = snow && (!rain || p.z < .65);
         const y = (p.y * height + t * (flake ? 32 : 230 + strength * 190) * p.z) % height;
         const dx = y * slant + (flake ? 12 * Math.sin(t + p.y * 40) : 0);
         const x = ((p.x * width + dx) % width + width) % width;
-        if (flake) {
-          ctx.fillStyle = `rgba(247,251,255,${p.z * .85})`;
+        const b = p.z < .5 ? 0 : p.z < .75 ? 1 : 2;
+        if (flake) snowBuckets[b].push(x, y, p.z * 2.45);
+        else rainBuckets[b].push(x, y, (7 + strength * 12) * p.z);
+      }
+      const snowStyles = ['rgba(247,251,255,0.32)', 'rgba(247,251,255,0.54)', 'rgba(247,251,255,0.78)'];
+      const rainStyles = ['rgba(203,233,255,0.18)', 'rgba(203,233,255,0.31)', 'rgba(203,233,255,0.44)'];
+      for (let b = 0; b < 3; b++) {
+        const sb = snowBuckets[b];
+        if (sb.length) {
+          ctx.fillStyle = snowStyles[b];
           ctx.beginPath();
-          ctx.arc(x, y, p.z * 2.45, 0, Math.PI * 2);
+          for (let j = 0; j < sb.length; j += 3) {
+            const x = sb[j], y = sb[j + 1], r = sb[j + 2];
+            ctx.moveTo(x + r, y);
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+          }
           ctx.fill();
-        } else {
-          ctx.strokeStyle = `rgba(203,233,255,${p.z * .48})`;
+        }
+        const rb = rainBuckets[b];
+        if (rb.length) {
+          ctx.strokeStyle = rainStyles[b];
           ctx.beginPath();
-          ctx.moveTo(x, y);
-          const length = (7 + strength * 12) * p.z;
-          ctx.lineTo(x + slant * length, y + length);
+          for (let j = 0; j < rb.length; j += 3) {
+            const x = rb[j], y = rb[j + 1], length = rb[j + 2];
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + slant * length, y + length);
+          }
           ctx.stroke();
         }
       }
@@ -732,7 +776,7 @@ function updateSky(current, location, forecast) {
   }
 
   function animate(time) {
-    if (time - last >= 33) {
+    if (time - last >= frameInterval()) {
       paint(time);
       last = time;
     }

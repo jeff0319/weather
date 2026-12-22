@@ -148,7 +148,7 @@ function skyNoise(seed) {
 function cloudBank(amount, high, seed) {
   if (amount < .02) return null;
   const layer = document.createElement('canvas');
-  const w = layer.width = 640, h = layer.height = 288;
+  const w = layer.width = 480, h = layer.height = 216;
   const ctx = layer.getContext('2d');
   const noise = skyNoise(seed);
   const density = new Float32Array(w * h);
@@ -181,8 +181,8 @@ function cloudBank(amount, high, seed) {
   }
   function light({ rim, shadow }, lightProgress, altitude, haze) {
     // The lit side travels across a bank instead of flipping at noon.
-    const dx = Math.round(8 * (2 * lightProgress - 1));
-    const dy = Math.round(4 - 12 * smoothSkyFade(altitude, -2, 25));
+    const dx = Math.round(6 * (2 * lightProgress - 1));
+    const dy = Math.round(3 - 9 * smoothSkyFade(altitude, -2, 25));
     const contrast = 1 - .57 * smoothSkyFade(amount, .66, 1);
     const alphaMin = threshold - .105;
     const gainAlpha = 255 * (high ? .37 : .66) * (1 - haze * .76) * Math.min(1, amount * 4);

@@ -42,7 +42,11 @@ body {
 
 body[data-sky=fog],
 body[data-sky=snow] {
-  --panel-shade: .45;
+  --panel-shade: .48;
+}
+
+body[data-sky=clear] {
+  --panel-shade: .38;
 }
 
 body[data-sky=snow] {
@@ -316,7 +320,16 @@ main > .toolbar {
   gap: 0;
   padding: calc(16px + env(safe-area-inset-top)) 0 8px;
   color: var(--primary);
-  text-shadow: 0 0 1.5px #0c21397a;
+  text-shadow: 0 1px 3px #091a2e8c;
+}
+
+.hero::before {
+  content: '';
+  position: absolute;
+  inset: 0 -14px -6px;
+  z-index: -2;
+  pointer-events: none;
+  background: radial-gradient(ellipse 92% 76% at 50% 44%, rgba(8, 22, 39, calc(var(--sky-day) * .28)), transparent 78%);
 }
 
 .hero p {
@@ -507,6 +520,28 @@ main > .toolbar {
   content: '·';
   margin-right: 5px;
   color: var(--caption);
+}
+
+.hero #feels .wind-unit-toggle {
+  display: inline;
+  padding: 1px 5px;
+  margin: -1px -5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  text-decoration: underline dotted #bcd7ee55;
+  text-underline-offset: 3px;
+  transition: background .18s ease, color .18s ease;
+}
+
+.hero #feels .wind-unit-toggle:hover {
+  background: #cde7ff1c;
+  color: var(--primary);
+  filter: none;
 }
 
 .hero #today-stats {
@@ -1037,6 +1072,40 @@ main > .toolbar {
   font-size: 12px;
 }
 
+.composite-layer-options .layer-presets {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-bottom: 6px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid #cde6ff1c;
+}
+
+.composite-layer-options .layer-presets button {
+  padding: 4px 6px;
+  min-height: 26px;
+  border-radius: 7px;
+  background: #cce7ff12;
+  color: var(--secondary);
+  font-size: 11px;
+  font-weight: 500;
+  transition: background .16s ease, color .16s ease;
+}
+
+.composite-layer-options .layer-presets button:hover {
+  background: #cce7ff24;
+  color: var(--primary);
+  filter: none;
+}
+
+.composite-layer-options .layer-presets button[aria-pressed=true] {
+  background: var(--selected);
+  color: var(--primary);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px #bce4ff42;
+}
+
 .composite-layer-options label {
   display: flex;
   align-items: center;
@@ -1205,6 +1274,18 @@ main > .toolbar {
   pointer-events: none;
   background: repeating-linear-gradient(to bottom, #ffffffa6 0 3px, transparent 3px 8px);
   will-change: transform;
+}
+
+.composite-chart-frame [data-hour-cursor]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: var(--cursor-band, 16px);
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, #b8e3ff08, #b8e3ff16 32%, #b8e3ff14 78%, transparent);
+  pointer-events: none;
 }
 
 .composite-chart-frame + .composite-mini {
@@ -1561,11 +1642,23 @@ main > .toolbar {
   align-items: center;
   gap: 5px;
   min-height: 45px;
-  padding: 6px 3px;
+  padding: 6px 5px;
+  border-radius: 9px;
   color: var(--primary);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  transition: background .16s ease;
+}
+
+@media (hover: hover) {
+  .week-day summary:hover {
+    background: #cde7ff0f;
+  }
+  .composite .day-actions > details > summary:hover {
+    background: #cde7ff0c;
+    border-radius: 12px;
+  }
 }
 
 .week-day summary::-webkit-details-marker {
@@ -1692,6 +1785,34 @@ main > .toolbar {
 .hourly-timeline-rows {
   max-height: min(62vh, 480px);
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #a8cde842 transparent;
+}
+
+.hourly-timeline-rows::-webkit-scrollbar,
+.metric-options::-webkit-scrollbar,
+.composite .composite-hour-card::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.hourly-timeline-rows::-webkit-scrollbar-track,
+.metric-options::-webkit-scrollbar-track,
+.composite .composite-hour-card::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.hourly-timeline-rows::-webkit-scrollbar-thumb,
+.metric-options::-webkit-scrollbar-thumb,
+.composite .composite-hour-card::-webkit-scrollbar-thumb {
+  background: #a8cde83d;
+  border-radius: 999px;
+}
+
+.hourly-timeline-rows::-webkit-scrollbar-thumb:hover,
+.metric-options::-webkit-scrollbar-thumb:hover,
+.composite .composite-hour-card::-webkit-scrollbar-thumb:hover {
+  background: #b8dcfa66;
 }
 
 .hourly-timeline-slot {
@@ -1745,7 +1866,15 @@ main > .toolbar {
   min-height: 31px;
   gap: 6px;
   padding: 5px 7px 5px 24px;
+  border-radius: 7px;
   font-size: 12px;
+  transition: background .14s ease;
+}
+
+@media (hover: hover) {
+  .hourly-timeline-row:hover {
+    background: #cde7ff0d;
+  }
 }
 
 .hourly-timeline-row time,
@@ -1801,8 +1930,12 @@ main > .toolbar {
   left: var(--line-start, 0px);
   width: max(0px, calc(var(--badge-center) - var(--badge-half) - 10px - var(--line-start, 0px)));
   height: 1px;
-  background: #d3eaff2a;
-  transition: width var(--reading-motion);
+  background: linear-gradient(90deg, #d3eaff18, #d3eaff38);
+  transition: left var(--reading-motion), width var(--reading-motion);
+}
+
+.hourly-timeline-track.is-continued::before {
+  background: linear-gradient(90deg, transparent, #d3eaff22 14%, #d3eaff38);
 }
 
 .hourly-timeline-track b {
@@ -1811,13 +1944,20 @@ main > .toolbar {
   left: var(--badge-center);
   transform: translate(-50%, -50%);
   width: max-content;
-  padding: 0 6px;
+  padding: 0 7px;
   text-align: center;
   font-weight: 550;
-  background: #bddfff0f;
+  background: #bddfff12;
+  box-shadow: inset 0 0 0 1px #d6ecff12;
   border-radius: 999px;
   color: var(--reading-color, inherit);
-  transition: left var(--reading-motion), color 250ms;
+  transition: left var(--reading-motion), color 250ms, background .16s ease;
+}
+
+@media (hover: hover) {
+  .hourly-timeline-row:hover .hourly-timeline-track b {
+    background: #c8e7ff22;
+  }
 }
 
 @media (max-width: 365px) {
@@ -1982,7 +2122,7 @@ main footer {
   align-items: baseline;
   gap: 4px 16px;
   margin: 0;
-  padding: 6px 2px calc(76px + env(safe-area-inset-bottom));
+  padding: 12px 2px calc(88px + env(safe-area-inset-bottom));
   font-size: 10.5px;
   line-height: 1.75;
   color: var(--caption);

@@ -365,7 +365,18 @@ function render() {
   const s1 = document.createElement('span');
   s1.textContent = `体感 ${fmt(c.apparent_temperature, 0, '°')}`;
   const s2 = document.createElement('span');
-  s2.textContent = `风速 ${fmt(windVal, 1, ' ' + windUnit)}`;
+  const windBtn = document.createElement('button');
+  windBtn.type = 'button';
+  windBtn.className = 'wind-unit-toggle';
+  windBtn.textContent = `风速 ${fmt(windVal, 1, ' ' + windUnit)}`;
+  windBtn.title = `点击切换风速单位（当前 ${windUnit}）`;
+  windBtn.setAttribute('aria-label', `风速 ${fmt(windVal, 1, ' ' + windUnit)}，点击切换单位`);
+  windBtn.onclick = () => {
+    windUnit = windUnit === 'm/s' ? 'km/h' : 'm/s';
+    try { localStorage.setItem('weather-wind-unit', windUnit); } catch {}
+    render();
+  };
+  s2.append(windBtn);
   feelsEl.replaceChildren(s1, s2);
 
   const hour = Math.max(0, (nextHour < 0 ? data.hourly.time.length : nextHour) - 1);
