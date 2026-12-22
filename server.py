@@ -1,11 +1,15 @@
 """Dependency-free weather server with bounded upstream caches."""
 import cnemc
+import datetime
+import email.utils
+import gzip
 import json
 import math
 import os
 import time
 import threading
-from decimal import Decimal, ROUND_HALF_EVEN, ROUND_CEILING
+from decimal import Decimal, ROUND_HALF_EVEN
+from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from http.client import HTTPException
 from urllib.parse import urlsplit, parse_qs, urlencode
@@ -14,6 +18,7 @@ from urllib.error import URLError
 
 ROOT = os.path.join(os.path.dirname(__file__), 'public')
 CACHE = {}
+STATIC_GZIP_CACHE = {}
 LOCK = threading.Lock()
 REVERSE_LOCK = threading.Lock()
 REVERSE_LAST = 0.0
@@ -31,7 +36,12 @@ CN_BREAKPOINTS = {
     'carbon_monoxide': (0, 5, 10, 35, 60, 90, 120, 150),
     'ozone': (0, 160, 200, 300, 400, 800, 1000, 1200),
 }
+CN_SCALED_BREAKPOINTS = {
+    key: tuple(p * 10 for p in pts) if key == 'carbon_monoxide' else pts
+    for key, pts in CN_BREAKPOINTS.items()
+}
 CN_INDEX = (0, 50, 100, 150, 200, 300, 400, 500)
+GZIP_EXTENSIONS = ('.html', '.css', '.js', '.svg', '.json', '.txt')
 
 
 class AddressServiceError(Exception):
@@ -48,32 +58,40 @@ def amap_key():
 def cn_iaqi(key, value):
     if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value) or value < 0:
         return None
-    concentration = Decimal(str(value))
     if key == 'carbon_monoxide':
-        concentration = (concentration / 1000).quantize(Decimal('0.1'), rounding=ROUND_HALF_EVEN)
+        c = int((Decimal(str(value)) / 100).to_integral_value(rounding=ROUND_HALF_EVEN)) if isinstance(value, float) else round(Decimal(value) / 100)
     else:
-        concentration = concentration.quantize(Decimal('1'), rounding=ROUND_HALF_EVEN)
-    points = CN_BREAKPOINTS[key]
-    if concentration >= points[-1]:
+        c = int(Decimal(str(value)).to_integral_value(rounding=ROUND_HALF_EVEN)) if isinstance(value, float) else value
+    points = CN_SCALED_BREAKPOINTS[key]
+    if c >= points[-1]:
         return CN_INDEX[len(points) - 1]
     for i in range(1, len(points)):
-        if concentration <= points[i]:
-            result = (concentration - points[i - 1]) * (CN_INDEX[i] - CN_INDEX[i - 1]) / (points[i] - points[i - 1]) + CN_INDEX[i - 1]
-            return int(result.to_integral_value(rounding=ROUND_CEILING))
+        hi = points[i]
+        if c <= hi:
+            lo = points[i - 1]
+            return CN_INDEX[i - 1] + -(-((c - lo) * (CN_INDEX[i] - CN_INDEX[i - 1])) // (hi - lo))
+
+
+def _combine_iaqi(indices):
+    valid = [value for value in indices if value is not None]
+    if not valid or (len(valid) < len(AIR_POLLUTANTS) and max(valid) <= 100):
+        return None
+    return max(1, min(500, max(valid)))
 
 
 def cn_aqi(values):
-    indices = [cn_iaqi(key, values.get(key)) for key in AIR_POLLUTANTS]
-    valid = [value for value in indices if value is not None]
-    if not valid or (len(valid) < len(indices) and max(valid) <= 100):
-        return None
-    return max(1, min(500, max(valid)))
+    return _combine_iaqi([cn_iaqi(key, values.get(key)) for key in AIR_POLLUTANTS])
 
 
 def add_cn_aqi(data):
     result = dict(data)
     hourly = dict(data.get('hourly', {}))
-    hourly['cn_aqi'] = [cn_aqi({key: hourly.get(key, [])[i] if i < len(hourly.get(key, [])) else None for key in AIR_POLLUTANTS}) for i in range(len(hourly.get('time', [])))]
+    n = len(hourly.get('time', ()))
+    iaqi_cols = [
+        [cn_iaqi(key, col[i]) if i < len(col) else None for i in range(n)]
+        for key, col in ((k, hourly.get(k, ())) for k in AIR_POLLUTANTS)
+    ]
+    hourly['cn_aqi'] = [_combine_iaqi(row) for row in zip(*iaqi_cols)] if n else []
     result['hourly'] = hourly
     result['current'] = dict(data.get('current', {}))
     result['current']['cn_aqi'] = cn_aqi(result['current'])
@@ -106,7 +124,10 @@ def cached_fetch(url, reverse=False, *, ttl=600, timeout=20):
     def cached():
         with LOCK:
             item = CACHE.get(url)
-        return item[1] if item and time.monotonic() - item[0] < ttl else None
+            if item and time.monotonic() - item[0] < ttl:
+                CACHE[url] = CACHE.pop(url)
+                return item[1]
+        return None
     result = cached()
     if result is not None:
         return result
@@ -117,10 +138,13 @@ def cached_fetch(url, reverse=False, *, ttl=600, timeout=20):
             code = data.get('infocode')
             message = {'10001': '高德 Key 无效，请检查 Web 服务 API Key', '10003': '高德接口调用额度已用完', '10004': '高德接口调用过于频繁，请稍后重试', '10005': '高德 Key 的 IP 白名单限制了当前服务器', '10009': '高德 Key 的服务类型不匹配，请使用 Web 服务 API Key'}.get(code, '高德地址服务请求失败，请检查 Key、权限及配额')
             raise AddressServiceError(message)
+        now_mono = time.monotonic()
         with LOCK:
+            CACHE.pop(url, None)
             if len(CACHE) >= 256:
-                CACHE.pop(next(iter(CACHE)))
-            CACHE[url] = (time.monotonic(), data)
+                expired = next((k for k, (t, _) in CACHE.items() if now_mono - t >= 86400), None)
+                CACHE.pop(expired if expired is not None else next(iter(CACHE)))
+            CACHE[url] = (now_mono, data)
         return data
     if not reverse:
         try:
@@ -249,10 +273,82 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=ROOT, **kwargs)
 
+    def accepts_gzip(self):
+        return 'gzip' in self.headers.get('Accept-Encoding', '').lower()
+
+    def end_headers(self):
+        parsed = urlsplit(self.path)
+        if not parsed.path.startswith('/api/'):
+            if parsed.query.startswith('v=') or parsed.path.startswith('/vendor/'):
+                self.send_header('Cache-Control', 'public, max-age=31536000, immutable')
+            else:
+                self.send_header('Cache-Control', 'public, max-age=300')
+        super().end_headers()
+
+    def serve_static_gzip(self):
+        if not self.accepts_gzip() or 'Range' in self.headers:
+            return False
+        path = self.translate_path(self.path)
+        if os.path.isdir(path):
+            index = os.path.join(path, 'index.html')
+            if not os.path.isfile(index):
+                return False
+            path = index
+        if not path.endswith(GZIP_EXTENSIONS) or not os.path.isfile(path):
+            return False
+        try:
+            st = os.stat(path)
+        except OSError:
+            return False
+        ims = self.headers.get('If-Modified-Since')
+        if ims:
+            try:
+                ims_dt = email.utils.parsedate_to_datetime(ims)
+                if ims_dt.tzinfo is None:
+                    ims_dt = ims_dt.replace(tzinfo=datetime.timezone.utc)
+                file_dt = datetime.datetime.fromtimestamp(int(st.st_mtime), datetime.timezone.utc)
+                if file_dt <= ims_dt:
+                    self.send_response(HTTPStatus.NOT_MODIFIED)
+                    self.end_headers()
+                    return True
+            except (TypeError, ValueError, OverflowError):
+                pass
+        try:
+            key = (path, st.st_mtime_ns, st.st_size)
+            with LOCK:
+                body = STATIC_GZIP_CACHE.get(key)
+            if body is None:
+                with open(path, 'rb') as f:
+                    raw = f.read()
+                body = gzip.compress(raw, compresslevel=6)
+                with LOCK:
+                    if len(STATIC_GZIP_CACHE) >= 64:
+                        STATIC_GZIP_CACHE.clear()
+                    STATIC_GZIP_CACHE[key] = body
+        except OSError:
+            return False
+        try:
+            self.send_response(HTTPStatus.OK)
+            self.send_header('Content-Type', self.guess_type(path))
+            self.send_header('Content-Encoding', 'gzip')
+            self.send_header('Vary', 'Accept-Encoding')
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Last-Modified', self.date_time_string(st.st_mtime))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        return True
+
     def do_GET(self):
         parsed = urlsplit(self.path)
         if not parsed.path.startswith('/api/'):
-            return super().do_GET()
+            if self.serve_static_gzip():
+                return
+            try:
+                return super().do_GET()
+            except (BrokenPipeError, ConnectionResetError):
+                return
         try:
             query = parse_qs(parsed.query)
             url = upstream_url(parsed.path, query)
@@ -262,24 +358,38 @@ class Handler(SimpleHTTPRequestHandler):
             return self.respond(400, {'error': '城市名或经纬度无效'})
         try:
             if parsed.path == '/api/air':
-                return self.respond(200, air_quality(query, url))
-            data = cached_fetch(url, reverse=parsed.path == '/api/reverse')
-            if parsed.path == '/api/search':
-                data = search_fields(data)
-            self.respond(200, amap_reverse(data) if parsed.path == '/api/reverse' else data)
+                payload = air_quality(query, url)
+            else:
+                data = cached_fetch(url, reverse=parsed.path == '/api/reverse')
+                if parsed.path == '/api/search':
+                    payload = search_fields(data)
+                elif parsed.path == '/api/reverse':
+                    payload = amap_reverse(data)
+                else:
+                    payload = data
         except AddressServiceError as error:
-            self.respond(503, {'error': str(error)})
+            return self.respond(503, {'error': str(error)})
         except (URLError, TimeoutError, OSError, HTTPException, ValueError):
-            self.respond(502, {'error': '天气服务暂时不可用，请稍后重试'})
+            return self.respond(502, {'error': '天气服务暂时不可用，请稍后重试'})
+        self.respond(200, payload)
 
     def respond(self, status, data):
         body = json.dumps(data, ensure_ascii=False).encode()
-        self.send_response(status)
-        self.send_header('Content-Type', 'application/json; charset=utf-8')
-        self.send_header('Content-Length', str(len(body)))
-        self.send_header('Cache-Control', 'no-store')
-        self.end_headers()
-        self.wfile.write(body)
+        compressed = len(body) > 512 and self.accepts_gzip()
+        if compressed:
+            body = gzip.compress(body, compresslevel=5)
+        try:
+            self.send_response(status)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            if compressed:
+                self.send_header('Content-Encoding', 'gzip')
+                self.send_header('Vary', 'Accept-Encoding')
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
 
 if __name__ == '__main__':

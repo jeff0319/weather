@@ -1,15 +1,15 @@
 // Adapted from r-ayin/sunset-prediction v2.0 (MIT); see vendor/sunset-prediction-LICENSE.txt.
 function twilightQuality(hourly, eventTime) {
-  const index = hourly.time.findIndex(time => time.slice(0,13) === eventTime.slice(0,13));
+  const index = hourly.time.findIndex(time => time.slice(0, 13) === eventTime.slice(0, 13));
   if (index < 0) return null;
   const average = key => {
-    const values = (hourly[key] || []).slice(Math.max(0,index-1),index+3).filter(Number.isFinite);
-    return values.length ? values.reduce((sum,value)=>sum+value,0)/values.length : null;
+    const values = (hourly[key] || []).slice(Math.max(0, index - 1), index + 3).filter(Number.isFinite);
+    return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
   };
-  const low=average('cloud_cover_low'), mid=average('cloud_cover_mid'), high=average('cloud_cover_high');
-  const total=average('cloud_cover'), humidity=average('relative_humidity_2m');
-  const visibility=average('visibility'), rain=average('precipitation_probability');
-  if ([low,mid,high,total,humidity,visibility,rain].some(value => value === null)) return null;
+  const low = average('cloud_cover_low'), mid = average('cloud_cover_mid'), high = average('cloud_cover_high');
+  const total = average('cloud_cover'), humidity = average('relative_humidity_2m');
+  const visibility = average('visibility'), rain = average('precipitation_probability');
+  if ([low, mid, high, total, humidity, visibility, rain].some(value => value === null)) return null;
   const highDominant = high >= 30 && low < 40 && total <= 80;
   const lowDominant = low >= 20 && low <= 55 && high < 40 && total <= 80;
   let score = 0;
@@ -27,16 +27,16 @@ function twilightQuality(hourly, eventTime) {
   else score += .04;
   if (rain > 50) score -= .15;
   else if (rain > 25) score -= .08;
-  if (total > 75) score -= .08*(total-75)/25;
+  if (total > 75) score -= .08 * (total - 75) / 25;
   else if (total >= 15 && total <= 60) score += .05;
-  return Math.max(0,Math.min(1,Math.round(score*100)/100));
+  return Math.max(0, Math.min(1, Math.round(score * 100) / 100));
 }
 
 // Observer-relative positions. The visible horizon is the upper limb, with
 // standard atmospheric refraction, as in Astronomy.SearchRiseSet.
 function skyPosition(date, observer, body) {
   const eq = Astronomy.Equator(body, date, observer, true, true);
-  const {azimuth, altitude} = Astronomy.Horizon(date, observer, eq.ra, eq.dec);
+  const { azimuth, altitude } = Astronomy.Horizon(date, observer, eq.ra, eq.dec);
   const distance = eq.dist * Astronomy.KM_PER_AU;
   const angularRadius = Math.asin((body === 'Sun' ? 695700 : 1738.1) / distance);
   const rad = Math.PI / 180;
@@ -44,215 +44,256 @@ function skyPosition(date, observer, body) {
     azimuth: (azimuth - 180) * rad,
     airlessAltitude: altitude * rad,
     altitude: (altitude + Astronomy.Refraction('normal', altitude)) * rad,
-    clearance: (altitude + 34/60) * rad + angularRadius,
+    clearance: (altitude + 34 / 60) * rad + angularRadius,
     angularRadius, distance
   };
 }
+
+const passageCache = new Map();
 
 // Follow the current passage above the horizon, including a Moon that rose yesterday.
 function skyPassage(now, latitude, longitude, day) {
   const observer = new Astronomy.Observer(latitude, longitude, 0);
   const body = day ? 'Sun' : 'Moon';
   const altitude = t => skyPosition(new Date(t), observer, body).clearance;
-  const time=now.getTime(), start=altitude(time);
-  if (!(start>0)) return null;
-  const step=10*60000;
-  function side(direction) {
-    const samples=[];
-    const event = Astronomy.SearchRiseSet(body, observer, -direction, now, direction*26/24);
-    const limit = event ? +event.date : time + direction*26*3600000;
-    for (let t=time+direction*step; direction*(limit-t)>0; t+=direction*step) {
-      samples.push({time:t,altitude:Math.max(0,altitude(t))});
+  const time = now.getTime(), start = altitude(time);
+  if (!(start > 0)) return null;
+
+  const cacheKey = `${latitude},${longitude},${body}`;
+  let arc = passageCache.get(cacheKey);
+
+  if (!arc || time < arc.rise || time > arc.set) {
+    const step = 10 * 60000;
+    function side(direction) {
+      const samples = [];
+      const event = Astronomy.SearchRiseSet(body, observer, -direction, now, direction * 26 / 24);
+      const limit = event ? +event.date : time + direction * 26 * 3600000;
+      for (let t = time + direction * step; direction * (limit - t) > 0; t += direction * step) {
+        samples.push({ time: t, altitude: Math.max(0, altitude(t)) });
+      }
+      if (event) samples.push({ time: limit, altitude: 0 });
+      return samples;
     }
-    if (event) samples.push({time:limit,altitude:0});
-    return samples;
+    const past = side(-1), future = side(1);
+    // At high latitudes the body may never set. Bound that arc by its lower
+    // culminations instead of inventing horizon crossings or dropping the track.
+    for (const branch of [past, future]) {
+      if (!branch.length || branch.at(-1).altitude === 0) continue;
+      const low = branch.findIndex((p, i) => p.altitude <= (i ? branch[i - 1].altitude : start) &&
+        p.altitude <= (branch[i + 1]?.altitude ?? Infinity));
+      if (low >= 0) branch.length = low + 1;
+    }
+    const rise = past.length ? past.at(-1).time : time;
+    const set = future.length ? future.at(-1).time : time;
+    const span = Math.max(1, set - rise);
+    const grid = [...past.reverse(), ...future].map(p => ({
+      ...p,
+      progress: set > rise ? (p.time - rise) / span : .5
+    }));
+    arc = { rise, set, span, grid };
+    if (passageCache.size >= 16) passageCache.clear();
+    passageCache.set(cacheKey, arc);
   }
-  const past=side(-1), future=side(1);
-  // At high latitudes the body may never set. Bound that arc by its lower
-  // culminations instead of inventing horizon crossings or dropping the track.
-  for (const side of [past,future]) {
-    if (side.at(-1).altitude===0) continue;
-    const low=side.findIndex((p,i)=>p.altitude<=(i ? side[i-1].altitude : start) &&
-      p.altitude<=side[i+1]?.altitude);
-    if (low>=0) side.length=low+1;
+
+  const { rise, set, span, grid } = arc;
+  const progress = set > rise ? Math.max(0, Math.min(1, (time - rise) / span)) : .5;
+  const currentSample = { time, altitude: start, progress };
+  const split = grid.findIndex(p => p.time >= time);
+  if (split < 0) {
+    return { index: grid.length, samples: [...grid, currentSample] };
   }
-  const rise=past.at(-1).time, set=future.at(-1).time;
-  const samples=[...past.reverse(),{time,altitude:start},...future];
-  return {index:past.length,samples:samples.map(p=>({...p,progress:(p.time-rise)/(set-rise)}))};
+  const nearPrev = split > 0 && time - grid[split - 1].time < 30000;
+  const nearNext = grid[split].time - time < 30000;
+  const before = nearPrev ? grid.slice(0, split - 1) : grid.slice(0, split);
+  const after = nearNext ? grid.slice(split + 1) : grid.slice(split);
+  return { index: before.length, samples: [...before, currentSample, ...after] };
 }
 
 // The Moon is projected against the zenith, the Sun against local noon.
-const lunarTrackRatio=.74;
-function skyElevation(altitude,peak) {
-  return Math.max(0,Math.min(1,Math.sin(altitude)/Math.max(.01,Math.sin(peak))));
+const lunarTrackRatio = .74;
+function skyElevation(altitude, peak) {
+  return Math.max(0, Math.min(1, Math.sin(altitude) / Math.max(.01, Math.sin(peak))));
 }
 
-const trackX=progress=>.20+.72*progress;
+const trackX = progress => .20 + .72 * progress;
 
 function skyPoint(body, peak, width, height, top) {
-  const altitude=skyElevation(body.altitude,peak);
-  const horizon=height-21;
-  return {x:width*trackX(body.progress),y:horizon-(horizon-top)*altitude};
+  const altitude = skyElevation(body.altitude, peak);
+  const horizon = height - 21;
+  return { x: width * trackX(body.progress), y: horizon - (horizon - top) * altitude };
 }
 
 // Both renderers start with a right-lit disc in screen coordinates (y down).
 // Project the Sun onto the local sky plane at the Moon, then turn the lit limb toward it.
-function lunarAppearance(now,latitude,longitude) {
-  const observer = new Astronomy.Observer(latitude,longitude,0);
-  const sun = skyPosition(now,observer,'Sun');
-  const moon = skyPosition(now,observer,'Moon');
+function lunarAppearance(now, latitude, longitude) {
+  const observer = new Astronomy.Observer(latitude, longitude, 0);
+  const sun = skyPosition(now, observer, 'Sun');
+  const moon = skyPosition(now, observer, 'Moon');
   // Project the actual light direction before atmospheric refraction. In particular,
   // refraction of a below-horizon Sun must not rotate the Moon's bright limb.
-  const s=sun.airlessAltitude, m=moon.airlessAltitude;
-  const delta=sun.azimuth-moon.azimuth;
-  const across=Math.cos(s)*Math.sin(delta);
-  const up=Math.sin(s)*Math.cos(m)-Math.cos(s)*Math.sin(m)*Math.cos(delta);
-  const along=Math.sin(s)*Math.sin(m)+Math.cos(s)*Math.cos(m)*Math.cos(delta);
+  const s = sun.airlessAltitude, m = moon.airlessAltitude;
+  const delta = sun.azimuth - moon.azimuth;
+  const across = Math.cos(s) * Math.sin(delta);
+  const up = Math.sin(s) * Math.cos(m) - Math.cos(s) * Math.sin(m) * Math.cos(delta);
+  const along = Math.sin(s) * Math.sin(m) + Math.cos(s) * Math.cos(m) * Math.cos(delta);
   // Moon-to-Sun component toward the observer, in units of observer-to-Sun distance.
-  const toward=moon.distance/sun.distance-along;
+  const toward = moon.distance / sun.distance - along;
   const illumination = {
-    phase: Astronomy.MoonPhase(now)/360,
-    fraction: (1+toward/Math.hypot(across,up,toward))/2
+    phase: Astronomy.MoonPhase(now) / 360,
+    fraction: (1 + toward / Math.hypot(across, up, toward)) / 2
   };
-  const rotation=Math.atan2(-up,across);
-  return {sun,moon,illumination,rotation};
+  const rotation = Math.atan2(-up, across);
+  return { sun, moon, illumination, rotation };
 }
 
-function solarCulmination(now,observer) {
-  const noon=Astronomy.SearchHourAngle('Sun',observer,0,new Date(+now-12*3600000)).time.date;
-  return {noon,peak:skyPosition(noon,observer,'Sun').clearance};
+let culminationCache = null;
+function solarCulmination(now, observer) {
+  const stamp = +now;
+  if (culminationCache &&
+      culminationCache.lat === observer.latitude &&
+      culminationCache.lon === observer.longitude &&
+      Math.abs(stamp - +culminationCache.noon) < 11.5 * 3600000) {
+    return { noon: culminationCache.noon, peak: culminationCache.peak };
+  }
+  const noon = Astronomy.SearchHourAngle('Sun', observer, 0, new Date(stamp - 12 * 3600000)).time.date;
+  const peak = skyPosition(noon, observer, 'Sun').clearance;
+  culminationCache = { lat: observer.latitude, lon: observer.longitude, noon, peak };
+  return { noon, peak };
 }
 
-function skyBodies(now,latitude,longitude) {
-  const appearance=lunarAppearance(now,latitude,longitude);
-  const observer = new Astronomy.Observer(latitude,longitude,0);
-  const {noon,peak}=solarCulmination(now,observer);
-  const solar = skyPassage(now,latitude,longitude,true);
-  const lunar = skyPassage(now,latitude,longitude,false);
-  const view=lunar ? lunarView(now,observer,appearance.moon) : null;
-  return {now,...appearance,noon,peak,solar,lunar,view};
+function skyBodies(now, latitude, longitude) {
+  const appearance = lunarAppearance(now, latitude, longitude);
+  const observer = new Astronomy.Observer(latitude, longitude, 0);
+  const { noon, peak } = solarCulmination(now, observer);
+  const solar = skyPassage(now, latitude, longitude, true);
+  const lunar = skyPassage(now, latitude, longitude, false);
+  const view = lunar ? lunarView(now, observer, appearance.moon) : null;
+  return { now, ...appearance, noon, peak, solar, lunar, view };
 }
 
 // Magnify both apparent radii equally so a crescent remains legible on a phone.
-function skyRadii({sun,moon},width) {
-  const scale=Math.max(10,Math.min(13.8,width*.034))/.00465;
-  return {solar:scale*sun.angularRadius,lunar:scale*moon.angularRadius};
+function skyRadii({ sun, moon }, width) {
+  const scale = Math.max(10, Math.min(13.8, width * .034)) / .00465;
+  return { solar: scale * sun.angularRadius, lunar: scale * moon.angularRadius };
 }
 
 // A small perceptual enlargement near the horizon, separate from the physical
 // angular radius. The horizon is 21 px above a 5 px canvas fade.
-function skyDiscRadius(radius,altitude) {
-  const low=Math.min(16,radius*1.15);
-  return low+(radius-low)*smoothSkyFade(altitude,0,Math.PI/6);
+function skyDiscRadius(radius, altitude) {
+  const low = Math.min(16, radius * 1.15);
+  return low + (radius - low) * smoothSkyFade(altitude, 0, Math.PI / 6);
 }
 
-function skyLayout(astronomy,width,height,clarity=1,visibility=24000,sunlight=clarity) {
-  const radii=skyRadii(astronomy,width);
-  const bodies=[];
-  for (const key of ['solar','lunar']) {
-    const passage=astronomy[key];
+function skyLayout(astronomy, width, height, clarity = 1, visibility = 24000, sunlight = clarity) {
+  const radii = skyRadii(astronomy, width);
+  const bodies = [];
+  for (const key of ['solar', 'lunar']) {
+    const passage = astronomy[key];
     if (!passage) continue;
-    const solar=key==='solar';
-    const radius=skyDiscRadius(radii[key],(solar ? astronomy.sun : astronomy.moon).altitude);
-    const peak=solar ? astronomy.peak : Math.PI/2;
+    const solar = key === 'solar';
+    const radius = skyDiscRadius(radii[key], (solar ? astronomy.sun : astronomy.moon).altitude);
+    const peak = solar ? astronomy.peak : Math.PI / 2;
     // Reserve a little space between the two arcs near the zenith.
-    const horizon=height-21;
-    const top=solar ? 28 : horizon-(horizon-28)*lunarTrackRatio;
-    const center=skyPoint(passage.samples[passage.index],peak,width,height,top);
-    const light=skyLight(astronomy,solar,solar ? sunlight : clarity,visibility);
-    bodies.push({solar,passage,peak,top,center,radius,light});
+    const horizon = height - 21;
+    const top = solar ? 28 : horizon - (horizon - 28) * lunarTrackRatio;
+    const center = skyPoint(passage.samples[passage.index], peak, width, height, top);
+    const light = skyLight(astronomy, solar, solar ? sunlight : clarity, visibility);
+    bodies.push({ solar, passage, peak, top, center, radius, light });
   }
   return bodies;
 }
 
-function drawSkyTrack(ctx,passage,peak,width,height,top,day) {
-  const {samples,index}=passage;
-  const points=samples.map(sample=>skyPoint(sample,peak,width,height,top));
-  const center=points[index];
+function drawSkyTrack(ctx, passage, peak, width, height, top, day) {
+  const { samples, index } = passage;
+  if (samples.length < 2) return;
+  const points = samples.map(sample => skyPoint(sample, peak, width, height, top));
+  const x0 = points[0].x, x1 = points.at(-1).x;
+  if (!Number.isFinite(x0) || !Number.isFinite(x1) || Math.abs(x1 - x0) < .5) return;
+  const center = points[index];
   ctx.save();
-  const color=day ? '#ffdf91' : '#b9e4ff';
-  const fade=ctx.createLinearGradient(points[0].x,0,points.at(-1).x,0);
-  fade.addColorStop(0,color+'00');
-  fade.addColorStop(.09,color);
-  fade.addColorStop(.91,color);
-  fade.addColorStop(1,color+'00');
-  ctx.strokeStyle=fade;
-  ctx.lineWidth=1;
-  ctx.lineCap=ctx.lineJoin='round';
-  const opacity=ctx.globalAlpha;
-  for (const future of [false,true]) {
-    ctx.globalAlpha=opacity*(future ? .48 : .61);
-    ctx.setLineDash(future ? [.8,4] : []);
+  const color = day ? '#ffdf91' : '#b9e4ff';
+  const fade = ctx.createLinearGradient(x0, 0, x1, 0);
+  fade.addColorStop(0, color + '00');
+  fade.addColorStop(.09, color);
+  fade.addColorStop(.91, color);
+  fade.addColorStop(1, color + '00');
+  ctx.strokeStyle = fade;
+  ctx.lineWidth = 1;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  const opacity = ctx.globalAlpha;
+  for (const future of [false, true]) {
+    ctx.globalAlpha = opacity * (future ? .48 : .61);
+    ctx.setLineDash(future ? [.8, 4] : []);
     ctx.beginPath();
-    ctx.moveTo(center.x,center.y);
-    const step=future ? 1 : -1;
-    for (let i=index+step;points[i];i+=step) ctx.lineTo(points[i].x,points[i].y);
+    ctx.moveTo(center.x, center.y);
+    const step = future ? 1 : -1;
+    for (let i = index + step; points[i]; i += step) ctx.lineTo(points[i].x, points[i].y);
     ctx.stroke();
   }
   ctx.restore();
 }
 
-function drawSkyTracks(ctx,bodies,width,height) {
-  for (const {passage,peak,top,solar} of bodies) {
-    drawSkyTrack(ctx,passage,peak,width,height,top,solar);
+function drawSkyTracks(ctx, bodies, width, height) {
+  for (const { passage, peak, top, solar } of bodies) {
+    drawSkyTrack(ctx, passage, peak, width, height, top, solar);
   }
   // Only erase the track under a visible disc.
   ctx.save();
-  ctx.globalCompositeOperation='destination-out';
-  for (const {center,radius,light} of bodies) {
+  ctx.globalCompositeOperation = 'destination-out';
+  for (const { center, radius, light } of bodies) {
     if (!light.opacity) continue;
-    ctx.globalAlpha=light.opacity;
+    ctx.globalAlpha = light.opacity;
     ctx.beginPath();
-    ctx.arc(center.x,center.y,radius,0,2*Math.PI);
+    ctx.arc(center.x, center.y, radius, 0, 2 * Math.PI);
     ctx.fill();
   }
   ctx.restore();
 }
 
 function twilightIntensity(altitude, score, lowCloud, wet) {
-  const fade = x => Math.max(0,Math.min(1,x));
-  const window = fade((altitude+10)/7)*fade((9-altitude)/8);
-  return window * (.14+.86*score) * (1-.85*fade(lowCloud)) * (wet ? .12 : 1);
+  const fade = x => Math.max(0, Math.min(1, x));
+  const window = fade((altitude + 10) / 7) * fade((9 - altitude) / 8);
+  return window * (.14 + .86 * score) * (1 - .85 * fade(lowCloud)) * (wet ? .12 : 1);
 }
 
 // Build the bands of twilight once per minute. High clouds catch the last warm light.
 function twilightSky(dawn, highCloud, progress, heroWidth, skyWidth) {
   const layer = document.createElement('canvas');
-  layer.width=800;
-  layer.height=360;
-  const sky=layer.getContext('2d');
-  const wash=sky.createLinearGradient(0,0,0,360);
-  const stops=dawn
-    ? ['#43578b','#877fa5','#dd968e','#ffbf80','#c17f8397','#9378a400']
-    : ['#263864','#6d5685','#d96168','#ff944f','#af5967aa','#65488a00'];
-  [0,.23,.39,.49,.63,1].forEach((offset,i)=>wash.addColorStop(offset,stops[i]));
-  sky.fillStyle=wash;
-  sky.fillRect(0,0,800,360);
+  layer.width = 800;
+  layer.height = 360;
+  const sky = layer.getContext('2d');
+  const wash = sky.createLinearGradient(0, 0, 0, 360);
+  const stops = dawn
+    ? ['#43578b', '#877fa5', '#dd968e', '#ffbf80', '#c17f8397', '#9378a400']
+    : ['#263864', '#6d5685', '#d96168', '#ff944f', '#af5967aa', '#65488a00'];
+  [0, .23, .39, .49, .63, 1].forEach((offset, i) => wash.addColorStop(offset, stops[i]));
+  sky.fillStyle = wash;
+  sky.fillRect(0, 0, 800, 360);
   // The track is inside the centered hero, while the background is full-width.
-  const sunX=layer.width*(.5+(trackX(progress)-.5)*heroWidth/skyWidth);
-  sky.translate(sunX,173);
-  sky.scale(Math.min(1,720/skyWidth),.34);
-  const light=sky.createRadialGradient(0,0,0,0,0,340);
-  light.addColorStop(0,'#ffdf9cca');
-  light.addColorStop(.48,'#ffab6b66');
-  light.addColorStop(1,'#ff945000');
-  sky.fillStyle=light;
-  sky.fillRect(-340,-340,680,680);
+  const sunX = layer.width * (.5 + (trackX(progress) - .5) * heroWidth / skyWidth);
+  sky.translate(sunX, 173);
+  sky.scale(Math.min(1, 720 / skyWidth), .34);
+  const light = sky.createRadialGradient(0, 0, 0, 0, 0, 340);
+  light.addColorStop(0, '#ffdf9cca');
+  light.addColorStop(.48, '#ffab6b66');
+  light.addColorStop(1, '#ff945000');
+  sky.fillStyle = light;
+  sky.fillRect(-340, -340, 680, 680);
   sky.resetTransform();
   // Stable overlapping wisps avoid flicker when resizing or returning to the page.
-  for (let i=0;i<72;i++) {
-    const x=(i*307)%880-40, y=62+(i*47)%157;
-    const w=58+45*Math.sin(i*1.7), h=2.8+2*Math.cos(i*.82);
+  for (let i = 0; i < 72; i++) {
+    const x = (i * 307) % 880 - 40, y = 62 + (i * 47) % 157;
+    const w = 58 + 45 * Math.sin(i * 1.7), h = 2.8 + 2 * Math.cos(i * .82);
     sky.save();
-    sky.translate(x,y+9*Math.sin(x/145));
-    sky.rotate((dawn ? 1 : -1)*(.04+.035*Math.cos(i/5)));
-    sky.scale(w,h);
-    const tint=sky.createRadialGradient(0,0,0,0,0,1);
-    tint.addColorStop(0,i%3 ? '#ffdcaa' : '#684676');
-    tint.addColorStop(1,i%3 ? '#ffb58000' : '#68467600');
-    sky.globalAlpha=(.1+.48*highCloud)*(1-Math.abs(y-145)/130);
-    sky.fillStyle=tint;
-    sky.fillRect(-1,-1,2,2);
+    sky.translate(x, y + 9 * Math.sin(x / 145));
+    sky.rotate((dawn ? 1 : -1) * (.04 + .035 * Math.cos(i / 5)));
+    sky.scale(w, h);
+    const tint = sky.createRadialGradient(0, 0, 0, 0, 0, 1);
+    tint.addColorStop(0, i % 3 ? '#ffdcaa' : '#684676');
+    tint.addColorStop(1, i % 3 ? '#ffb58000' : '#68467600');
+    sky.globalAlpha = (.1 + .48 * highCloud) * (1 - Math.abs(y - 145) / 130);
+    sky.fillStyle = tint;
+    sky.fillRect(-1, -1, 2, 2);
     sky.restore();
   }
   return layer;
@@ -260,264 +301,268 @@ function twilightSky(dawn, highCloud, progress, heroWidth, skyWidth) {
 
 function drawOrb(ctx, radius, fill) {
   ctx.beginPath();
-  ctx.arc(0,0,radius,0,Math.PI*2);
-  ctx.fillStyle=fill;
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.fillStyle = fill;
   ctx.fill();
 }
 
-function smoothSkyFade(value,from,to) {
-  const t=Math.max(0,Math.min(1,(value-from)/(to-from)));
-  return t*t*(3-2*t);
+function smoothSkyFade(value, from, to) {
+  const t = Math.max(0, Math.min(1, (value - from) / (to - from)));
+  return t * t * (3 - 2 * t);
 }
 
 // Layer percentages overlap. Use the reported total where possible and
 // assume random overlap only for rendering when the total is missing.
-function skyCloudCover(total,low,mid,high,fallback=0) {
-  const fraction=v=>Math.max(0,Math.min(1,v/100));
+function skyCloudCover(total, low, mid, high, fallback = 0) {
+  const fraction = v => Math.max(0, Math.min(1, v / 100));
   if (Number.isFinite(total)) return fraction(total);
-  const layers=[low,mid,high].filter(Number.isFinite);
-  return layers.length ? 1-layers.reduce((clear,v)=>clear*(1-fraction(v)),1) : fraction(fallback);
+  const layers = [low, mid, high].filter(Number.isFinite);
+  return layers.length ? 1 - layers.reduce((clear, v) => clear * (1 - fraction(v)), 1) : fraction(fallback);
 }
 
 // Total cover spans the whole sky. Even a full deck of high cloud can
 // transmit moonlight. Opaque low clouds and overlapping decks block more.
-function skyClarity(cover,low,mid,high,wet) {
-  const unclassified=Math.max(0,cover-low-mid-high);
-  const shade=.1*cover+.94*low+.65*mid+.22*high+.8*unclassified;
-  return Math.max(0,1-shade)*(wet ? .3 : 1);
+function skyClarity(cover, low, mid, high, wet) {
+  const unclassified = Math.max(0, cover - low - mid - high);
+  const shade = .1 * cover + .94 * low + .65 * mid + .22 * high + .8 * unclassified;
+  return Math.max(0, 1 - shade) * (wet ? .3 : 1);
 }
 
-function skyLight({sun,moon,illumination},solar,clarity,visibility) {
-  const altitude=solar ? sun.altitude : moon.altitude;
-  const daylight=smoothSkyFade(sun.altitude*180/Math.PI,-6,9);
-  const haze=1-smoothSkyFade(visibility,1000,24000);
+function skyLight({ sun, moon, illumination }, solar, clarity, visibility) {
+  const altitude = solar ? sun.altitude : moon.altitude;
+  const daylight = smoothSkyFade(sun.altitude * 180 / Math.PI, -6, 9);
+  const haze = 1 - smoothSkyFade(visibility, 1000, 24000);
   // Approximate the longer optical path near the horizon. Blue light is
   // attenuated faster than green. These RGB values are a visual estimate.
-  const path=1/(.025+.975*Math.max(0,Math.sin(altitude)));
+  const path = 1 / (.025 + .975 * Math.max(0, Math.sin(altitude)));
   // Daylight scattered in front of the Moon washes out the warm tint.
   // Keep the Sun's stronger extinction and a soft amber Moon in twilight.
-  const reddening=(path-1)*(1+.65*haze)*(solar ? 1 : .44*(1-daylight)+.025*daylight);
-  const base=solar ? [255,255,252] : [249-20*daylight,246-5*daylight,236+19*daylight];
-  const rgb=base.map((channel,i)=>Math.round(channel*Math.exp(-[0,.024,.071][i]*reddening)));
-  const phase=solar ? 1 : smoothSkyFade(illumination.fraction,.008,.065);
-  const contrast=solar ? 1 : (1-.39*daylight)*(.68+.32*Math.sqrt(illumination.fraction));
-  const air=smoothSkyFade(visibility,400,4000)*Math.exp(-.044*haze*(path-1));
+  const reddening = (path - 1) * (1 + .65 * haze) * (solar ? 1 : .44 * (1 - daylight) + .025 * daylight);
+  const base = solar ? [255, 255, 252] : [249 - 20 * daylight, 246 - 5 * daylight, 236 + 19 * daylight];
+  const rgb = base.map((channel, i) => Math.round(channel * Math.exp(-[0, .024, .071][i] * reddening)));
+  const phase = solar ? 1 : smoothSkyFade(illumination.fraction, .008, .065);
+  const contrast = solar ? 1 : (1 - .39 * daylight) * (.68 + .32 * Math.sqrt(illumination.fraction));
+  const air = smoothSkyFade(visibility, 400, 4000) * Math.exp(-.044 * haze * (path - 1));
   // Lift partially obscured discs locally, preserving fog and lunar phase.
-  const opacity=clarity**.75*phase*contrast*air;
-  const glow = solar ? 1 : (1-daylight)*illumination.fraction;
-  return {rgb,opacity:opacity<.055 ? 0 : opacity,glow,haze};
+  const opacity = clarity ** .75 * phase * contrast * air;
+  const glow = solar ? 1 : (1 - daylight) * illumination.fraction;
+  return { rgb, opacity: opacity < .055 ? 0 : opacity, glow, haze };
 }
 
 // Keep the Moon's scattered light concentrated around the illuminated limb.
-function drawMoonGlow(ctx,radius,{rgb,glow,haze,opacity},rotation,fraction) {
+function drawMoonGlow(ctx, radius, { rgb, glow, haze, opacity }, rotation, fraction) {
   if (!glow) return;
-  const tint=[193,207,226];
-  const color=rgb.map((v,i)=>Math.round(v*.42+tint[i]*.58)).join(',');
-  const extent=radius*(4.2+haze);
-  const offset=radius*(1-fraction)*.82;
+  const tint = [193, 207, 226];
+  const color = rgb.map((v, i) => Math.round(v * .42 + tint[i] * .58)).join(',');
+  const extent = radius * (4.2 + haze);
+  const offset = radius * (1 - fraction) * .82;
   ctx.save();
-  ctx.globalCompositeOperation='screen';
-  ctx.translate(offset*Math.cos(rotation),offset*Math.sin(rotation));
-  const gradient=ctx.createRadialGradient(0,0,radius*.1,0,0,extent);
-  const strength=glow*.28*(1+.35*haze)*Math.sqrt(opacity);
-  for (const [at,weight] of [[0,1],[.08,.72],[.22,.39],[.45,.15],[.72,.035],[1,0]]) {
-    gradient.addColorStop(at,`rgba(${color},${weight*strength})`);
+  ctx.globalCompositeOperation = 'screen';
+  ctx.translate(offset * Math.cos(rotation), offset * Math.sin(rotation));
+  const gradient = ctx.createRadialGradient(0, 0, radius * .1, 0, 0, extent);
+  const strength = glow * .28 * (1 + .35 * haze) * Math.sqrt(opacity);
+  for (const [at, weight] of [[0, 1], [.08, .72], [.22, .39], [.45, .15], [.72, .035], [1, 0]]) {
+    gradient.addColorStop(at, `rgba(${color},${weight * strength})`);
   }
-  drawOrb(ctx,extent,gradient);
+  drawOrb(ctx, extent, gradient);
   ctx.restore();
 }
 
 // Small lens reflections follow the optical axis, never the Moon's track.
-function drawLensFlare(ctx,bodies,width,height) {
-  const sun=bodies.find(body=>body.solar);
+function drawLensFlare(ctx, bodies, width, height) {
+  const sun = bodies.find(body => body.solar);
   if (!sun) return;
-  const {center,radius,light}=sun;
-  const dx=width*.5-center.x, dy=height*.57-center.y;
-  const distance=Math.hypot(dx,dy);
-  const strength=smoothSkyFade(light.opacity,.48,.96)*(1-.8*light.haze)*
-    smoothSkyFade(distance,radius*1.8,radius*5);
+  const { center, radius, light } = sun;
+  const dx = width * .5 - center.x, dy = height * .57 - center.y;
+  const distance = Math.hypot(dx, dy);
+  const strength = smoothSkyFade(light.opacity, .48, .96) * (1 - .8 * light.haze) *
+    smoothSkyFade(distance, radius * 1.8, radius * 5);
   if (!strength) return;
-  const span=Math.min(distance,radius*7.5);
+  const span = Math.min(distance, radius * 7.5);
   ctx.save();
-  ctx.globalCompositeOperation='screen';
-  for (const [position,size,color,alpha] of [
-    [.43,.28,'255,226,166',.25],
-    [.7,.56,'137,243,241',.17],
-    [1.08,.19,'177,228,255',.27]
+  ctx.globalCompositeOperation = 'screen';
+  for (const [position, size, color, alpha] of [
+    [.43, .28, '255,226,166', .25],
+    [.7, .56, '137,243,241', .17],
+    [1.08, .19, '177,228,255', .27]
   ]) {
-    const x=center.x+span*position*dx/distance, y=center.y+span*position*dy/distance;
-    const r=radius*size;
-    if (bodies.some(b=>Math.hypot(x-b.center.x,y-b.center.y)<r+b.radius+3)) continue;
-    const spot=ctx.createRadialGradient(x,y,0,x,y,r);
-    for (const [offset,gain] of [[0,.7],[.56,.8],[.73,1],[1,0]]) {
-      spot.addColorStop(offset,`rgba(${color},${gain*strength*alpha})`);
+    const x = center.x + span * position * dx / distance, y = center.y + span * position * dy / distance;
+    const r = radius * size;
+    if (bodies.some(b => Math.hypot(x - b.center.x, y - b.center.y) < r + b.radius + 3)) continue;
+    const spot = ctx.createRadialGradient(x, y, 0, x, y, r);
+    for (const [offset, gain] of [[0, .7], [.56, .8], [.73, 1], [1, 0]]) {
+      spot.addColorStop(offset, `rgba(${color},${gain * strength * alpha})`);
     }
-    ctx.fillStyle=spot;
-    ctx.fillRect(x-r,y-r,r*2,r*2);
+    ctx.fillStyle = spot;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
   }
   ctx.restore();
 }
 
 // Continuous falloff from the photosphere into the sky: avoid a dark outline
 // between the bright disc and the glow. Only clear, direct sunlight has glints.
-function drawSolarDisc(ctx,radius,{rgb,haze,opacity}) {
-  const clear=smoothSkyFade(opacity,.35,.96)*(1-.82*haze);
-  const high=smoothSkyFade(rgb[2],65,225);
-  const white=rgb.map(c=>Math.round(c+(255-c)*(.26+.68*high)));
-  const warm=[255,Math.round(rgb[1]*.91),Math.round(rgb[2]*.66)];
-  const outer=[255,Math.round(rgb[1]*.96),Math.round(rgb[2]*(.78+.22*high))];
-  const glow=ctx.createRadialGradient(0,0,0,0,0,6*radius);
-  const stop=(r,color,alpha)=>glow.addColorStop(r/6,`rgba(${color.join(',')},${alpha})`);
-  stop(0,white,1);
-  stop(.55+.22*high,white,1);
-  stop(.93,rgb,.99);
-  stop(1,rgb,.97);
-  stop(1.08,warm,.76);
-  stop(1.23,warm,.51);
-  stop(1.54,warm,.29);
-  stop(2,outer,.15+.055*haze);
-  stop(2.8,outer,.076+.04*haze);
-  stop(4,outer,.025+.02*haze);
-  stop(6,outer,0);
-  drawOrb(ctx,6*radius,glow);
+function drawSolarDisc(ctx, radius, { rgb, haze, opacity }) {
+  const clear = smoothSkyFade(opacity, .35, .96) * (1 - .82 * haze);
+  const high = smoothSkyFade(rgb[2], 65, 225);
+  const white = rgb.map(c => Math.round(c + (255 - c) * (.26 + .68 * high)));
+  const warm = [255, Math.round(rgb[1] * .91), Math.round(rgb[2] * .66)];
+  const outer = [255, Math.round(rgb[1] * .96), Math.round(rgb[2] * (.78 + .22 * high))];
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 6 * radius);
+  const stop = (r, color, alpha) => glow.addColorStop(r / 6, `rgba(${color.join(',')},${alpha})`);
+  stop(0, white, 1);
+  stop(.55 + .22 * high, white, 1);
+  stop(.93, rgb, .99);
+  stop(1, rgb, .97);
+  stop(1.08, warm, .76);
+  stop(1.23, warm, .51);
+  stop(1.54, warm, .29);
+  stop(2, outer, .15 + .055 * haze);
+  stop(2.8, outer, .076 + .04 * haze);
+  stop(4, outer, .025 + .02 * haze);
+  stop(6, outer, 0);
+  drawOrb(ctx, 6 * radius, glow);
   if (!clear) return;
   ctx.save();
-  ctx.globalCompositeOperation='screen';
-  ctx.globalAlpha*=clear*(.38+.62*high);
+  ctx.globalCompositeOperation = 'screen';
+  ctx.globalAlpha *= clear * (.38 + .62 * high);
   // The bright core masks the roots of the soft, tapered diffraction streaks.
-  for (const [axis,length,width,gain] of [
-    [.28,4.7,.21,.66],[1.85,3.65,.17,.53],[1.06,3.1,.23,.42],[-.5,2.95,.22,.37]
+  for (const [axis, length, width, gain] of [
+    [.28, 4.7, .21, .66], [1.85, 3.65, .17, .53], [1.06, 3.1, .23, .42], [-.5, 2.95, .22, .37]
   ]) {
     ctx.save();
     ctx.rotate(axis);
-    ctx.scale(radius*length,radius*width);
-    const ray=ctx.createRadialGradient(0,0,0,0,0,1);
-    for (const [d,a] of [[0,1],[.25,.65],[.5,.21],[.75,.045],[1,0]]) {
-      ray.addColorStop(d,`rgba(${white.join(',')},${a*gain})`);
+    ctx.scale(radius * length, radius * width);
+    const ray = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [d, a] of [[0, 1], [.25, .65], [.5, .21], [.75, .045], [1, 0]]) {
+      ray.addColorStop(d, `rgba(${white.join(',')},${a * gain})`);
     }
-    drawOrb(ctx,1,ray);
+    drawOrb(ctx, 1, ray);
     ctx.restore();
   }
   ctx.restore();
 }
 
 // One sunlit outline for both the Canvas sky and the SVG forecast.
-function lunarDiscPath(fraction,radius,cx=0,cy=0) {
-  const terminator=radius*(1-2*fraction);
-  const edge=Math.abs(terminator)<.01 ? 'L' : `A${Math.abs(terminator)} ${radius} 0 0 ${terminator<0?1:0}`;
-  return `M${cx} ${cy-radius} A${radius} ${radius} 0 0 1 ${cx} ${cy+radius} ${edge} ${cx} ${cy-radius}Z`;
+function lunarDiscPath(fraction, radius, cx = 0, cy = 0) {
+  const terminator = radius * (1 - 2 * fraction);
+  const edge = Math.abs(terminator) < .01 ? 'L' : `A${Math.abs(terminator)} ${radius} 0 0 ${terminator < 0 ? 1 : 0}`;
+  return `M${cx} ${cy - radius} A${radius} ${radius} 0 0 1 ${cx} ${cy + radius} ${edge} ${cx} ${cy - radius}Z`;
 }
 
 // NASA SVS CGI Moon Kit, LROC WAC color mosaic, centered on 0° longitude.
 // Only load it when the Moon is visible. Keep the vector phase if it fails.
 let lunarMap, lunarMapRequest;
 function loadLunarMap() {
-  if (!lunarMapRequest) lunarMapRequest=new Promise(resolve=>{
-    const image=new Image();
-    image.onload=()=>{
-      const canvas=document.createElement('canvas');
-      canvas.width=image.naturalWidth;
-      canvas.height=image.naturalHeight;
-      const ctx=canvas.getContext('2d');
+  if (!lunarMapRequest) lunarMapRequest = new Promise(resolve => {
+    const image = new Image();
+    image.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const ctx = canvas.getContext('2d');
       try {
-        ctx.drawImage(image,0,0);
-        lunarMap=ctx.getImageData(0,0,canvas.width,canvas.height);
+        ctx.drawImage(image, 0, 0);
+        lunarMap = ctx.getImageData(0, 0, canvas.width, canvas.height);
       } catch { /* A local file preview may not allow canvas pixel reads. */ }
       resolve(lunarMap);
     };
-    image.onerror=()=>resolve(null);
-    image.src='/vendor/lroc_color_poles_1k.jpg';
+    image.onerror = () => resolve(null);
+    image.src = '/vendor/lroc_color_poles_1k.jpg';
   });
   return lunarMapRequest;
 }
 
 // Project the lunar pole onto the observer's screen independently of the bright limb.
 // Astronomy Engine's local axes point north, west and up.
-function lunarView(now,observer,{azimuth,airlessAltitude:altitude}) {
-  const axis=Astronomy.RotationAxis('Moon',now).north;
-  const pole=Astronomy.RotateVector(Astronomy.Rotation_EQJ_HOR(now,observer),axis);
-  const right=pole.x*Math.sin(azimuth)+pole.y*Math.cos(azimuth);
-  const up=pole.z*Math.cos(altitude)+Math.sin(altitude)*(pole.x*Math.cos(azimuth)-pole.y*Math.sin(azimuth));
-  const {elat,elon}=Astronomy.Libration(now);
-  return {tilt:Math.atan2(right,up),lat:elat*Math.PI/180,lon:elon*Math.PI/180};
+function lunarView(now, observer, { azimuth, airlessAltitude: altitude }) {
+  const axis = Astronomy.RotationAxis('Moon', now).north;
+  const pole = Astronomy.RotateVector(Astronomy.Rotation_EQJ_HOR(now, observer), axis);
+  const right = pole.x * Math.sin(azimuth) + pole.y * Math.cos(azimuth);
+  const up = pole.z * Math.cos(altitude) + Math.sin(altitude) * (pole.x * Math.cos(azimuth) - pole.y * Math.sin(azimuth));
+  const { elat, elon } = Astronomy.Libration(now);
+  return { tilt: Math.atan2(right, up), lat: elat * Math.PI / 180, lon: elon * Math.PI / 180 };
 }
 
 // Inverse orthographic projection. Rebuild only on a new sky calculation.
-function lunarSurface(map,{tilt,lat,lon},rotation,fraction,rgb) {
-  const size=112, layer=document.createElement('canvas');
-  layer.width=layer.height=size;
-  const ctx=layer.getContext('2d');
-  const pixels=ctx.createImageData(size,size);
-  const sin=Math.sin(tilt-rotation), cos=Math.cos(tilt-rotation);
-  const b=Math.sin(lat), c=Math.cos(lat);
-  const sunZ=2*fraction-1, sunX=Math.sqrt(1-sunZ*sunZ);
-  for (let j=0;j<size;j++) for (let i=0;i<size;i++) {
-    const x=(2*i+1)/size-1, y=(2*j+1)/size-1;
-    const z=Math.sqrt(Math.max(0,1-x*x-y*y));
-    const east=x*cos+y*sin, north=x*sin-y*cos;
-    const longitude=lon+Math.atan2(east,z*c-north*b);
-    const latitude=Math.asin(Math.max(-1,Math.min(1,north*c+z*b)));
-    const u=Math.floor((1.5+longitude/(2*Math.PI))%1*map.width);
-    const v=Math.min(map.height-1,Math.floor((.5-latitude/Math.PI)*map.height));
-    const source=(v*map.width+u)*4, dest=(j*size+i)*4;
-    const incidence=Math.max(0,x*sunX+z*sunZ);
-    const light=(.58+.42*smoothSkyFade(incidence,0,.33))*(.84+.16*Math.sqrt(z));
-    for (let k=0;k<3;k++) {
-      const albedo=Math.min(1.1,.38+map.data[source+k]/246);
-      pixels.data[dest+k]=rgb[k]*light*albedo*1.07;
+function lunarSurface(map, { tilt, lat, lon }, rotation, fraction, rgb) {
+  const size = 112, layer = document.createElement('canvas');
+  layer.width = layer.height = size;
+  const ctx = layer.getContext('2d');
+  const pixels = ctx.createImageData(size, size);
+  const sin = Math.sin(tilt - rotation), cos = Math.cos(tilt - rotation);
+  const b = Math.sin(lat), c = Math.cos(lat);
+  const sunZ = 2 * fraction - 1, sunX = Math.sqrt(1 - sunZ * sunZ);
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const x = (2 * i + 1) / size - 1, y = (2 * j + 1) / size - 1;
+    const r2 = x * x + y * y;
+    if (r2 > 1.04) continue;
+    const z = Math.sqrt(Math.max(0, 1 - r2));
+    const east = x * cos + y * sin, north = x * sin - y * cos;
+    const longitude = lon + Math.atan2(east, z * c - north * b);
+    const latitude = Math.asin(Math.max(-1, Math.min(1, north * c + z * b)));
+    const u = Math.floor((1.5 + longitude / (2 * Math.PI)) % 1 * map.width);
+    const v = Math.min(map.height - 1, Math.floor((.5 - latitude / Math.PI) * map.height));
+    const source = (v * map.width + u) * 4, dest = (j * size + i) * 4;
+    const incidence = Math.max(0, x * sunX + z * sunZ);
+    const light = (.58 + .42 * smoothSkyFade(incidence, 0, .33)) * (.84 + .16 * Math.sqrt(z));
+    for (let k = 0; k < 3; k++) {
+      const albedo = Math.min(1.1, .38 + map.data[source + k] / 246);
+      pixels.data[dest + k] = rgb[k] * light * albedo * 1.07;
     }
-    pixels.data[dest+3]=255;
+    pixels.data[dest + 3] = 255;
   }
-  ctx.putImageData(pixels,0,0);
-  ctx.globalCompositeOperation='destination-in';
-  ctx.fill(new Path2D(lunarDiscPath(fraction,size/2,size/2,size/2)));
+  ctx.putImageData(pixels, 0, 0);
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.fill(new Path2D(lunarDiscPath(fraction, size / 2, size / 2, size / 2)));
   return layer;
 }
 
-function drawLunarDisc(ctx,sky,radius,{rgb,glow}) {
-  const {rotation,illumination:{fraction}}=sky;
+function drawLunarDisc(ctx, sky, radius, { rgb, glow }) {
+  const { rotation, illumination: { fraction } } = sky;
   ctx.rotate(rotation);
-  const transform=ctx.getTransform();
-  ctx.shadowBlur=radius*.54*Math.hypot(transform.a,transform.b);
-  ctx.shadowColor=`rgba(202,225,255,${.54*Math.sqrt(glow)})`;
+  const transform = ctx.getTransform();
+  ctx.shadowBlur = radius * .54 * Math.hypot(transform.a, transform.b);
+  ctx.shadowColor = `rgba(202,225,255,${.54 * Math.sqrt(glow)})`;
   if (lunarMap && sky.view) {
-    sky.surface ??= lunarSurface(lunarMap,sky.view,rotation,fraction,rgb);
-    ctx.imageSmoothingQuality='high';
-    ctx.drawImage(sky.surface,-radius,-radius,2*radius,2*radius);
+    sky.surface ??= lunarSurface(lunarMap, sky.view, rotation, fraction, rgb);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(sky.surface, -radius, -radius, 2 * radius, 2 * radius);
   } else {
-    ctx.fillStyle=`rgb(${rgb.join(',')})`;
-    ctx.fill(new Path2D(lunarDiscPath(fraction,radius)));
+    ctx.fillStyle = `rgb(${rgb.join(',')})`;
+    ctx.fill(new Path2D(lunarDiscPath(fraction, radius)));
   }
 }
 
-function drawSkyBodies(ctx,sky,bodies) {
-  const {rotation,illumination}=sky;
-  for (const {center,solar,radius,light} of bodies) {
+function drawSkyBodies(ctx, sky, bodies) {
+  const { rotation, illumination } = sky;
+  for (const { center, solar, radius, light } of bodies) {
     if (!light.opacity) continue;
     ctx.save();
-    ctx.translate(center.x,center.y);
-    ctx.globalAlpha=light.opacity;
-    if (solar) drawSolarDisc(ctx,radius,light);
+    ctx.translate(center.x, center.y);
+    ctx.globalAlpha = light.opacity;
+    if (solar) drawSolarDisc(ctx, radius, light);
     else {
-      drawMoonGlow(ctx,radius,light,rotation,illumination.fraction);
-      drawLunarDisc(ctx,sky,radius,light);
+      drawMoonGlow(ctx, radius, light, rotation, illumination.fraction);
+      drawLunarDisc(ctx, sky, radius, light);
     }
     ctx.restore();
   }
 }
 
+const starTints = ['224,238,255', '238,244,255', '255,241,218', '207,228,255'];
+
 function updateSky(current, location, forecast) {
-  const weather=skyWeather(current,forecast.hourly);
-  const {mode,rain,snow,storm,wet,low,mid,high,cover,haze,visibility,clarity,sunlight,wind,drift,strength}=weather;
-  const canvas=document.getElementById('sky');
-  const {latitude,longitude}=location;
-  const twilightEvents = ['sunrise','sunset'].flatMap(kind =>
+  const weather = skyWeather(current, forecast.hourly);
+  const { mode, rain, snow, storm, wet, low, mid, high, cover, haze, visibility, clarity, sunlight, wind, drift, strength } = weather;
+  const canvas = document.getElementById('sky');
+  const { latitude, longitude } = location;
+  const twilightEvents = ['sunrise', 'sunset'].flatMap(kind =>
     (forecast.daily?.[kind] || []).filter(Boolean).map(time => ({
-      kind,date:Date.parse(time+'Z')-(forecast.utc_offset_seconds || 0)*1000,
-      score:twilightQuality(forecast.hourly,time)
+      kind, date: Date.parse(time + 'Z') - (forecast.utc_offset_seconds || 0) * 1000,
+      score: twilightQuality(forecast.hourly, time)
     })));
-  const key = [latitude,longitude,...Object.values(weather),
-    ...twilightEvents.flatMap(event=>[event.date,event.score])].join('/');
+  const key = [latitude, longitude, ...Object.values(weather),
+    ...twilightEvents.flatMap(event => [event.date, event.score])].join('/');
   if (canvas.dataset.weather === key) return;
   canvas.dataset.weather = key;
   canvas.stop?.();
@@ -525,191 +570,214 @@ function updateSky(current, location, forecast) {
   const celestialCanvas = document.getElementById('celestial-sky');
   const celestialContext = celestialCanvas.getContext('2d');
   if (!ctx || !celestialContext) return;
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const particles = Array.from({length:260},()=>({
-    x:Math.random(), y:Math.random(), z:.25+Math.random()*.75
+  const particles = Array.from({ length: 260 }, (_, idx) => ({
+    x: Math.random(),
+    y: Math.random(),
+    z: .25 + Math.random() * .75,
+    tint: starTints[idx % 7 === 0 ? 2 : idx % 5 === 0 ? 3 : idx % 2],
+    phase: idx * 1.37
   }));
-  const clouds=[
-    cloudBank(Math.max(high,.24*mid),true,739),
-    cloudBank(Math.max(low,.77*mid,cover-high-mid,wet ? .72 : 0),false,294)
+  const clouds = [
+    cloudBank(Math.max(high, .24 * mid), true, 739),
+    cloudBank(Math.max(low, .77 * mid, cover - high - mid, wet ? .72 : 0), false, 294)
   ].filter(Boolean);
-  let frame, minuteTimer, width, height, last=0, stopped=false;
-  const staticSky=()=>motion.matches || (!wet && (!clouds.length || !drift));
-  const degrees = radians => radians*180/Math.PI;
-  let astronomy, astronomyMinute, twilight, twilightLayer, palette, waitingForMap=false;
+  let frame, minuteTimer, width, height, last = 0, stopped = false;
+  const staticSky = () => motion.matches || (!wet && (!clouds.length || !drift));
+  const degrees = radians => radians * 180 / Math.PI;
+  let astronomy, astronomyMinute, twilight, twilightLayer, palette, waitingForMap = false;
   let dawn, sunProgress;
-  let celestialWidth=0, celestialHeight=0, celestialScale=0;
+  let celestialWidth = 0, celestialHeight = 0, celestialScale = 0;
 
   function resizeCelestial() {
-    const w=celestialCanvas.clientWidth, h=celestialCanvas.clientHeight;
+    const w = celestialCanvas.clientWidth, h = celestialCanvas.clientHeight;
     if (!w || !h) return;
-    const scale=Math.min(devicePixelRatio,2);
+    const scale = Math.min(devicePixelRatio, 2);
     if (w !== celestialWidth || h !== celestialHeight || scale !== celestialScale) {
-      celestialWidth=w;
-      celestialHeight=h;
-      celestialScale=scale;
-      celestialCanvas.width=Math.round(w*scale);
-      celestialCanvas.height=Math.round(h*scale);
-      celestialContext.setTransform(scale,0,0,scale,0,0);
+      celestialWidth = w;
+      celestialHeight = h;
+      celestialScale = scale;
+      celestialCanvas.width = Math.round(w * scale);
+      celestialCanvas.height = Math.round(h * scale);
+      celestialContext.setTransform(scale, 0, 0, scale, 0, 0);
     }
     if (astronomy) drawSunAndMoon(astronomy);
   }
 
-  function drawCelestialSky() {
+  function drawCelestialSky(tSec) {
     const now = new Date();
-    const minute = Math.floor(now.getTime()/60000);
+    const minute = Math.floor(now.getTime() / 60000);
     if (minute !== astronomyMinute) {
       astronomyMinute = minute;
-      astronomy=skyBodies(now,latitude,longitude);
-      celestialCanvas.astronomy=astronomy;
+      astronomy = skyBodies(now, latitude, longitude);
+      celestialCanvas.astronomy = astronomy;
       celestialCanvas.dispatchEvent(new Event('skychange'));
-      const {sun,noon}=astronomy;
+      const { sun, noon } = astronomy;
       const sunAltitude = degrees(sun.altitude);
-      const nearest = twilightEvents.reduce((best,event) =>
-        !best || Math.abs(event.date-now.getTime()) < Math.abs(best.date-now.getTime()) ? event : best,null);
-      const event = nearest && Math.abs(nearest.date-now.getTime()) < 2*3600000 ? nearest : null;
-      dawn=event ? event.kind==='sunrise' : now<noon;
-      sunProgress=astronomy.solar?.samples[astronomy.solar.index].progress ?? (dawn ? 0 : 1);
-      const fallback=(1-low)**1.4*(1-.55*mid)*(.55+.45*high);
-      twilight=twilightIntensity(sunAltitude,event?.score ?? fallback,low,wet)*
-        (1-.85*haze)*(.25+.75*smoothSkyFade(sunAltitude,-8,-1));
-      const moonlight=clarity*astronomy.illumination.fraction*Math.max(0,Math.sin(astronomy.moon.altitude));
-      palette=skyPalette(weather,sunAltitude,moonlight,dawn,twilight);
-      document.body.dataset.sky=sunAltitude < -3 ? 'night' : mode;
-      document.body.style.setProperty('--sky-day',palette.daylight);
-      document.body.style.setProperty('--sky-opacity',1-palette.daylight*(snow ? .33 : .15));
-      canvas.style.background=skyBackground(palette,[],0);
-      const moonProgress=astronomy.lunar?.samples[astronomy.lunar.index].progress ?? .5;
-      const nightDirection=.5+(moonProgress-.5)*moonlight;
-      const lightProgress=nightDirection+(sunProgress-nightDirection)*smoothSkyFade(sunAltitude,-12,-3);
-      for (const bank of clouds) bank.light(palette,lightProgress,sunAltitude,haze);
+      const nearest = twilightEvents.reduce((best, event) =>
+        !best || Math.abs(event.date - now.getTime()) < Math.abs(best.date - now.getTime()) ? event : best, null);
+      const event = nearest && Math.abs(nearest.date - now.getTime()) < 2 * 3600000 ? nearest : null;
+      dawn = event ? event.kind === 'sunrise' : now < noon;
+      sunProgress = astronomy.solar?.samples[astronomy.solar.index].progress ?? (dawn ? 0 : 1);
+      const fallback = (1 - low) ** 1.4 * (1 - .55 * mid) * (.55 + .45 * high);
+      twilight = twilightIntensity(sunAltitude, event?.score ?? fallback, low, wet) *
+        (1 - .85 * haze) * (.25 + .75 * smoothSkyFade(sunAltitude, -8, -1));
+      const moonlight = clarity * astronomy.illumination.fraction * Math.max(0, Math.sin(astronomy.moon.altitude));
+      palette = skyPalette(weather, sunAltitude, moonlight, dawn, twilight);
+      document.body.dataset.sky = sunAltitude < -3 ? 'night' : mode;
+      document.body.style.setProperty('--sky-day', palette.daylight);
+      document.body.style.setProperty('--sky-opacity', 1 - palette.daylight * (snow ? .33 : .15));
+      if (themeMeta) themeMeta.content = `rgb(${palette.top.join(',')})`;
+      canvas.style.background = skyBackground(palette, [], 0);
+      const moonProgress = astronomy.lunar?.samples[astronomy.lunar.index].progress ?? .5;
+      const nightDirection = .5 + (moonProgress - .5) * moonlight;
+      const lightProgress = nightDirection + (sunProgress - nightDirection) * smoothSkyFade(sunAltitude, -12, -3);
+      for (const bank of clouds) bank.light(palette, lightProgress, sunAltitude, haze);
       drawSunAndMoon(astronomy);
     }
     if (twilightLayer) {
       ctx.save();
-      ctx.globalAlpha=Math.pow(twilight,.8);
-      const extent=(celestialHeight-21)*twilightLayer.height/173;
-      ctx.drawImage(twilightLayer,0,0,width,extent);
+      ctx.globalAlpha = Math.pow(twilight, .8);
+      const extent = (celestialHeight - 21) * twilightLayer.height / 173;
+      ctx.drawImage(twilightLayer, 0, 0, width, extent);
       ctx.restore();
     }
-    if (palette.stars>.02) {
-      const horizon=Math.min(height*.43,390);
+    if (palette.stars > .02) {
+      const horizon = Math.min(height * .45, 410);
+      const animateTwinkle = !motion.matches && !staticSky();
       for (const star of particles) {
-        ctx.fillStyle=`rgba(229,240,255,${palette.stars*star.z*.85})`;
-        ctx.fillRect(star.x*width,star.y*horizon,star.z*1.35,star.z*1.35);
+        const extinction = 1 - smoothSkyFade(star.y, .52, 1);
+        const twinkle = animateTwinkle ? .88 + .12 * Math.sin(tSec * 1.15 + star.phase) : 1;
+        const alpha = palette.stars * star.z * .88 * extinction * twinkle;
+        if (alpha < .025) continue;
+        const sx = star.x * width, sy = star.y * horizon;
+        ctx.fillStyle = `rgba(${star.tint},${alpha})`;
+        if (star.z > .72) {
+          ctx.beginPath();
+          ctx.arc(sx, sy, star.z * .92, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          const s = star.z * 1.25;
+          ctx.fillRect(sx, sy, s, s);
+        }
       }
     }
   }
 
   function drawSunAndMoon(astronomy) {
-    const ctx=celestialContext, width=celestialWidth, height=celestialHeight;
+    const ctx = celestialContext, width = celestialWidth, height = celestialHeight;
     if (!width || !height) return;
-    ctx.clearRect(0,0,width,height);
-    const bodies=skyLayout(astronomy,width,height,clarity,visibility,sunlight);
-    twilightLayer=twilight>.015 && canvas.clientWidth
-      ? twilightSky(dawn,high,sunProgress,width,canvas.clientWidth) : null;
-    canvas.style.background=skyBackground(palette,bodies,width);
-    if (!lunarMap && !waitingForMap && bodies.some(body=>!body.solar && body.light.opacity)) {
-      waitingForMap=true;
-      loadLunarMap().then(map=>{
+    ctx.clearRect(0, 0, width, height);
+    const bodies = skyLayout(astronomy, width, height, clarity, visibility, sunlight);
+    twilightLayer = twilight > .015 && canvas.clientWidth
+      ? twilightSky(dawn, high, sunProgress, width, canvas.clientWidth) : null;
+    canvas.style.background = skyBackground(palette, bodies, width);
+    if (!lunarMap && !waitingForMap && bodies.some(body => !body.solar && body.light.opacity)) {
+      waitingForMap = true;
+      loadLunarMap().then(map => {
         if (map && !stopped) resizeCelestial();
       });
     }
-    drawSkyTracks(ctx,bodies,width,height);
-    drawLensFlare(ctx,bodies,width,height);
-    drawSkyBodies(ctx,astronomy,bodies);
+    drawSkyTracks(ctx, bodies, width, height);
+    drawLensFlare(ctx, bodies, width, height);
+    drawSkyBodies(ctx, astronomy, bodies);
   }
 
   function paint(time) {
-    const t = time/1000;
-    ctx.clearRect(0,0,width,height);
-    drawCelestialSky();
-    for (const bank of clouds) bank.draw(ctx,width,height,t,drift*Math.min(7,.6+.55*wind));
+    const t = time / 1000;
+    ctx.clearRect(0, 0, width, height);
+    drawCelestialSky(t);
+    for (const bank of clouds) bank.draw(ctx, width, height, t, drift * Math.min(7, .6 + .55 * wind));
     if (storm && !motion.matches) {
       // Brief, localized illumination inside the cloud deck.
-      const phase=t%12;
-      if (phase<.8) {
-        const x=width*(.5+.3*Math.cos(Math.floor(t/12)*2.4));
-        const flash=ctx.createRadialGradient(x,35,0,x,35,Math.min(370,width*.78));
-        flash.addColorStop(0,'#d8e4ff65');
-        flash.addColorStop(.38,'#a5c1ff37');
-        flash.addColorStop(1,'#93acff00');
+      const phase = t % 12;
+      if (phase < .8) {
+        const x = width * (.5 + .3 * Math.cos(Math.floor(t / 12) * 2.4));
+        const flash = ctx.createRadialGradient(x, 35, 0, x, 35, Math.min(370, width * .78));
+        flash.addColorStop(0, '#d8e4ff65');
+        flash.addColorStop(.38, '#a5c1ff37');
+        flash.addColorStop(1, '#93acff00');
         ctx.save();
-        ctx.globalAlpha=smoothSkyFade(phase,0,.12)*(1-smoothSkyFade(phase,.12,.8));
-        ctx.fillStyle=flash;
-        ctx.fillRect(0,0,width,height);
+        ctx.globalAlpha = smoothSkyFade(phase, 0, .12) * (1 - smoothSkyFade(phase, .12, .8));
+        ctx.fillStyle = flash;
+        ctx.fillRect(0, 0, width, height);
         ctx.restore();
       }
     }
     if (wet) {
-      const count=Math.min(particles.length,Math.ceil((25+strength*(snow?245:160))*width/425));
-      const slant=drift*Math.min(.55,wind*.045);
-      for (let i=0;i<count;i++) {
-        const p=particles[i];
+      const count = Math.min(particles.length, Math.ceil((25 + strength * (snow ? 245 : 160)) * width / 425));
+      const slant = drift * Math.min(.55, wind * .045);
+      for (let i = 0; i < count; i++) {
+        const p = particles[i];
         const flake = snow && (!rain || p.z < .65);
-        const y = (p.y*height+t*(flake ? 32 : 230+strength*190)*p.z)%height;
-        const dx = y*slant+(flake ? 12*Math.sin(t+p.y*40) : 0);
-        const x = ((p.x*width+dx)%width+width)%width;
+        const y = (p.y * height + t * (flake ? 32 : 230 + strength * 190) * p.z) % height;
+        const dx = y * slant + (flake ? 12 * Math.sin(t + p.y * 40) : 0);
+        const x = ((p.x * width + dx) % width + width) % width;
         if (flake) {
-          ctx.fillStyle = `rgba(247,251,255,${p.z*.85})`;
+          ctx.fillStyle = `rgba(247,251,255,${p.z * .85})`;
           ctx.beginPath();
-          ctx.arc(x,y,p.z*2.45,0,Math.PI*2);
+          ctx.arc(x, y, p.z * 2.45, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          ctx.strokeStyle = `rgba(203,233,255,${p.z*.48})`;
+          ctx.strokeStyle = `rgba(203,233,255,${p.z * .48})`;
           ctx.beginPath();
-          ctx.moveTo(x,y);
-          const length=(7+strength*12)*p.z;
-          ctx.lineTo(x+slant*length,y+length);
+          ctx.moveTo(x, y);
+          const length = (7 + strength * 12) * p.z;
+          ctx.lineTo(x + slant * length, y + length);
           ctx.stroke();
         }
       }
     }
   }
+
   function animate(time) {
-    if (time-last >= 33) {
+    if (time - last >= 33) {
       paint(time);
       last = time;
     }
     frame = requestAnimationFrame(animate);
   }
+
   function resizeSky() {
     resizeCelestial();
-    const scale = Math.min(devicePixelRatio,2);
+    const scale = Math.min(devicePixelRatio, 2);
     if (width === canvas.clientWidth && height === canvas.clientHeight &&
-        canvas.width === Math.floor(width*scale) && canvas.height === Math.floor(height*scale)) return;
+        canvas.width === Math.floor(width * scale) && canvas.height === Math.floor(height * scale)) return;
     width = canvas.clientWidth;
     height = canvas.clientHeight;
-    canvas.width = width*scale;
-    canvas.height = height*scale;
-    ctx.setTransform(scale,0,0,scale,0,0);
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
     paint(motion.matches ? 1000 : performance.now());
   }
+
   function updatePlayback() {
     cancelAnimationFrame(frame);
     clearTimeout(minuteTimer);
     if (document.hidden) return;
     if (staticSky()) {
       paint(1000);
-      minuteTimer=setTimeout(updatePlayback,60000-Date.now()%60000);
+      minuteTimer = setTimeout(updatePlayback, 60000 - Date.now() % 60000);
     } else frame = requestAnimationFrame(animate);
   }
+
   const heroObserver = new ResizeObserver(() => {
     resizeCelestial();
     if (staticSky()) paint(1000);
   });
   heroObserver.observe(celestialCanvas);
-  window.addEventListener('resize',resizeSky);
-  document.addEventListener('visibilitychange',updatePlayback);
-  motion.addEventListener('change',updatePlayback);
+  window.addEventListener('resize', resizeSky);
+  document.addEventListener('visibilitychange', updatePlayback);
+  motion.addEventListener('change', updatePlayback);
   canvas.stop = () => {
-    stopped=true;
+    stopped = true;
     heroObserver.disconnect();
     clearTimeout(minuteTimer);
     cancelAnimationFrame(frame);
-    window.removeEventListener('resize',resizeSky);
-    document.removeEventListener('visibilitychange',updatePlayback);
-    motion.removeEventListener('change',updatePlayback);
+    window.removeEventListener('resize', resizeSky);
+    document.removeEventListener('visibilitychange', updatePlayback);
+    motion.removeEventListener('change', updatePlayback);
   };
   resizeSky();
   updatePlayback();

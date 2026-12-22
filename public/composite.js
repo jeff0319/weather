@@ -107,9 +107,14 @@ function trendCloudPixels(samples,angles,width,height,pixels) {
         const t=(y+.5-first)/size;
         const v=(y/height+drift*.28)*frequency;
         const warp=noise(u,v,256)-.5;
-        let billow=0;
-        for (let f=1,gain=.6;f<=16;f*=2,gain*=.54) {
+        let billow=0, gain=.6;
+        for (let f=1;f<=4;f*=2,gain*=.54) {
           billow+=gain*(noise((u+.38*warp)*f,(v+.35*warp)*f+73,256)-.5);
+        }
+        if (.09*amount-billow>-.42) {
+          for (let f=8;f<=16;f*=2,gain*=.54) {
+            billow+=gain*(noise((u+.38*warp)*f,(v+.35*warp)*f+73,256)-.5);
+          }
         }
         const crest=.21+.16*drift+relief*(.36*warp+1.34*billow);
         const base=.82+.1*drift-.24*billow;
@@ -569,7 +574,7 @@ function ultravioletLayer(h,step,id,mini,base) {
     if (!Number.isFinite(uv) || uv<=0) return;
     const wet = wetAt(i), x = (i+.5+(wet ? .46 : 0))*step;
     const lineWidth = wet ? Math.min(stroke,step*.15) : stroke;
-    const band = uvBands.find(band => uv<band.max);
+    const band = uvBands.find(band => uv<band.max) || uvBands.at(-1);
     const top = value => y-height*uvRatio(value)*(wet?wetScale:1);
     const tip = top(uv);
     bars += `<g><title>紫外线指数 ${uv.toFixed(1)} · ${band.label}</title>
@@ -644,12 +649,18 @@ function lunarPeriods(times, latitude, longitude, offsetSeconds) {
     // Compare whole local minutes, not samples carrying the seconds of moonrise.
     // Near the zenith the apparent tilt can change several degrees in one minute.
     const minute=60000;
-    const left=Math.ceil(Math.max(from,peak-hour/4)/minute)*minute;
-    const right=Math.min(to,peak+hour/4,last-minute);
+    let loMin=Math.ceil(Math.max(from,peak-hour/4)/minute);
+    let hiMin=Math.floor(Math.min(to,peak+hour/4,last-minute)/minute);
+    while (hiMin-loMin>3) {
+      const m1=loMin+Math.floor((hiMin-loMin)/3);
+      const m2=hiMin-Math.floor((hiMin-loMin)/3);
+      if (altitude(m1*minute)<altitude(m2*minute)) loMin=m1+1;
+      else hiMin=m2-1;
+    }
     peak=Math.floor(Math.min(peak,last-minute)/minute)*minute;
     highest=-Infinity;
-    for (let time=left; time<=right; time+=minute) {
-      const height=altitude(time);
+    for (let m=loMin; m<=hiMin; m++) {
+      const time=m*minute, height=altitude(time);
       if (height>highest) {peak=time;highest=height;}
     }
     // A rising or setting arc cut by the forecast boundary has no peak to label.
@@ -676,7 +687,7 @@ function lunarCurve(angles,periods,daylightX,step,mini=false) {
   for (const period of periods) {
     const x=daylightX(period.peak);
     if (x===null || period.peak===period.rise || period.peak===period.set) continue;
-    const index=Math.floor(x/step-.5);
+    const index=Math.max(0,Math.min(angles.length-1,Math.floor(x/step-.5)));
     knots.push({x,height:period.peakHeight*angles[index].moonScale});
   }
   return elevationCurve(knots,mini);
@@ -1182,7 +1193,7 @@ const hourMetricColors = {
 function metricColor(key, value) {
   if (!Number.isFinite(value)) return 'inherit';
   if (key === 'temperature_2m' || key === 'apparent_temperature') return temperatureColor(value);
-  if (key === 'uv_index') return uvBands.find(band => value < band.max).color;
+  if (key === 'uv_index') return (uvBands.find(band => value < band.max) || uvBands.at(-1)).color;
   return hourMetricColors[key] || 'inherit';
 }
 
@@ -1210,6 +1221,7 @@ function hourlyRows(h, ids, current = null) {
 }
 
 function alignHourlyLines(rows) {
+  const updates = [];
   for (const row of rows.querySelectorAll('.hourly-timeline-row')) {
     if (!row.getClientRects().length) continue;
     const condition = row.querySelector('.hourly-timeline-condition');
@@ -1217,6 +1229,9 @@ function alignHourlyLines(rows) {
     const track = row.querySelector('.hourly-timeline-track');
     const start = label.getBoundingClientRect().right + 10 - track.getBoundingClientRect().left;
     const halfWidth = track.querySelector('b').getBoundingClientRect().width / 2;
+    updates.push([track, start, halfWidth]);
+  }
+  for (const [track, start, halfWidth] of updates) {
     track.style.setProperty('--line-start', `${start}px`);
     track.style.setProperty('--badge-half', `${halfWidth}px`);
   }
@@ -1484,7 +1499,7 @@ function fitTemperatureLabels(container,{curveBands,labelTop,labelBottom},left=c
   const labels = [...container.querySelectorAll('[data-thermal-label]')];
   const scale = chartTextScale(container);
   const boxes = labels.map(label => {
-    const box = label.getBBox();
+    const box = label._bbox || (label._bbox = label.getBBox());
     const baseline = Number(label.getAttribute('y'));
     const x = Math.max(left+4,Math.min(box.x,right-4-box.width));
     return {x,dx:x-box.x,width:box.width,y:baseline+(box.y-baseline)*scale,height:box.height*scale};
@@ -1762,7 +1777,7 @@ function renderComposite(forecast,location=forecast){
       if (renderedWidth===scroll.clientWidth) drawMain();
     });
   }, {passive:true});
-  root.querySelectorAll('[data-hours]').forEach(button=>button.onclick=()=>{span=Math.min(Number(button.dataset.hours),n);root.querySelectorAll('[data-hours]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));draw();});
+  root.querySelectorAll('[data-hours]').forEach(button=>button.onclick=()=>{span=Math.min(Number(button.dataset.hours),n);root.querySelectorAll('[data-hours]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));draw(false);});
   root.querySelector('[data-now]').onclick=()=>{ clearCursor(); go(todayStart,true); };
   function clearCursor() {
     detailsOpen = false;
@@ -1870,7 +1885,7 @@ function renderComposite(forecast,location=forecast){
       ${rain > 0 || snow > 0 ? `<div class="composite-hour-group hour-core">
         <span><small>降水</small> ${cells(precipitation)}</span>
       </div>` : ''}
-      <div class="composite-hour-group hour-secondary">${cells([['云量',fmt(h.cloud_cover?.[i],0,'%')],['风速',fmt(Number.isFinite(speed) ? speed * windFactor() : null,1,' '+windUnit)],['风向',compass],['UV',uvLabel ? `${fmt(uv,1)} · ${uvLabel}` : '—'],['日照',fmt(h.sunshine_duration?.[i]/60,0,' 分钟')],...twilight,...moonEvents])}</div>`;
+      <div class="composite-hour-group hour-secondary">${cells([['云量',fmt(h.cloud_cover?.[i],0,'%')],['风速',fmt(Number.isFinite(speed) ? speed * windFactor() : null,1,' '+windUnit)],['风向',compass],['UV',uvLabel ? `${fmt(uv,1)} · ${uvLabel}` : '—'],['日照',fmt(Number.isFinite(h.sunshine_duration?.[i]) ? h.sunshine_duration[i]/60 : null,0,' 分钟')],...twilight,...moonEvents])}</div>`;
     hourCard.hidden = false;
     hourCard.scrollTop = 0;
     positionHourCard(opening);
@@ -2055,6 +2070,7 @@ function renderComposite(forecast,location=forecast){
   if (scroll.clientWidth) draw();
   document.fonts?.ready.then(() => {
     if (!scroll.isConnected || !mainChart) return;
+    for (const label of scroll.querySelectorAll('[data-thermal-label]')) label._bbox = null;
     fitDateLabels(scroll);
     fitTimelineEdges();
     fitChartOverlays(scroll);
