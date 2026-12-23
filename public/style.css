@@ -1161,30 +1161,30 @@ main > .toolbar {
   z-index: 6;
   top: calc(100% + 4px);
   right: 0;
-  width: min(300px, calc(100vw - 32px));
+  width: min(262px, calc(100vw - 32px));
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 11px 11px;
+  gap: 7px;
+  padding: 9px 10px;
   border: 1px solid #cae9ff36;
   border-radius: 13px;
   font-size: 12px;
-  text-shadow: 0 1px 2px rgba(2, 11, 24, .75);
+  text-shadow: 0 1px 2px rgba(2, 11, 24, .85);
 }
 
 .composite-layer-options .layer-presets {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 5px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid #cde6ff1c;
+  gap: 4px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid #cde6ff20;
 }
 
 .composite-layer-options .layer-presets button {
-  padding: 4px 6px;
-  min-height: 26px;
+  padding: 3px 6px;
+  min-height: 24px;
   border-radius: 7px;
-  background: #cce7ff12;
+  background: #cce7ff14;
   color: var(--secondary);
   font-size: 11px;
   font-weight: 500;
@@ -1192,7 +1192,7 @@ main > .toolbar {
 }
 
 .composite-layer-options .layer-presets button:hover {
-  background: #cce7ff24;
+  background: #cce7ff26;
   color: var(--primary);
   filter: none;
 }
@@ -1201,61 +1201,77 @@ main > .toolbar {
   background: var(--selected);
   color: var(--primary);
   font-weight: 600;
-  box-shadow: inset 0 0 0 1px #bce4ff42;
+  box-shadow: inset 0 0 0 1px #bce4ff48;
 }
 
-.composite-layer-options .layer-group {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.composite-layer-options .layer-group + .layer-group {
-  padding-top: 6px;
-  border-top: 1px solid #cde6ff12;
-}
-
-.composite-layer-options .layer-group-title {
-  font-size: 10.5px;
-  font-weight: 540;
-  letter-spacing: .04em;
-  color: rgba(196, 222, 245, .64);
-  line-height: 1.1;
-  padding-left: 2px;
-}
-
-.composite-layer-options .layer-group-items {
+.composite-layer-options .layer-checklist {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px;
+  gap: 2px 8px;
 }
 
 .composite-layer-options label {
-  display: block;
-  min-width: 0;
-  cursor: pointer;
-}
-
-.composite-layer-options input {
-  position: absolute;
-  opacity: 0;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-}
-
-.composite .composite-layer-options [data-layer-key] {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 29px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  border: 1px solid rgba(204, 232, 255, .10);
-  background: rgba(204, 232, 255, .05);
-  color: rgba(214, 232, 248, .72);
+  min-height: 27px;
+  padding: 2px 5px;
+  border-radius: 7px;
+  min-width: 0;
+  cursor: pointer;
+  transition: background .14s ease;
+}
+
+.composite-layer-options label:hover {
+  background: rgba(210, 236, 255, .12);
+}
+
+.composite-layer-options input[type=checkbox] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin: 0;
+  border-radius: 4px;
+  border: 1.25px solid rgba(196, 226, 250, .48);
+  background: rgba(10, 28, 48, .28);
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+
+.composite-layer-options input[type=checkbox]:checked {
+  border-color: #8ce4df;
+  background: linear-gradient(145deg, #62d4cf, #46b2d6);
+  box-shadow: 0 0 8px rgba(104, 228, 220, .35);
+}
+
+.composite-layer-options input[type=checkbox]:checked::after {
+  content: '';
+  position: absolute;
+  left: 3.6px;
+  top: 1.2px;
+  width: 4.2px;
+  height: 7.4px;
+  border: solid #082032;
+  border-width: 0 1.8px 1.8px 0;
+  transform: rotate(42deg);
+}
+
+.composite-layer-options input[type=checkbox]:focus-visible {
+  outline: 1.5px solid #9ad6ec;
+  outline-offset: 1px;
+}
+
+.composite .composite-layer-options [data-layer-key] {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: #edf6ff;
   white-space: nowrap;
-  transition: background .16s ease, border-color .16s ease, color .16s ease, opacity .16s ease;
+  transition: opacity .15s ease;
 }
 
 .composite .composite-layer-options [data-layer-key] em {
@@ -1267,41 +1283,21 @@ main > .toolbar {
   text-overflow: ellipsis;
 }
 
-.composite-layer-options label:hover [data-layer-key] {
-  background: rgba(204, 232, 255, .11);
-  border-color: rgba(204, 232, 255, .20);
-}
-
-.composite-layer-options input:checked + [data-layer-key] {
-  background: rgba(176, 224, 255, .16);
-  border-color: rgba(196, 234, 255, .34);
-  color: #f4faff;
-}
-
-.composite-layer-options input:checked + [data-layer-key] em {
-  font-weight: 540;
-}
-
 .composite-layer-options input:not(:checked) + [data-layer-key] {
-  opacity: .56;
-}
-
-.composite-layer-options input:focus-visible + [data-layer-key] {
-  outline: 1.5px solid #9ad6ec;
-  outline-offset: 1px;
+  opacity: .50;
 }
 
 .composite-layer-options .layer-mark-svg {
   display: block;
-  width: 22px;
-  height: 12px;
+  width: 20px;
+  height: 11px;
   flex: none;
 }
 
 .composite-layer-options i[data-mark=temperature],
 .composite-layer-options i[data-mark=feels] {
   display: block;
-  width: 22px;
+  width: 20px;
   height: 3px;
   flex: none;
   border: 0;
@@ -1314,13 +1310,11 @@ main > .toolbar {
 
 @media (max-width: 340px) {
   .composite .composite-layer-options {
-    gap: 6px;
     font-size: 11px;
-    padding: 8px;
+    padding: 7px 8px;
   }
-  .composite .composite-layer-options [data-layer-key] {
-    padding: 4px 6px;
-    gap: 5px;
+  .composite-layer-options .layer-checklist {
+    gap: 2px 4px;
   }
 }
 
@@ -1588,19 +1582,19 @@ main > .toolbar {
   overflow-y: auto;
   overflow-anchor: none;
   scrollbar-width: thin;
-  border: 1px solid rgba(235, 248, 255, .40);
+  border: 1px solid rgba(238, 250, 255, .44);
   border-radius: 16px;
   background:
-    radial-gradient(115% 85% at 0% 0%, rgba(255, 255, 255, .17), transparent 52%),
-    linear-gradient(135deg, rgba(255, 255, 255, .07), transparent 44%, rgba(210, 238, 255, .04)),
-    linear-gradient(168deg, rgba(16, 38, 62, .26), rgba(14, 34, 56, .20) 48%, rgba(10, 28, 48, .30));
+    radial-gradient(115% 85% at 0% 0%, rgba(255, 255, 255, .18), transparent 52%),
+    linear-gradient(135deg, rgba(255, 255, 255, .06), transparent 44%, rgba(210, 238, 255, .04)),
+    linear-gradient(168deg, rgba(16, 38, 62, .18), rgba(14, 34, 56, .13) 48%, rgba(10, 28, 48, .22));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, .55),
-    inset 1px 0 0 rgba(238, 250, 255, .14),
+    inset 0 1px 0 rgba(255, 255, 255, .58),
+    inset 1px 0 0 rgba(238, 250, 255, .16),
     inset 0 -1px 0 rgba(190, 230, 255, .18),
     0 10px 26px rgba(3, 13, 27, .22);
-  -webkit-backdrop-filter: blur(8px) saturate(145%) brightness(1.06);
-  backdrop-filter: blur(8px) saturate(145%) brightness(1.06);
+  -webkit-backdrop-filter: blur(10px) saturate(175%) brightness(1.10);
+  backdrop-filter: blur(10px) saturate(175%) brightness(1.10);
   color: var(--primary);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -2602,24 +2596,16 @@ main > .toolbar {
 .metric-options,
 .composite .composite-layer-options,
 .floating-weather-actions {
-  border-color: rgba(232, 246, 255, .34);
+  border-color: rgba(236, 248, 255, .38);
   background:
-    radial-gradient(120% 90% at 0% 0%, rgba(255, 255, 255, .12), transparent 54%),
-    linear-gradient(168deg, rgba(16, 38, 62, .48), rgba(12, 31, 52, .56));
+    radial-gradient(120% 90% at 0% 0%, rgba(255, 255, 255, .15), transparent 54%),
+    linear-gradient(168deg, rgba(16, 38, 62, .26), rgba(12, 31, 52, .34));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, .38),
-    inset 0 -1px 0 rgba(190, 230, 255, .12),
-    0 9px 24px rgba(3, 13, 27, .32);
-  -webkit-backdrop-filter: blur(11px) saturate(140%) brightness(1.04);
-  backdrop-filter: blur(11px) saturate(140%) brightness(1.04);
-}
-
-.composite .composite-layer-options {
-  background:
-    radial-gradient(120% 90% at 0% 0%, rgba(255, 255, 255, .11), transparent 54%),
-    linear-gradient(168deg, rgba(12, 30, 50, .74), rgba(9, 24, 42, .82));
-  -webkit-backdrop-filter: blur(14px) saturate(140%) brightness(1.02);
-  backdrop-filter: blur(14px) saturate(140%) brightness(1.02);
+    inset 0 1px 0 rgba(255, 255, 255, .44),
+    inset 0 -1px 0 rgba(190, 230, 255, .14),
+    0 9px 24px rgba(3, 13, 27, .26);
+  -webkit-backdrop-filter: blur(11px) saturate(170%) brightness(1.08);
+  backdrop-filter: blur(11px) saturate(170%) brightness(1.08);
 }
 
 main footer {

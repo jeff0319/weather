@@ -371,7 +371,7 @@ function solarColor(elevation,rising) {
 function sunshineLayer(h,clouds,angles,step,id,mini,curve,cloudCenter=null) {
   const {path,points,horizon}=curve;
   const width=angles.length*step, depth=mini?72:202;
-  let tones='',light='',glow='',start=null;
+  let tones='',lightAbove='',lightBelow='',glow='',start=null;
   const transmission=clouds.map((cloud,i)=>cloud.direct ?? solarTransmission(h,i,cloud));
   points.forEach(({x,height},i)=>{
     const index=Math.min(angles.length-1,Math.max(0,x/step-.5));
@@ -379,27 +379,38 @@ function sunshineLayer(h,clouds,angles,step,id,mini,curve,cloudCenter=null) {
     const gain=transmission[j]*(1-t)+(transmission[j+1]??transmission[j])*t;
     const rising=(points[i+1]?.height??height)>(points[i-1]?.height??height);
     const color=solarColor(height,rising);
-    const alpha=height<0 ? .48 : .24+.76*gain;
+    const alpha=height<0 ? .52 : 1;
     tones+=`<stop offset="${x/width}" stop-color="${color}" stop-opacity="${alpha.toFixed(3)}"/>`;
-    const strength=Math.sqrt(Math.max(0,height))*gain;
-    light+=`<stop offset="${x/width}" stop-color="white" stop-opacity="${strength.toFixed(3)}"/>`;
+    const sunStrength=Math.sqrt(Math.max(0,height));
+    lightAbove+=`<stop offset="${x/width}" stop-color="white" stop-opacity="${sunStrength.toFixed(3)}"/>`;
+    lightBelow+=`<stop offset="${x/width}" stop-color="white" stop-opacity="${(sunStrength*gain).toFixed(3)}"/>`;
     if (height>0 && start===null) start=points[i-1]?.x ?? x;
     if (start!==null && (height<=0 || i===points.length-1)) {
       glow+=`<ellipse cx="${(start+x)/2}" cy="${horizon}" rx="${(x-start)*.71}" ry="${depth-horizon}" fill="url(#${id}-solar-spill)"/>`;
       start=null;
     }
   });
-  // Only the downward spill receives the textured shadow. Keep the arc
-  // and the current-time marker readable above an overcast sky.
+  // Above the cloud layer, sunlight stays at full astronomical intensity;
+  // below the cloud layer, transmission and textured cloud shade attenuate the spill.
+  const splitY = cloudCenter===null ? null : Math.max(horizon, cloudCenter);
   const shade=cloudCenter===null ? '' :
     `<use href="#trend-cloud-shade" transform="translate(0 ${cloudCenter}) scale(${width/cloudTextureWidth(clouds.length)} ${(depth-cloudCenter)/cloudShadowHeight})"/>`;
-  return `<g data-solar-height opacity="${mini ? .76 : 1}"><defs>
+  const spillMarkup = splitY === null
+    ? `<g mask="url(#${id}-solar-mask-below)">${glow}</g>`
+    : `<g clip-path="url(#${id}-above-clouds)" mask="url(#${id}-solar-mask-above)">${glow}</g>
+       <g clip-path="url(#${id}-below-clouds)" mask="url(#${id}-solar-mask-below)">${glow}</g>`;
+  return `<g data-solar-height opacity="${mini ? .8 : 1}"><defs>
     <linearGradient id="${id}-solar-tone" gradientUnits="userSpaceOnUse" x2="${width}">${tones}</linearGradient>
-    <linearGradient id="${id}-solar-light">${light}</linearGradient>
+    <linearGradient id="${id}-solar-light-above">${lightAbove}</linearGradient>
+    <linearGradient id="${id}-solar-light">${lightBelow}</linearGradient>
     <linearGradient id="${id}-solar-edge" x2="0" y2="1">
       <stop stop-color="black"/><stop offset="1" stop-color="black" stop-opacity="0"/>
     </linearGradient>
-    <mask id="${id}-solar-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${depth}">
+    <mask id="${id}-solar-mask-above" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${depth}">
+      <rect width="${width}" height="${depth}" fill="url(#${id}-solar-light-above)"/>
+      <rect width="${width}" height="${horizon}" fill="url(#${id}-solar-edge)"/>
+    </mask>
+    <mask id="${id}-solar-mask-below" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${depth}">
       <rect width="${width}" height="${depth}" fill="url(#${id}-solar-light)"/>
       <rect width="${width}" height="${horizon}" fill="url(#${id}-solar-edge)"/>
       ${shade}
@@ -412,14 +423,16 @@ function sunshineLayer(h,clouds,angles,step,id,mini,curve,cloudCenter=null) {
     </radialGradient>
     <clipPath id="${id}-above-horizon"><rect width="${width}" height="${horizon}"/></clipPath>
     <clipPath id="${id}-below-horizon"><rect y="${horizon}" width="${width}" height="${depth-horizon}"/></clipPath>
+    ${splitY === null ? '' : `<clipPath id="${id}-above-clouds"><rect width="${width}" height="${splitY}"/></clipPath>
+    <clipPath id="${id}-below-clouds"><rect y="${splitY}" width="${width}" height="${depth-splitY}"/></clipPath>`}
     <path id="${id}-solar-arc" d="${path}"/>
   </defs>
-  <g mask="url(#${id}-solar-mask)">${glow}</g>
-  <path d="${path}V${horizon}H${points[0].x}Z" clip-path="url(#${id}-above-horizon)" fill="url(#${id}-solar-tone)" opacity=".19"/>
+  ${spillMarkup}
+  <path d="${path}V${horizon}H${points[0].x}Z" clip-path="url(#${id}-above-horizon)" fill="url(#${id}-solar-tone)" opacity=".20"/>
   <g fill="none" stroke="url(#${id}-solar-tone)" stroke-linecap="round" stroke-linejoin="round">
-    <use href="#${id}-solar-arc" clip-path="url(#${id}-above-horizon)" stroke-width="${mini?4.2:7.5}" opacity=".13"/>
-    <use href="#${id}-solar-arc" clip-path="url(#${id}-above-horizon)" stroke-width="${mini?1.15:1.85}"/>
-    <use href="#${id}-solar-arc" clip-path="url(#${id}-below-horizon)" stroke-width="${mini?.85:1.1}" opacity=".52"/>
+    <use href="#${id}-solar-arc" clip-path="url(#${id}-above-horizon)" stroke-width="${mini?4.8:8.5}" opacity=".16"/>
+    <use href="#${id}-solar-arc" clip-path="url(#${id}-above-horizon)" stroke-width="${mini?1.4:2.25}"/>
+    <use href="#${id}-solar-arc" clip-path="url(#${id}-below-horizon)" stroke-width="${mini?.9:1.15}" opacity=".52"/>
   </g></g>`;
 }
 
@@ -593,15 +606,10 @@ function shortWeekday(time) {
 }
 
 const chartLayers = {
-  temperature:'气温', feels:'体感', humidity:'湿度', pressure:'气压', clouds:'云量',
-  sunshine:'太阳高度', moon:'月亮高度', daylight:'月相标记', celestialTimes:'日月出落时间', precipitation:'雨雪', uv:'紫外线', wind:'风速与风向',
+  temperature:'气温', feels:'体感', precipitation:'雨雪', clouds:'云量',
+  wind:'风速风向', uv:'紫外线', humidity:'湿度', pressure:'气压',
+  sunshine:'太阳高度', moon:'月亮高度', daylight:'月相标记', celestialTimes:'出落时间',
 };
-const chartLayerGroups = [
-  { title: '温度与体感', keys: ['temperature', 'feels'] },
-  { title: '降水与云风', keys: ['precipitation', 'clouds', 'wind', 'uv'] },
-  { title: '大气环境', keys: ['humidity', 'pressure'] },
-  { title: '天文与时间', keys: ['sunshine', 'moon', 'daylight', 'celestialTimes'] },
-];
 function layerLegendMark(key) {
   const svg = body => `<svg class="layer-mark-svg" viewBox="0 0 22 12" width="22" height="12" aria-hidden="true">${body}</svg>`;
   switch (key) {
@@ -622,9 +630,9 @@ function layerLegendMark(key) {
     case 'pressure':
       return svg(`<path d="M2 7.2Q7 3.2 11.5 6.2T20 5.4" fill="none" stroke="#d5adff" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="3.2 2.6"/>`);
     case 'sunshine':
-      return svg(`<path d="M1 8.8H21" stroke="#cfe3f7" stroke-opacity=".42" stroke-width=".9"/><path d="M3.5 8.8Q11 -0.6 18.5 8.8Z" fill="#ffd976" fill-opacity=".22"/><path d="M3.5 8.8Q11 -0.6 18.5 8.8" fill="none" stroke="#ffe188" stroke-width="1.75" stroke-linecap="round"/>`);
+      return svg(`<path d="M1 8.8H21" stroke="#cfe3f7" stroke-opacity=".42" stroke-width=".9"/><path d="M3.5 8.8Q11 -0.6 18.5 8.8Z" fill="#ffd976" fill-opacity=".24"/><path d="M3.5 8.8Q11 -0.6 18.5 8.8" fill="none" stroke="#ffe188" stroke-width="2" stroke-linecap="round"/>`);
     case 'moon':
-      return svg(`<path d="M1 8.8H21" stroke="#cfe3f7" stroke-opacity=".42" stroke-width=".9"/><path d="M3.5 8.8Q11 0 18.5 8.8" fill="none" stroke="#a8d4ff" stroke-width="1.4" stroke-dasharray="3 2.2" stroke-linecap="round"/>`);
+      return svg(`<path d="M1 8.8H21" stroke="#cfe3f7" stroke-opacity=".42" stroke-width=".9"/><path d="M3.5 8.8Q11 0 18.5 8.8" fill="none" stroke="#dbeeff" stroke-width="3" stroke-opacity=".24" stroke-linecap="round"/><path d="M3.5 8.8Q11 0 18.5 8.8" fill="none" stroke="#f0f8ff" stroke-width="1.05" stroke-linecap="round"/>`);
     case 'daylight':
       return svg(`<circle cx="11" cy="6" r="4.6" fill="#0d2238" fill-opacity=".45" stroke="#cfe6ff" stroke-opacity=".42" stroke-width=".8"/><path d="M11 1.4A4.6 4.6 0 1 1 11 10.6A2.2 4.6 0 1 0 11 1.4Z" fill="#fff4d2"/>`);
     case 'celestialTimes':
@@ -729,14 +737,15 @@ function lunarLayer({path,horizon,points},id,mini) {
     <title>月亮高度</title>
     <defs>
       <linearGradient id="${id}-lunar-silver" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${horizon-1}" y2="${horizon+1}">
-        <stop stop-color="#a8d4ff" stop-opacity=".86"/>
-        <stop offset="1" stop-color="#8bb8e6" stop-opacity=".26"/>
+        <stop stop-color="#eef7ff" stop-opacity=".92"/>
+        <stop offset="1" stop-color="#c3dcf5" stop-opacity=".28"/>
       </linearGradient>
       <clipPath id="${id}-lunar-above"><rect width="${width}" height="${horizon}"/></clipPath>
       <path id="${id}-lunar-arc" d="${path}"/>
     </defs>
-    <use href="#${id}-lunar-arc" clip-path="url(#${id}-lunar-above)" fill="none" stroke="#a8d4ff" stroke-width="${mini ? 2.4 : 4.2}" stroke-opacity=".11" stroke-linecap="round"/>
-    <use href="#${id}-lunar-arc" fill="none" stroke="url(#${id}-lunar-silver)" stroke-width="${mini ? .9 : 1.25}" stroke-dasharray="${mini ? '2.4 2.2' : '4 3.2'}" stroke-linecap="round"/>
+    <use href="#${id}-lunar-arc" clip-path="url(#${id}-lunar-above)" fill="none" stroke="#dbeeff" stroke-width="${mini ? 3.2 : 5.6}" stroke-opacity=".14" stroke-linecap="round"/>
+    <use href="#${id}-lunar-arc" clip-path="url(#${id}-lunar-above)" fill="none" stroke="#eef7ff" stroke-width="${mini ? 1.8 : 2.8}" stroke-opacity=".22" stroke-linecap="round"/>
+    <use href="#${id}-lunar-arc" fill="none" stroke="url(#${id}-lunar-silver)" stroke-width="${mini ? .75 : .95}" stroke-linecap="round"/>
   </g>`;
 }
 
@@ -842,12 +851,12 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
       }
     }
     lunarEvents.sort((a,b)=>a.x-b.x);
-    const fontSize = compact ? 8 : 9;
-    const minGap = compact ? 25 : 29;
+    const fontSize = compact ? 9 : 10.2;
+    const minGap = compact ? 28 : 33;
     const solarY = horizonY - 4;
-    const solarFallbackY = horizonY - 14;
-    const lunarY = horizonY + 13;
-    const lunarFallbackY = horizonY + 24;
+    const solarFallbackY = horizonY - 15;
+    const lunarY = horizonY + 14;
+    const lunarFallbackY = horizonY + 25;
     let lastSolarTopX = -Infinity;
     let lastSolarHighX = -Infinity;
     let lastLunarTopX = -Infinity;
@@ -1192,18 +1201,30 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
       }
       if (!mini) nowTag={x,top:tagTop,bottom:tagTop+22};
       const marker = mini ? `M${x} 0V${base+3}` : `M${x} 0V${tagTop-2}M${x} ${tagTop+21}V${base+3}`;
-      s += `<path d="${marker}" stroke="#aff6f7" stroke-width="${mini ? .75 : 1}" stroke-opacity=".78" stroke-dasharray="3 4">
+      if (!mini) {
+        s += `<defs><linearGradient id="${id}-now-veil" x1="${x-14}" y1="0" x2="${x+14}" y2="0" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#8cf5ee" stop-opacity="0"/><stop offset=".5" stop-color="#8cf5ee" stop-opacity=".13"/><stop offset="1" stop-color="#8cf5ee" stop-opacity="0"/>
+        </linearGradient></defs>
+        <rect x="${x-14}" y="0" width="28" height="${base+3}" fill="url(#${id}-now-veil)"/>
+        <path d="${marker}" stroke="#8cf5ee" stroke-width="4.5" stroke-opacity=".15"/>`;
+      }
+      s += `<path d="${marker}" stroke="#c2fffb" stroke-width="${mini ? .95 : 1.35}" stroke-opacity="${mini ? .86 : .94}">
         <title>现在 ${nowTime.slice(11,16)}</title></path>`;
+      if (!mini) {
+        s += `<path d="M${x-4} ${base+6}L${x} ${base+1}L${x+4} ${base+6}Z" fill="#a8fff7" fill-opacity=".92"/>`;
+      }
       if (Number.isFinite(y) && y>=top && y<=temperatureBottom) {
         nowPoint = {x,y};
         s += `<g transform="translate(${x} ${y})"><g data-now-dot>
-          <circle r="${mini?4:8}" fill="#96ffef" opacity=".13"/>
-          <circle r="${mini?2:3.6}" fill="#ecffff" stroke="#65dfdc" stroke-width="${mini ? .8 : 1.5}"/>
+          <circle r="${mini?4.5:10.5}" fill="#8bf7ef" opacity=".18"/>
+          <circle r="${mini?3:6.2}" fill="#8bf7ef" opacity=".28"/>
+          <circle r="${mini?2.1:3.9}" fill="#f5ffff" stroke="#45d8d2" stroke-width="${mini ? .9 : 1.7}"/>
         </g></g>`;
       }
       if (!mini) s += `<g data-now-tag="${x}">
-        <rect x="-20" y="${tagTop}" width="40" height="19" rx="9.5" fill="#70dcd9" fill-opacity=".2" stroke="#baf9f7" stroke-width=".9" stroke-opacity=".52"/>
-        <text x="0" y="${tagTop+13}" text-anchor="middle" fill="#defffd" font-size="11" font-weight="550">现在</text></g>`;
+        <rect x="-22" y="${tagTop}" width="44" height="20" rx="10" fill="#185966" fill-opacity=".86" stroke="#a8fff7" stroke-width="1.15" stroke-opacity=".88"/>
+        <circle cx="-12.5" cy="${tagTop+10}" r="2.2" fill="#82fff4"/>
+        <text x="4" y="${tagTop+13.5}" text-anchor="middle" fill="#f2fffe" font-size="11" font-weight="600">现在</text></g>`;
     }
   }
   // Clip each visible line segment to the full width of a label, including stroke clearance.
@@ -1838,14 +1859,9 @@ function renderComposite(forecast,location=forecast){
     <button type="button" data-layer-preset="minimal">精简</button>
     <button type="button" data-layer-preset="rain">降水</button>
     <button type="button" data-layer-preset="all">全部</button>
-  </div>` + chartLayerGroups.map(group => `<div class="layer-group">
-    <div class="layer-group-title">${group.title}</div>
-    <div class="layer-group-items">${group.keys.map(key => {
-      const label = chartLayers[key];
-      const text = key === 'precipitation' ? '雨雪' : label;
-      return `<label><input type="checkbox" value="${key}" ${layers.has(key) ? 'checked' : ''}><span data-layer-key="${key}">${layerLegendMark(key)}<em>${text}</em></span></label>`;
-    }).join('')}</div>
-  </div>`).join('');
+  </div><div class="layer-checklist">${Object.entries(chartLayers).map(([key, label]) =>
+    `<label><input type="checkbox" value="${key}" ${layers.has(key) ? 'checked' : ''}><span data-layer-key="${key}">${layerLegendMark(key)}<em>${label}</em></span></label>`
+  ).join('')}</div>`;
   root.innerHTML=`<div class="composite-heading"><div class="trend-title"><h2>天气趋势</h2></div><div class="composite-tools" role="group" aria-label="综合图时间范围">${[24,72,168].map(v=>`<button type="button" data-hours="${v}" aria-pressed="${v===72}">${v/24} 天</button>`).join('')}<button type="button" data-now>今天</button><button type="button" data-zoom="in" aria-label="放大时间轴">＋</button><button type="button" data-zoom="out" aria-label="缩小时间轴">−</button></div></div><div class="range-tools"><div class="composite-readout" aria-live="polite"></div><details class="composite-layer-picker"><summary aria-label="选择图层" title="选择图层">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
         <path d="m2 8 10-5 10 5-10 5z" fill="currentColor" fill-opacity=".14"/>
@@ -2165,11 +2181,11 @@ function renderComposite(forecast,location=forecast){
     touchHint.textContent = '轻点查看小时天气 · 双指缩放';
   }
   const inspect=(e, immediate = false)=>{
+    if (!detailsOpen) return;
     const rect=scroll.getBoundingClientRect();
     const i=Math.max(0,Math.min(n-1,Math.floor((e.clientX-rect.left+scroll.scrollLeft)/scroll.scrollWidth*n)));
     selectedHour = i;
     paintCursor();
-    if (!detailsOpen) return;
     pendingInspectHour = i;
     if (immediate) {
       if (inspectFrame) { cancelAnimationFrame(inspectFrame); inspectFrame = 0; }
@@ -2455,7 +2471,6 @@ function renderComposite(forecast,location=forecast){
   function toggleHour(point, touch) {
     if (detailsOpen) {
       clearCursor();
-      if (!touch) inspect(point, true);
       return;
     }
     // The tap handler cancels the click that normally dismisses the layer picker.
@@ -2485,7 +2500,7 @@ function renderComposite(forecast,location=forecast){
         return;
       }
     }
-    if (e.pointerType !== 'touch') inspect(e);
+    if (e.pointerType !== 'touch' && detailsOpen) inspect(e);
   });
   function endPan(e) {
     if (!pan || pan.id !== e.pointerId) return;
