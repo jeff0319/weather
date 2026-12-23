@@ -820,8 +820,8 @@ main > .toolbar {
   background:
     linear-gradient(rgba(8, 30, 50, calc(var(--sky-day) * var(--panel-shade))),
       rgba(8, 30, 50, calc(var(--sky-day) * .24)) 112px, transparent 300px),
-    linear-gradient(#a7bdd00e, #25374947 88px, #11263ca1 156px,
-      #102338d4 260px, #112338c9 440px, #122234b8 590px);
+    linear-gradient(#a7bdd00e, #25374947 88px, #11263c8c 156px,
+      #102338a8 260px, #11233880 440px, #12223466 590px);
   box-shadow: inset 0 0 0 1px var(--edge), var(--highlight);
 }
 
@@ -1559,7 +1559,7 @@ main > .toolbar {
   outline-offset: -3px;
 }
 
-/* Frosted glass: luminous translucent surface that picks up sky/chart tint with crisp edge highlight. */
+/* Frosted glass: clear light-passing tint with soft blur so background colors stay lively. */
 .composite .composite-hour-card {
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -1574,23 +1574,23 @@ main > .toolbar {
   overflow-y: auto;
   overflow-anchor: none;
   scrollbar-width: thin;
-  border: 1px solid rgba(230, 246, 255, .36);
+  border: 1px solid rgba(235, 248, 255, .40);
   border-radius: 19px;
   background:
-    radial-gradient(115% 85% at 0% 0%, rgba(255, 255, 255, .18), transparent 52%),
-    linear-gradient(135deg, rgba(255, 255, 255, .08), transparent 42%, rgba(186, 228, 255, .05)),
-    linear-gradient(168deg, rgba(16, 40, 66, .48), rgba(14, 35, 59, .42) 48%, rgba(10, 28, 49, .54));
+    radial-gradient(115% 85% at 0% 0%, rgba(255, 255, 255, .17), transparent 52%),
+    linear-gradient(135deg, rgba(255, 255, 255, .07), transparent 44%, rgba(210, 238, 255, .04)),
+    linear-gradient(168deg, rgba(16, 38, 62, .26), rgba(14, 34, 56, .20) 48%, rgba(10, 28, 48, .30));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, .52),
-    inset 1px 0 0 rgba(235, 248, 255, .12),
-    inset 0 -1px 0 rgba(185, 226, 255, .16),
+    inset 0 1px 0 rgba(255, 255, 255, .55),
+    inset 1px 0 0 rgba(238, 250, 255, .14),
+    inset 0 -1px 0 rgba(190, 230, 255, .18),
     0 10px 26px rgba(3, 13, 27, .22);
-  -webkit-backdrop-filter: blur(18px) saturate(165%) brightness(1.06);
-  backdrop-filter: blur(18px) saturate(165%) brightness(1.06);
+  -webkit-backdrop-filter: blur(8px) saturate(145%) brightness(1.06);
+  backdrop-filter: blur(8px) saturate(145%) brightness(1.06);
   color: var(--primary);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 3px rgba(2, 11, 24, .92);
+  text-shadow: 0 1px 3px rgba(2, 11, 24, .95);
 }
 
 .composite-hour-card[data-side=above] {
