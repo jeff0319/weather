@@ -362,7 +362,7 @@ function elevationCurve(knots,mini=false) {
 }
 
 function solarColor(elevation,rising) {
-  if (elevation<0) return '#90bde9';
+  if (elevation<0) return '#d9985e';
   if (elevation<.18) return rising?'#ffbe62':'#ff865e';
   if (elevation<.38) return rising?'#ffdb78':'#ffb55f';
   return rising?'#fff4b3':'#ffe299';
@@ -371,7 +371,7 @@ function solarColor(elevation,rising) {
 function sunshineLayer(h,clouds,angles,step,id,mini,curve,cloudCenter=null) {
   const {path,points,horizon}=curve;
   const width=angles.length*step, depth=mini?72:202;
-  let tones='',lightAbove='',lightBelow='',glow='',start=null;
+  let tones='',light='',glow='',start=null;
   const transmission=clouds.map((cloud,i)=>cloud.direct ?? solarTransmission(h,i,cloud));
   points.forEach(({x,height},i)=>{
     const index=Math.min(angles.length-1,Math.max(0,x/step-.5));
@@ -379,38 +379,24 @@ function sunshineLayer(h,clouds,angles,step,id,mini,curve,cloudCenter=null) {
     const gain=transmission[j]*(1-t)+(transmission[j+1]??transmission[j])*t;
     const rising=(points[i+1]?.height??height)>(points[i-1]?.height??height);
     const color=solarColor(height,rising);
-    const alpha=height<0 ? .52 : 1;
+    const alpha=height<0 ? .66 : 1;
     tones+=`<stop offset="${x/width}" stop-color="${color}" stop-opacity="${alpha.toFixed(3)}"/>`;
-    const sunStrength=Math.sqrt(Math.max(0,height));
-    lightAbove+=`<stop offset="${x/width}" stop-color="white" stop-opacity="${sunStrength.toFixed(3)}"/>`;
-    lightBelow+=`<stop offset="${x/width}" stop-color="white" stop-opacity="${(sunStrength*gain).toFixed(3)}"/>`;
+    light+=`<stop offset="${x/width}" stop-color="white" stop-opacity="${(Math.sqrt(Math.max(0,height))*gain).toFixed(3)}"/>`;
     if (height>0 && start===null) start=points[i-1]?.x ?? x;
     if (start!==null && (height<=0 || i===points.length-1)) {
       glow+=`<ellipse cx="${(start+x)/2}" cy="${horizon}" rx="${(x-start)*.71}" ry="${depth-horizon}" fill="url(#${id}-solar-spill)"/>`;
       start=null;
     }
   });
-  // Above the cloud layer, sunlight stays at full astronomical intensity;
-  // below the cloud layer, transmission and textured cloud shade attenuate the spill.
-  const splitY = cloudCenter===null ? null : Math.max(horizon, cloudCenter);
   const shade=cloudCenter===null ? '' :
     `<use href="#trend-cloud-shade" transform="translate(0 ${cloudCenter}) scale(${width/cloudTextureWidth(clouds.length)} ${(depth-cloudCenter)/cloudShadowHeight})"/>`;
-  const spillMarkup = splitY === null
-    ? `<g mask="url(#${id}-solar-mask-below)">${glow}</g>`
-    : `<g clip-path="url(#${id}-above-clouds)" mask="url(#${id}-solar-mask-above)">${glow}</g>
-       <g clip-path="url(#${id}-below-clouds)" mask="url(#${id}-solar-mask-below)">${glow}</g>`;
   return `<g data-solar-height opacity="${mini ? .8 : 1}"><defs>
     <linearGradient id="${id}-solar-tone" gradientUnits="userSpaceOnUse" x2="${width}">${tones}</linearGradient>
-    <linearGradient id="${id}-solar-light-above">${lightAbove}</linearGradient>
-    <linearGradient id="${id}-solar-light">${lightBelow}</linearGradient>
+    <linearGradient id="${id}-solar-light">${light}</linearGradient>
     <linearGradient id="${id}-solar-edge" x2="0" y2="1">
       <stop stop-color="black"/><stop offset="1" stop-color="black" stop-opacity="0"/>
     </linearGradient>
-    <mask id="${id}-solar-mask-above" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${depth}">
-      <rect width="${width}" height="${depth}" fill="url(#${id}-solar-light-above)"/>
-      <rect width="${width}" height="${horizon}" fill="url(#${id}-solar-edge)"/>
-    </mask>
-    <mask id="${id}-solar-mask-below" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${depth}">
+    <mask id="${id}-solar-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${depth}">
       <rect width="${width}" height="${depth}" fill="url(#${id}-solar-light)"/>
       <rect width="${width}" height="${horizon}" fill="url(#${id}-solar-edge)"/>
       ${shade}
@@ -423,16 +409,14 @@ function sunshineLayer(h,clouds,angles,step,id,mini,curve,cloudCenter=null) {
     </radialGradient>
     <clipPath id="${id}-above-horizon"><rect width="${width}" height="${horizon}"/></clipPath>
     <clipPath id="${id}-below-horizon"><rect y="${horizon}" width="${width}" height="${depth-horizon}"/></clipPath>
-    ${splitY === null ? '' : `<clipPath id="${id}-above-clouds"><rect width="${width}" height="${splitY}"/></clipPath>
-    <clipPath id="${id}-below-clouds"><rect y="${splitY}" width="${width}" height="${depth-splitY}"/></clipPath>`}
     <path id="${id}-solar-arc" d="${path}"/>
   </defs>
-  ${spillMarkup}
+  <g mask="url(#${id}-solar-mask)">${glow}</g>
   <path d="${path}V${horizon}H${points[0].x}Z" clip-path="url(#${id}-above-horizon)" fill="url(#${id}-solar-tone)" opacity=".20"/>
   <g fill="none" stroke="url(#${id}-solar-tone)" stroke-linecap="round" stroke-linejoin="round">
     <use href="#${id}-solar-arc" clip-path="url(#${id}-above-horizon)" stroke-width="${mini?4.8:8.5}" opacity=".16"/>
     <use href="#${id}-solar-arc" clip-path="url(#${id}-above-horizon)" stroke-width="${mini?1.4:2.25}"/>
-    <use href="#${id}-solar-arc" clip-path="url(#${id}-below-horizon)" stroke-width="${mini?.9:1.15}" opacity=".52"/>
+    <use href="#${id}-solar-arc" clip-path="url(#${id}-below-horizon)" stroke-width="${mini?1.05:1.55}" opacity=".76"/>
   </g></g>`;
 }
 
@@ -632,7 +616,7 @@ function layerLegendMark(key) {
     case 'sunshine':
       return svg(`<path d="M1 8.8H21" stroke="#cfe3f7" stroke-opacity=".42" stroke-width=".9"/><path d="M3.5 8.8Q11 -0.6 18.5 8.8Z" fill="#ffd976" fill-opacity=".24"/><path d="M3.5 8.8Q11 -0.6 18.5 8.8" fill="none" stroke="#ffe188" stroke-width="2" stroke-linecap="round"/>`);
     case 'moon':
-      return svg(`<path d="M1 8.8H21" stroke="#cfe3f7" stroke-opacity=".42" stroke-width=".9"/><path d="M3.5 8.8Q11 0 18.5 8.8" fill="none" stroke="#dbeeff" stroke-width="2.2" stroke-opacity=".18" stroke-linecap="round"/><path d="M3.5 8.8Q11 0 18.5 8.8" fill="none" stroke="#f0f8ff" stroke-width=".8" stroke-linecap="round"/>`);
+      return svg(`<path d="M1 8.8H21" stroke="#cfe3f7" stroke-opacity=".42" stroke-width=".9"/><path d="M3.5 8.8Q11 0 18.5 8.8" fill="none" stroke="#dbeeff" stroke-width="1.6" stroke-opacity=".14" stroke-linecap="round"/><path d="M3.5 8.8Q11 0 18.5 8.8" fill="none" stroke="#f2f8ff" stroke-width=".6" stroke-linecap="round"/>`);
     case 'daylight':
       return svg(`<circle cx="11" cy="6" r="4.6" fill="#0d2238" fill-opacity=".45" stroke="#cfe6ff" stroke-opacity=".42" stroke-width=".8"/><path d="M11 1.4A4.6 4.6 0 1 1 11 10.6A2.2 4.6 0 1 0 11 1.4Z" fill="#fff4d2"/>`);
     case 'celestialTimes':
@@ -737,15 +721,14 @@ function lunarLayer({path,horizon,points},id,mini) {
     <title>月亮高度</title>
     <defs>
       <linearGradient id="${id}-lunar-silver" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${horizon-1}" y2="${horizon+1}">
-        <stop stop-color="#f2f8ff" stop-opacity=".90"/>
-        <stop offset="1" stop-color="#c3dcf5" stop-opacity=".24"/>
+        <stop stop-color="#f2f8ff" stop-opacity=".92"/>
+        <stop offset="1" stop-color="#c8e1fa" stop-opacity=".56"/>
       </linearGradient>
       <clipPath id="${id}-lunar-above"><rect width="${width}" height="${horizon}"/></clipPath>
       <path id="${id}-lunar-arc" d="${path}"/>
     </defs>
-    <use href="#${id}-lunar-arc" clip-path="url(#${id}-lunar-above)" fill="none" stroke="#dbeeff" stroke-width="${mini ? 2.2 : 3.6}" stroke-opacity=".11" stroke-linecap="round"/>
-    <use href="#${id}-lunar-arc" clip-path="url(#${id}-lunar-above)" fill="none" stroke="#eef7ff" stroke-width="${mini ? 1.2 : 1.7}" stroke-opacity=".15" stroke-linecap="round"/>
-    <use href="#${id}-lunar-arc" fill="none" stroke="url(#${id}-lunar-silver)" stroke-width="${mini ? .55 : .7}" stroke-linecap="round"/>
+    <use href="#${id}-lunar-arc" clip-path="url(#${id}-lunar-above)" fill="none" stroke="#dbeeff" stroke-width="${mini ? 1.5 : 2.2}" stroke-opacity=".09" stroke-linecap="round"/>
+    <use href="#${id}-lunar-arc" fill="none" stroke="url(#${id}-lunar-silver)" stroke-width="${mini ? .45 : .5}" stroke-linecap="round"/>
   </g>`;
 }
 
