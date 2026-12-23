@@ -531,6 +531,32 @@ function render() {
   airQuality.classList.add('stat-aqi');
   stats.append(airQuality);
 
+  if (typeof dailyTwilightSummary === 'function') {
+    const todayTwilights = dailyTwilightSummary(data.hourly, d, today);
+    if (todayTwilights.length) {
+      const twilightRow = document.createElement('div');
+      twilightRow.className = 'stat-twilight';
+      twilightRow.title = '今日朝霞与晚霞预报（满分 100）';
+      for (const item of todayTwilights) {
+        const cell = document.createElement('div');
+        cell.className = 'stat';
+        cell.dataset.metric = item.label;
+        cell.title = `今日${item.label}（${item.clock}）· 评分 ${item.pct}/100（${item.grade}）`;
+        const name = document.createElement('span');
+        name.textContent = item.label;
+        const amount = document.createElement('strong');
+        amount.style.color = item.color;
+        amount.textContent = `${item.pct}`;
+        const note = document.createElement('small');
+        note.textContent = ` ${item.clock}`;
+        amount.append(note);
+        cell.append(name, amount);
+        twilightRow.append(cell);
+      }
+      stats.append(twilightRow);
+    }
+  }
+
   $('air-credit').hidden = true;
   if (data.air) renderAir();
 
