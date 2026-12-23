@@ -531,7 +531,9 @@ function render() {
   airQuality.classList.add('stat-aqi');
   stats.append(airQuality);
 
-  if (typeof dailyTwilightSummary === 'function') {
+  // Reserved interface: dailyTwilightSummary(data.hourly, d, today) stays available for future Hero use.
+  const SHOW_HERO_TWILIGHT = false;
+  if (SHOW_HERO_TWILIGHT && typeof dailyTwilightSummary === 'function') {
     const todayTwilights = dailyTwilightSummary(data.hourly, d, today);
     if (todayTwilights.length) {
       const twilightRow = document.createElement('div');
