@@ -88,6 +88,53 @@ for (const f of [4,16,256]) {
 }
 console.log('Daylight, twilight, moonlight and seamless cloud drift passed');
 
+// Hero has one absolute altitude projection: a winter Sun is not stretched
+// to the top and a high Moon is never lowered just to separate the tracks.
+const heroPassage=altitude=>({index:0,samples:[{altitude,progress:.5}]});
+const heroScene=(sunDegrees,moonDegrees,localNoon)=>({
+  sun:{altitude:sunDegrees*Math.PI/180,angularRadius:.00465},
+  moon:{altitude:moonDegrees*Math.PI/180,angularRadius:.0044},
+  solar:heroPassage(sunDegrees*Math.PI/180),lunar:heroPassage(moonDegrees*Math.PI/180),
+  peak:localNoon*Math.PI/180,illumination:{fraction:1},
+});
+for (const [width,height] of [[292,210],[320,210],[362,180],[520,180]]) {
+  for (const [sun,moon] of [[5,5],[15,15],[30,60],[60,30],[85,89]]) {
+    const bodies=ctx.skyLayout(heroScene(sun,moon,35),width,height);
+    const sameSeason=ctx.skyLayout(heroScene(sun,moon,75),width,height);
+    assert.deepEqual(bodies.map(b=>b.center),sameSeason.map(b=>b.center),'Local noon does not rescale either body');
+    const horizon=height-21;
+    for (let i=0;i<bodies.length;i++) {
+      const b=bodies[i],angle=[sun,moon][i]*Math.PI/180;
+      assert.equal(b.top,28);
+      assert.ok(Math.abs((horizon-b.center.y)/(horizon-28)-Math.sin(angle))<1e-12);
+      assert.ok(b.center.y>=10+b.radius && b.center.y<=height-5-b.radius);
+    }
+    assert.equal(Math.sign(bodies[0].center.y-bodies[1].center.y),Math.sign(moon-sun));
+    for (let degrees=0;degrees<=90;degrees+=5) {
+      const p=ctx.skyPoint({altitude:degrees*Math.PI/180,progress:.5},width,height,28);
+      assert.ok(p.y>=28 && p.y<=horizon);
+      if(degrees)assert.ok(p.y<ctx.skyPoint({altitude:(degrees-5)*Math.PI/180,progress:.5},width,height,28).y);
+    }
+  }
+}
+for (const latitude of [-60,0,32.06,65]) {
+  for (const day of ['2026-06-21','2026-12-23']) {
+    for (const hour of [6,12,18,23]) {
+      const scene=ctx.skyBodies(new Date(day+'T'+String(hour).padStart(2,'0')+':00+08:00'),latitude,118.78);
+      const bodies=ctx.skyLayout(scene,362,180);
+      for (const b of bodies) {
+        const sample=b.passage.samples[b.passage.index];
+        assert.ok(Math.abs((159-b.center.y)/131-ctx.skyElevation(sample.altitude))<1e-12);
+      }
+      if(bodies.length===2){
+        const [s,m]=bodies.map(b=>b.passage.samples[b.passage.index].altitude);
+        assert.equal(Math.sign(bodies[0].center.y-bodies[1].center.y),Math.sign(m-s));
+      }
+    }
+  }
+}
+console.log('Hero equal altitude / equal height, Sun-Moon ordering, seasons, latitude and viewport bounds passed');
+
 const surface=fs.readFileSync('public/vendor/lroc_color_poles_1k.jpg');
 assert.equal(surface.readUInt16BE(0),0xffd8);
 const a=ctx.skyBodies(new Date('2026-12-24T23:30+08:00'),32.06,118.78);
@@ -103,10 +150,12 @@ const pale=horizonMoon(30), warm=horizonMoon(-10);
 assert.ok(Math.max(...pale.rgb)-Math.min(...pale.rgb)<20 && Math.min(...pale.rgb)>210);
 assert.equal(pale.glow,0);
 assert.ok(warm.rgb[0]>warm.rgb[1] && warm.rgb[1]>warm.rgb[2]);
-assert.ok(Math.abs(ctx.skyDiscRadius(12,0)-13.8)<1e-8);
-assert.ok(Math.abs(ctx.skyDiscRadius(12,Math.PI/12)-12.9)<1e-8);
+assert.equal(ctx.skyDiscRadius(12,0),12);
+assert.equal(ctx.skyDiscRadius(12,Math.PI/12),12);
 assert.equal(ctx.skyDiscRadius(12,Math.PI/6),12);
-assert.equal(ctx.skyDiscRadius(15,0),16);
+assert.equal(ctx.skyDiscRadius(15,0),15);
+const cardRadii = ctx.hourlyCelestialRadii(a);
+assert.ok(Math.abs(cardRadii.solar/cardRadii.lunar - a.sun.angularRadius/a.moon.angularRadius) < 1e-8);
 
 // Use a synthetic east/west albedo gradient to check the projection independently
 // of the real map's colors. The projected disk must rotate with the lunar pole.
@@ -125,3 +174,44 @@ for (const tilt of [0,Math.PI]) {
   assert.equal(silhouette,ctx.lunarDiscPath(1,r,r,r));
 }
 console.log('Lunar surface projection, local tilt and common phase silhouette passed');
+
+// Hourly icons must remain bounded even when CSS is missing and clientWidth
+// follows the intrinsic backing store (the original resize-feedback failure).
+const iconPaint = { arcs: [], stops: [], depth: 0 };
+const iconContext = {
+  setTransform(){}, clearRect(){}, translate(){}, rotate(){}, scale(){},
+  beginPath(){}, fill(){}, stroke(){},
+  save(){iconPaint.depth++;}, restore(){iconPaint.depth--;},
+  arc(x,y,r){iconPaint.arcs.push(r);},
+  createRadialGradient(){return {addColorStop(at){iconPaint.stops.push(at);}};},
+};
+const iconCache = {
+  appearance: {sun:{altitude:.6,clearance:.6,angularRadius:.00465},moon:{altitude:.4,clearance:.4,angularRadius:.00452},
+    illumination:{fraction:.98,phase:.5},rotation:.2},
+  view: {lat:0,lon:0,tilt:0},
+};
+for (const dpr of [1,1.5,2,3,8]) {
+  ctx.window={devicePixelRatio:dpr};
+  for (const size of ['48',undefined,'not-a-number','100000','-1']) {
+    const icon={width:96,height:96,dataset:{size},
+      get clientWidth(){throw new Error('Icon must not read layout width');},
+      getContext(){return iconContext;}};
+    for (let i=0;i<200;i++) {
+      ctx.drawHourlySunIcon(icon,new Date(),32,118,iconCache);
+      ctx.drawHourlyMoonIcon(icon,new Date(),32,118,iconCache);
+      assert.equal(icon.width,Math.round(48*Math.min(dpr,3)));
+      assert.equal(icon.height,icon.width);
+      assert.equal(iconPaint.depth,0);
+      assert.ok(iconPaint.arcs.every(r=>r<24),'Every compact glow must fit inside the fixed canvas');
+      assert.ok(iconPaint.stops.every(at=>at>=0 && at<=1));
+      iconPaint.arcs.length=iconPaint.stops.length=0;
+    }
+  }
+}
+ctx.drawSolarDisc(iconContext,10,{rgb:[255,240,200],haze:0,opacity:1});
+assert.ok(iconPaint.arcs.includes(60),'Hero keeps its original full-width glow');
+iconPaint.arcs.length=iconPaint.stops.length=0;
+ctx.drawSolarDisc(iconContext,11.4,{rgb:[255,240,200],haze:0,opacity:1},{extent:1.95,glintScale:.42});
+assert.ok(iconPaint.arcs.includes(11.4*1.95),'Hourly card keeps true-scale disc and compact glow');
+assert.ok(iconPaint.stops.every(at=>at>=0 && at<=1));
+console.log('Hourly Sun/Moon backing sizes stay bounded across DPR and missing CSS; compact glow and Hero defaults passed');

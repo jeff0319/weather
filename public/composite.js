@@ -550,7 +550,7 @@ function uvRatio(value) {
 }
 
 function ultravioletLayer(h,step,id,mini,base) {
-  const y = base-(mini?4:9), height = mini?9:19;
+  const y = base-(mini?4:9), height = mini?14:32;
   const stroke = Math.min(mini ? .72 : 1.12,step*.42);
   const colors = uvBands.map(({color,max},i) => {
     const from = i ? uvBands[i-1].max : 0;

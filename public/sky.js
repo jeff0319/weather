@@ -171,17 +171,24 @@ function skyBodies(now, latitude, longitude) {
   return { now, ...appearance, noon, peak, solar, lunar, view };
 }
 
-// Magnify both apparent radii equally so a crescent remains legible on a phone.
+// Magnify both apparent radii equally so a crescent remains legible on a phone,
+// preserving the true physical Sun/Moon angular-radius ratio.
 function skyRadii({ sun, moon }, width) {
   const scale = Math.max(10, Math.min(13.8, width * .034)) / .00465;
   return { solar: scale * sun.angularRadius, lunar: scale * moon.angularRadius };
 }
 
-// A small perceptual enlargement near the horizon, separate from the physical
-// angular radius. The horizon is 21 px above a 5 px canvas fade.
-function skyDiscRadius(radius, altitude) {
-  const low = Math.min(16, radius * 1.15);
-  return low + (radius - low) * smoothSkyFade(altitude, 0, Math.PI / 6);
+// Keep the Hero disc strictly at its true scaled angular radius (no horizon distortion).
+function skyDiscRadius(radius) {
+  return radius;
+}
+
+// Shared hourly-card disc radii scaled directly from actual angularRadius (~0.267° mean).
+function hourlyCelestialRadii({ sun, moon }) {
+  const solarAngular = Number.isFinite(sun?.angularRadius) && sun.angularRadius > 0 ? sun.angularRadius : .00465;
+  const lunarAngular = Number.isFinite(moon?.angularRadius) && moon.angularRadius > 0 ? moon.angularRadius : .00452;
+  const scale = 11.4 / .00465;
+  return { solar: scale * solarAngular, lunar: scale * lunarAngular };
 }
 
 function skyLayout(astronomy, width, height, clarity = 1, visibility = 24000, sunlight = clarity) {
@@ -611,18 +618,17 @@ function drawHourlySunIcon(canvas, date, latitude, longitude, cacheEntry) {
   const { ctx, cssSize } = target;
   const half = cssSize / 2;
   const sunUp = appearance.sun.clearance >= 0;
+  const r = hourlyCelestialRadii(appearance).solar;
   ctx.save();
   ctx.translate(half, half);
   if (sunUp) {
     const light = skyLight(appearance, true, 1, 24000);
-    // Compress only the glow tail, not the disc: clear 17px photosphere,
-    // with every ray and the transparent glow inside the 48px canvas.
-    const extent = 2.6;
-    const r = Math.min(8.5, (half - 1.5) / extent);
-    drawSolarDisc(ctx, r, { ...light, opacity: Math.max(.88, light.opacity) }, { extent, glintScale: .52 });
+    // Keep the true scaled photosphere radius matching the Moon's angular scale,
+    // fitting the compact glow cleanly inside the 48px canvas.
+    const extent = Math.min(2.15, (half - 1.5) / r);
+    drawSolarDisc(ctx, r, { ...light, opacity: Math.max(.88, light.opacity) }, { extent, glintScale: .42 });
   } else {
-    // Below horizon: clean, understated recessed ring with no blocky halo
-    const r = 8.5;
+    // Below horizon: clean, understated recessed ring matching the true angular radius
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(18, 42, 68, 0.36)';
@@ -657,7 +663,7 @@ function drawHourlyMoonIcon(canvas, date, latitude, longitude, cacheEntry) {
   const light = skyLight(appearance, false, 1, 24000);
   const moonUp = moon.clearance >= 0;
   const rgb = moonUp ? light.rgb : [206, 220, 238];
-  const r = 12.0;
+  const r = hourlyCelestialRadii(appearance).lunar;
   ctx.save();
   ctx.translate(half, half);
   if (moonUp && light.glow > 0) {

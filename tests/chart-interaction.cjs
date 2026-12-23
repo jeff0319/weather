@@ -19,17 +19,16 @@ const timeAt=header.indexOf('composite-hour-time');
 assert.ok(readingAt<precipAt && precipAt<timeAt,'Precipitation stays between weather and time');
 assert.ok(header.indexOf('hour-precip-prob')<header.indexOf('hour-precip-amounts'));
 const css=fs.readFileSync('public/style.css','utf8');
-assert.match(section(css,'.composite-hour-head {','.composite-hour-reading {'),/grid-template-rows: 40px;/);
+assert.match(section(css,'.composite-hour-head {','.composite-hour-reading {'),/grid-template-rows: 44px;/);
 assert.match(section(css,'.composite-hour-precip-inline {','.composite-hour-precip-inline .hour-precip-prob'),/flex-direction: column;/);
 assert.ok(!css.includes('.composite-hour-context'),'No obsolete full-width context styling');
 assert.match(section(css,'.composite-hour-reading {','.composite-hour-hero {'),/flex-direction: column;/);
 assert.ok(!section(css,'.composite-hour-hero {','.composite-hour-precip-inline {').includes('flex-direction: column'),'Weather stays beside the temperature');
 const glass=section(css,'.composite .composite-hour-card {','.composite-hour-card[data-side=above]');
-assert.match(glass,/width: min\(396px, calc\(100vw - 24px\)\);/);
-assert.match(glass,/-webkit-backdrop-filter: none;/);
-assert.match(glass,/(?<!-)backdrop-filter: none;/);
-assert.ok(!glass.includes('blur('),'Glass must not blur the background');
-console.log('Compact one-row header, central precipitation stack, side-by-side weather and clear glass passed');
+assert.match(glass,/width: min\(352px, calc\(100vw - 24px\)\);/);
+assert.match(glass,/-webkit-backdrop-filter: blur\(12px\)/);
+assert.match(glass,/(?<!-)backdrop-filter: blur\(12px\)/);
+console.log('Compact one-row header, central precipitation stack, side-by-side weather and frosted glass passed');
 
 // Current composite hour inspection, not the retired app.js popup.
 const frames=new Map(), shown=[];
