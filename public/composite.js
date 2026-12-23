@@ -996,7 +996,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   const humidityY = value => top + (base-top) * (.88 - .78 * Math.max(0,Math.min(100,value))/100);
   if (layers.has('humidity')) {
     const {path} = hourlyCurve(h.relative_humidity_2m || [],tx,humidityY);
-    s += `<path id="${id}-humidity" d="${path}" fill="none" stroke="#70baff" stroke-linecap="round" stroke-dasharray="0 ${mini?5:7.5}" stroke-width="${mini?2:2.6}" stroke-opacity="${air ? mini ? .38 : .56 : .82}"/>`;
+    s += `<path data-secondary-layer id="${id}-humidity" d="${path}" fill="none" stroke="#70baff" stroke-linecap="round" stroke-dasharray="0 ${mini?5:7.5}" stroke-width="${mini?2:2.4}" stroke-opacity="${air ? mini ? .30 : .42 : .74}"/>`;
   }
   if (layers.has('pressure')) {
     const pressureValues = (h.pressure_msl || []).filter(Number.isFinite);
@@ -1004,8 +1004,8 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     const pressureHigh = pressureValues.length ? Math.max(...pressureValues)+1 : 1040;
     const pressureY = value => temperatureBottom - (value-pressureLow)/(pressureHigh-pressureLow)*(temperatureBottom-top);
     const {path} = hourlyCurve(h.pressure_msl || [],tx,pressureY);
-    s += `<path d="${path}" fill="none" stroke="#d5adff" stroke-linecap="round" stroke-dasharray="${mini?'3 3':'4 5'}"
-      stroke-width="${mini ? .8 : 1.15}" stroke-opacity="${air ? mini ? .34 : .5 : .78}"/>`;
+    s += `<path data-secondary-layer d="${path}" fill="none" stroke="#d5adff" stroke-linecap="round" stroke-dasharray="${mini?'3 3':'4 5'}"
+      stroke-width="${mini ? .8 : 1.05}" stroke-opacity="${air ? mini ? .26 : .38 : .70}"/>`;
   }
   if (air) {
     s += `<g clip-path="url(#${temperatureClip})" fill="none" stroke="url(#${id}-temp)" stroke-linecap="round">
@@ -1093,7 +1093,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     }
     previousType = type;
   });
-  if (layers.has('wind')) s += `<path d="${windPath}" fill="none" stroke="${windColor}" stroke-width="${mini ? .9 : 1.4}" stroke-linecap="round" stroke-linejoin="round"/>` + windArrows;
+  if (layers.has('wind')) s += `<g data-secondary-layer><path d="${windPath}" fill="none" stroke="${windColor}" stroke-width="${mini ? .9 : 1.3}" stroke-opacity="${mini ? .82 : .84}" stroke-linecap="round" stroke-linejoin="round"/>${windArrows}</g>`;
   if (!mini) {
     const airSeries = layers.has('temperature') ? h.temperature_2m : null;
     const feelsSeries = layers.has('feels') ? (h.apparent_temperature || []) : null;
@@ -1198,7 +1198,10 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     }
     return bands;
   }
-  return {svg:s+'</svg>',step,rainMax,snowMax,curveBands,labelTop:top-9,labelBottom:base-barHeight,zeroRatio:zeroY===null ? null : zeroY/height};
+  const yRatioAt = value => Number.isFinite(value) && value >= lo && value <= hi ? ty(value) / height : null;
+  const airRatios = layers.has('temperature') ? h.temperature_2m.map(yRatioAt) : null;
+  const feelsRatios = layers.has('feels') ? (h.apparent_temperature || []).map(yRatioAt) : null;
+  return {svg:s+'</svg>',step,rainMax,snowMax,curveBands,labelTop:top-9,labelBottom:base-barHeight,zeroRatio:zeroY===null ? null : zeroY/height,airRatios,feelsRatios};
 }
 function upcomingWeather(h, now) {
   const hours = h.time.slice(now, now + 6);
@@ -1553,7 +1556,7 @@ function renderWeekList(list, forecast, today, lineObserver, onJump) {
 }
 
 function chartTextScale(container) {
-  const svg = container.querySelector('svg');
+  const svg = container._svg || container.querySelector('svg');
   if (!svg || !svg.clientHeight || !svg.clientWidth) return 1;
   const viewBox = svg.viewBox.baseVal;
   return (svg.clientWidth / viewBox.width) / (svg.clientHeight / viewBox.height);
@@ -1571,25 +1574,35 @@ function moonMarkerShift(x,dy,sunRadius,moonRadius,left,right,mini) {
 const moonYScale=scale=>Math.min(scale,1.24);
 
 // Both anchors stay on "now". Only the phase moves sideways, at its actual altitude.
-function fitMoonMarker(container,mini=false) {
-  const leader=container.querySelector('[data-moon-leader]');
-  if (!leader) return;
-  const sun=container.querySelector('[data-solar-now]');
-  const moon=container.querySelector('[data-lunar-now]');
-  const offset=moon?.querySelector('[data-moon-offset]');
-  if (!sun || !offset) return;
-  const scale=chartTextScale(container);
-  const {e:x,f:y}=moon.transform.baseVal.getItem(0).matrix;
-  const sunY=sun.transform.baseVal.getItem(0).matrix.f;
-  const sunRadius=sun.querySelector('[data-sun-core]').r.baseVal.value;
-  const moonRadius=Number(offset.dataset.radius)*moonYScale(scale)/scale;
-  const left=container.scrollLeft;
-  const shift=moonMarkerShift(x,(sunY-y)/scale,sunRadius,moonRadius,left,left+container.clientWidth,mini);
-  offset.setAttribute('transform',`translate(${shift} 0)`);
-  leader.setAttribute('x1',x);
-  leader.setAttribute('x2',x+shift);
-  leader.setAttribute('y1',y);
-  leader.setAttribute('y2',y);
+function fitMoonMarker(container,mini=false,cachedScale=null,cachedLeft=null,cachedWidth=null) {
+  let refs = container._moonMarker;
+  if (!refs) {
+    const leader=container.querySelector('[data-moon-leader]');
+    const sun=leader ? container.querySelector('[data-solar-now]') : null;
+    const moon=leader ? container.querySelector('[data-lunar-now]') : null;
+    const offset=moon?.querySelector('[data-moon-offset]');
+    if (!leader || !sun || !offset) {
+      container._moonMarker = { none: true };
+      return;
+    }
+    const {e:x,f:y}=moon.transform.baseVal.getItem(0).matrix;
+    const sunY=sun.transform.baseVal.getItem(0).matrix.f;
+    const sunRadius=sun.querySelector('[data-sun-core]').r.baseVal.value;
+    refs = container._moonMarker = { leader, offset, x, y, sunY, sunRadius, baseRadius: Number(offset.dataset.radius), lastShift: null };
+  }
+  if (refs.none) return;
+  const scale = cachedScale ?? chartTextScale(container);
+  const moonRadius = refs.baseRadius * moonYScale(scale) / scale;
+  const left = cachedLeft ?? container.scrollLeft;
+  const right = left + (cachedWidth ?? container.clientWidth);
+  const shift = moonMarkerShift(refs.x,(refs.sunY-refs.y)/scale,refs.sunRadius,moonRadius,left,right,mini);
+  if (refs.lastShift === shift) return;
+  refs.lastShift = shift;
+  refs.offset.setAttribute('transform',`translate(${shift} 0)`);
+  refs.leader.setAttribute('x1',refs.x);
+  refs.leader.setAttribute('x2',refs.x+shift);
+  refs.leader.setAttribute('y1',refs.y);
+  refs.leader.setAttribute('y2',refs.y);
 }
 
 // Keep celestial clocks in their own bounded lanes. Never chase the Sun
@@ -1649,10 +1662,10 @@ function fitChartOverlays(container) {
   }
 }
 
-function fitTemperatureLabels(container,{curveBands,labelTop,labelBottom},left=container.scrollLeft) {
-  const right = left + container.clientWidth;
+function fitTemperatureLabels(container,{curveBands,labelTop,labelBottom},left=container.scrollLeft,cachedScale=null,cachedWidth=null) {
+  const right = left + (cachedWidth ?? container.clientWidth);
   const labels = container._thermalLabels || [...container.querySelectorAll('[data-thermal-label]')];
-  const scale = chartTextScale(container);
+  const scale = cachedScale ?? chartTextScale(container);
   const visible = [];
   for (const label of labels) {
     const rawX = Number(label.getAttribute('x'));
@@ -1821,12 +1834,31 @@ function renderComposite(forecast,location=forecast){
   root._hourlyLineObserver?.disconnect();
   const lineObserver = new ResizeObserver(entries => entries.forEach(({target}) => alignHourlyLines(target)));
   root._hourlyLineObserver = lineObserver;
-  const refreshHourlyWind = renderHourlyTimeline(root.querySelector('.hourly-timeline'), h, now, lineObserver);
-  const refreshWeekWind = renderWeekList(root.querySelector('.day-list'), forecast, today, lineObserver, day => {
-    const start = h.time.findIndex(time => time.startsWith(day));
-    if (start >= 0) setWindow(start, Math.min(n, start + 24));
-    root.scrollIntoView({block:'start'});
-  });
+  const weekPanel = root.querySelector('.day-list');
+  const hourlyPanel = root.querySelector('.hourly-timeline');
+  const weekDetails = weekPanel.closest('details');
+  const hourlyDetails = hourlyPanel.closest('details');
+  let refreshWeekWind = null, refreshHourlyWind = null;
+  function ensureWeekList() {
+    if (refreshWeekWind) return;
+    refreshWeekWind = renderWeekList(weekPanel, forecast, today, lineObserver, day => {
+      const start = h.time.findIndex(time => time.startsWith(day));
+      if (start >= 0) setWindow(start, Math.min(n, start + 24));
+      root.scrollIntoView({block:'start'});
+    });
+  }
+  function ensureHourlyTimeline() {
+    if (refreshHourlyWind) return;
+    refreshHourlyWind = renderHourlyTimeline(hourlyPanel, h, now, lineObserver);
+  }
+  if (weekDetails) {
+    weekDetails.addEventListener('toggle', () => { if (weekDetails.open) ensureWeekList(); });
+    if (weekDetails.open) ensureWeekList();
+  } else ensureWeekList();
+  if (hourlyDetails) {
+    hourlyDetails.addEventListener('toggle', () => { if (hourlyDetails.open) ensureHourlyTimeline(); });
+    if (hourlyDetails.open) ensureHourlyTimeline();
+  } else ensureHourlyTimeline();
   const nowButton = document.getElementById('back-today');
   const nowDirection = document.getElementById('now-direction');
   const markerPosition=()=>.5+(currentHourPosition(h.time,chartTime()) ?? now);
@@ -1890,6 +1922,13 @@ function renderComposite(forecast,location=forecast){
   cursor.dataset.hourCursor='';
   cursor.setAttribute('aria-hidden','true');
   cursor.hidden=true;
+  const cursorAirDot=document.createElement('span');
+  cursorAirDot.className='composite-cursor-dot is-air';
+  cursorAirDot.hidden=true;
+  const cursorFeelsDot=document.createElement('span');
+  cursorFeelsDot.className='composite-cursor-dot is-feels';
+  cursorFeelsDot.hidden=true;
+  cursor.append(cursorFeelsDot, cursorAirDot);
   const zeroBadge = document.createElement('span');
   zeroBadge.className = 'composite-zero-tag';
   zeroBadge.textContent = '0°';
@@ -1910,12 +1949,32 @@ function renderComposite(forecast,location=forecast){
       const bandWidth = Math.max(8, Math.min(34, mainChart.step));
       cursor.style.setProperty('--cursor-band', `${bandWidth}px`);
       cursor.style.transform=`translate3d(${x-.5}px,0,0)`;
+      if (typeof cursorAirDot !== 'undefined') {
+        const airRatio = mainChart.airRatios?.[selectedHour];
+        if (Number.isFinite(airRatio)) {
+          cursorAirDot.hidden = false;
+          cursorAirDot.style.top = `${(airRatio * 100).toFixed(2)}%`;
+          cursorAirDot.style.color = temperatureColor(h.temperature_2m[selectedHour]);
+        } else {
+          cursorAirDot.hidden = true;
+        }
+        const feelsRatio = mainChart.feelsRatios?.[selectedHour];
+        if (Number.isFinite(feelsRatio)) {
+          cursorFeelsDot.hidden = false;
+          cursorFeelsDot.style.top = `${(feelsRatio * 100).toFixed(2)}%`;
+          cursorFeelsDot.style.color = temperatureColor(h.apparent_temperature?.[selectedHour]);
+        } else {
+          cursorFeelsDot.hidden = true;
+        }
+      }
     }
   }
-  function fitTimelineEdges() {
+  function fitTimelineEdges(cachedScale=null, cachedLeft=null, cachedWidth=null) {
     paintCursor();
-    const left = scroll.scrollLeft, right = left + scroll.clientWidth;
-    fitMoonMarker(scroll);
+    const left = cachedLeft ?? scroll.scrollLeft;
+    const vw = cachedWidth ?? scroll.clientWidth;
+    const right = left + vw;
+    fitMoonMarker(scroll, false, cachedScale, left, vw);
     if (cachedTicks.length) {
       for (const item of cachedTicks) {
         const vis = item.el.dataset.clockOccluded === '1' || item.x < left + item.inset || item.x > right - item.inset ? 'hidden' : 'visible';
@@ -1944,19 +2003,32 @@ function renderComposite(forecast,location=forecast){
       centerDate(label,left,right);
     }
   }
+  const legendMarks = [
+    ['temperature', root.querySelector('[data-mark="temperature"]'), h.temperature_2m],
+    ['feels', root.querySelector('[data-mark="feels"]'), h.apparent_temperature],
+  ];
   function updateLegendGradients(start, end) {
-    for (const [key,series] of [['temperature',h.temperature_2m],['feels',h.apparent_temperature]]) {
-      const mark = root.querySelector(`[data-mark="${key}"]`);
-      const visible = (series || []).slice(start, end).filter(Number.isFinite);
-      if (!visible.length) {
+    for (const [, mark, series] of legendMarks) {
+      if (!mark) continue;
+      let min = Infinity, max = -Infinity;
+      const limit = Math.min(end, series?.length || 0);
+      for (let i = start; i < limit; i++) {
+        const v = series[i];
+        if (Number.isFinite(v)) {
+          if (v < min) min = v;
+          if (v > max) max = v;
+        }
+      }
+      if (min > max) {
         mark.style.background = '#8295a6';
         continue;
       }
-      const min = Math.min(...visible), max = Math.max(...visible);
       mark.style.background = temperatureGradient(min,max);
     }
   }
   function cacheMainNodes() {
+    scroll._svg = scroll.querySelector('svg');
+    scroll._moonMarker = null;
     cachedTicks = [...scroll.querySelectorAll('[data-time-tick]')].map(el => ({
       el,
       x: Number(el.getAttribute('x')),
@@ -1976,9 +2048,11 @@ function renderComposite(forecast,location=forecast){
     const layoutKey = [span, width, scroll.clientHeight].join('/');
     const left = Math.min(n-span,Math.max(0,position))*width/n;
     if (layoutKey === renderedLayout && mainChart) {
+      const scale = chartTextScale(scroll);
+      const scrollLeft = scroll.scrollLeft;
       updateLegendGradients(start, end);
-      fitTimelineEdges();
-      fitTemperatureLabels(scroll,mainChart,left);
+      fitTimelineEdges(scale, scrollLeft, viewport);
+      fitTemperatureLabels(scroll, mainChart, left, scale, viewport);
       syncScrollEdges();
       return;
     }
@@ -1987,12 +2061,13 @@ function renderComposite(forecast,location=forecast){
     mainChart = compositeSvg(h, width, false, chartTime(), position, span, daily, layers,moonPeriods,angles,celestialCanvas.astronomy,clouds);
     scroll.innerHTML = mainChart.svg;
     cacheMainNodes();
+    const scale = chartTextScale(scroll);
     updateZeroBadge();
     updateLegendGradients(start, end);
     fitDateLabels(scroll);
-    fitTimelineEdges();
+    fitTimelineEdges(scale, scroll.scrollLeft, viewport);
     fitChartOverlays(scroll);
-    fitTemperatureLabels(scroll,mainChart,left);
+    fitTemperatureLabels(scroll, mainChart, left, scale, viewport);
     syncScrollEdges();
   }
   function draw(updateMini=true) {
@@ -2004,6 +2079,8 @@ function renderComposite(forecast,location=forecast){
       const small = compositeSvg(h,mini.clientWidth || scroll.clientWidth || 700,true,chartTime(),0,n,daily,layers,moonPeriods,angles,celestialCanvas.astronomy,clouds);
       mini.querySelector('svg')?.remove();
       mini.insertAdjacentHTML('afterbegin',small.svg);
+      mini._svg = mini.querySelector('svg');
+      mini._moonMarker = null;
       fitDateLabels(mini);
       fitChartOverlays(mini);
       fitMoonMarker(mini,true);

@@ -169,13 +169,13 @@ main > .toolbar {
   width: 36px;
   height: 36px;
   padding: 0;
-  border: 1px solid var(--edge);
+  border: 1px solid rgba(232, 246, 255, .32);
   border-radius: 11px;
-  background: var(--glass);
+  background: linear-gradient(168deg, rgba(20, 48, 76, .34), rgba(14, 35, 58, .42));
   color: var(--primary);
-  box-shadow: var(--highlight);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .36), 0 4px 12px rgba(3, 13, 27, .22);
+  -webkit-backdrop-filter: blur(10px) saturate(135%);
+  backdrop-filter: blur(10px) saturate(135%);
 }
 
 .toolbar #toggle-search[aria-expanded=true] {
@@ -618,27 +618,27 @@ main > .toolbar {
   width: 100%;
   max-width: 310px;
   justify-self: end;
-  gap: 5px 5px;
+  gap: 6px 6px;
   min-width: 0;
   margin: 0;
-  padding: 4px 0 4px 11px;
+  padding: 5px 0 5px 12px;
   border: 0;
 }
 
 @media (min-width: 768px) {
   .hero #today-stats {
     max-width: 340px;
-    gap: 6px 8px;
-    padding-left: 14px;
+    gap: 7px 9px;
+    padding-left: 15px;
   }
 }
 
 .hero #today-stats::before {
   content: "";
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: 2px auto 2px 0;
   width: 1px;
-  background: linear-gradient(transparent, #d9edff50 22%, #d9edff50 78%, transparent);
+  background: linear-gradient(transparent, #d9edff46 22%, #d9edff46 78%, transparent);
 }
 
 .hero #today-stats .stat {
@@ -648,20 +648,20 @@ main > .toolbar {
   justify-content: flex-start;
   min-width: 0;
   gap: 2px 4px;
-  line-height: 1.38;
+  line-height: 1.42;
   font-size: 11px;
   flex-wrap: wrap;
 }
 
 .hero #today-stats .stat span {
-  color: var(--secondary);
+  color: var(--caption);
   white-space: nowrap;
 }
 
 .hero #today-stats .stat strong {
   color: var(--primary);
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 560;
   white-space: nowrap;
 }
 
@@ -673,7 +673,7 @@ main > .toolbar {
 .hero #today-stats .stat small {
   font-size: 10px;
   font-weight: 400;
-  color: var(--secondary);
+  color: rgba(188, 212, 232, .74);
 }
 
 .hero #today-stats [data-metric="PM2.5"] {
@@ -1442,6 +1442,14 @@ main > .toolbar {
   touch-action: pan-x pan-y;
 }
 
+.composite-scroll svg [data-secondary-layer] {
+  transition: opacity .18s ease;
+}
+
+.composite-scroll.is-inspecting svg [data-secondary-layer] {
+  opacity: .42;
+}
+
 .composite-chart-frame [data-hour-cursor] {
   position: absolute;
   inset: 0 auto 0 0;
@@ -1462,6 +1470,30 @@ main > .toolbar {
   transform: translateX(-50%);
   background: linear-gradient(180deg, #b8e3ff08, #b8e3ff16 32%, #b8e3ff14 78%, transparent);
   pointer-events: none;
+}
+
+.composite-cursor-dot {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.composite-cursor-dot.is-air {
+  width: 9px;
+  height: 9px;
+  background: currentColor;
+  border: 1.8px solid #ffffff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, .20), 0 1px 6px rgba(4, 15, 28, .65);
+}
+
+.composite-cursor-dot.is-feels {
+  width: 6.5px;
+  height: 6.5px;
+  background: #0d2238;
+  border: 1.6px solid currentColor;
+  box-shadow: 0 0 0 2px rgba(220, 240, 255, .14), 0 1px 4px rgba(4, 15, 28, .55);
 }
 
 .composite-chart-frame + .composite-mini {
@@ -2613,17 +2645,22 @@ main > .toolbar {
   }
 }
 
-/* Raised glass surfaces, footer & floating action bar */
+/* Unified luminous frosted glass for floating surfaces */
 .toolbar #search,
 .toolbar .results,
 .metric-options,
 .composite .composite-layer-options,
 .floating-weather-actions {
-  background: var(--raised);
-  border-color: #cae9ff36;
-  box-shadow: inset 0 1px #ffffff0e, 0 7px 22px #05122542;
-  -webkit-backdrop-filter: blur(15px);
-  backdrop-filter: blur(15px);
+  border-color: rgba(232, 246, 255, .34);
+  background:
+    radial-gradient(120% 90% at 0% 0%, rgba(255, 255, 255, .12), transparent 54%),
+    linear-gradient(168deg, rgba(16, 38, 62, .48), rgba(12, 31, 52, .56));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .38),
+    inset 0 -1px 0 rgba(190, 230, 255, .12),
+    0 9px 24px rgba(3, 13, 27, .32);
+  -webkit-backdrop-filter: blur(11px) saturate(140%) brightness(1.04);
+  backdrop-filter: blur(11px) saturate(140%) brightness(1.04);
 }
 
 main footer {
@@ -2783,7 +2820,7 @@ main footer #updated:empty {
   .toolbar #search:not([hidden]),
   .toolbar .results:not(:empty),
   .weather-notices p:not(:empty) {
-    animation: weather-pop .19s ease-out;
+    animation: weather-pop .18s cubic-bezier(.22, 1, .36, 1);
   }
   .day-actions summary::after,
   .week-day summary::after,

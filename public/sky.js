@@ -750,10 +750,14 @@ function drawLunarDisc(ctx, sky, radius, { rgb, glow }) {
   const { rotation, illumination: { fraction } } = sky;
   ctx.rotate(rotation);
   const transform = ctx.getTransform();
-  ctx.shadowBlur = radius * .54 * Math.hypot(transform.a, transform.b);
+  const scale = Math.hypot(transform.a, transform.b);
+  ctx.shadowBlur = radius * .54 * scale;
   ctx.shadowColor = `rgba(202,225,255,${.54 * Math.sqrt(glow)})`;
   if (lunarMap && sky.view) {
-    sky.surface ??= lunarSurface(lunarMap, sky.view, rotation, fraction, rgb);
+    const targetSize = Math.max(64, Math.min(128, Math.ceil(radius * 2 * Math.max(1, scale) * 1.25 / 16) * 16));
+    if (!sky.surface || sky.surface.width < targetSize) {
+      sky.surface = lunarSurface(lunarMap, sky.view, rotation, fraction, rgb, targetSize);
+    }
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(sky.surface, -radius, -radius, 2 * radius, 2 * radius);
   } else {
@@ -822,8 +826,15 @@ function updateSky(current, location, forecast) {
     canvas._cloudCache = { key: cloudKey, clouds };
   }
   let frame, minuteTimer, width, height, last = 0, stopped = false, pausedUntil = 0;
+  let scrolledPastHero = false;
   const staticSky = () => motion.matches || (!wet && (!clouds.length || !drift));
-  const frameInterval = () => wet || storm ? 33 : 66;
+  const frameInterval = () => {
+    if (wet || storm) return scrolledPastHero ? 66 : 33;
+    return scrolledPastHero ? 140 : 66;
+  };
+  const starBuckets = Array.from({ length: starTints.length * 4 }, () => []);
+  const rainBuckets = [[], [], []];
+  const snowBuckets = [[], [], []];
   canvas.pauseBriefly = (ms = 220) => {
     pausedUntil = Math.max(pausedUntil, performance.now() + ms);
   };
@@ -835,7 +846,7 @@ function updateSky(current, location, forecast) {
   function resizeCelestial() {
     const w = celestialCanvas.clientWidth, h = celestialCanvas.clientHeight;
     if (!w || !h) return;
-    const scale = Math.min(devicePixelRatio, 4);
+    const scale = Math.min(devicePixelRatio, 3);
     if (w !== celestialWidth || h !== celestialHeight || scale !== celestialScale) {
       celestialWidth = w;
       celestialHeight = h;
@@ -888,20 +899,20 @@ function updateSky(current, location, forecast) {
     if (palette.stars > .02) {
       const horizon = Math.min(height * .45, 410);
       const animateTwinkle = !motion.matches && !staticSky();
-      // Batch stars by tint and alpha bucket to avoid hundreds of state changes per frame.
-      const buckets = Array.from({ length: starTints.length * 4 }, () => []);
+      // Reuse pre-allocated buckets by tint and alpha level to avoid per-frame allocations.
+      for (let i = 0; i < starBuckets.length; i++) starBuckets[i].length = 0;
       for (const star of particles) {
         const extinction = 1 - smoothSkyFade(star.y, .52, 1);
         const twinkle = animateTwinkle ? .88 + .12 * Math.sin(tSec * 1.15 + star.phase) : 1;
         const alpha = palette.stars * star.z * .88 * extinction * twinkle;
         if (alpha < .025) continue;
         const level = Math.min(3, Math.floor(alpha * 4));
-        buckets[star.tintIdx * 4 + level].push(star);
+        starBuckets[star.tintIdx * 4 + level].push(star);
       }
       const levelAlpha = [.15, .37, .62, .86];
       for (let t = 0; t < starTints.length; t++) {
         for (let lv = 0; lv < 4; lv++) {
-          const group = buckets[t * 4 + lv];
+          const group = starBuckets[t * 4 + lv];
           if (!group.length) continue;
           ctx.fillStyle = `rgba(${starTints[t]},${levelAlpha[lv]})`;
           ctx.beginPath();
@@ -965,9 +976,8 @@ function updateSky(current, location, forecast) {
     if (wet) {
       const count = Math.min(particles.length, Math.ceil((25 + strength * (snow ? 245 : 160)) * width / 425));
       const slant = drift * Math.min(.55, wind * .045);
-      // Batch raindrops and snowflakes into 3 depth buckets to cut per-particle style/stroke calls.
-      const rainBuckets = [[], [], []];
-      const snowBuckets = [[], [], []];
+      // Reuse 3 depth buckets to cut per-frame array allocations and style/stroke calls.
+      for (let b = 0; b < 3; b++) { rainBuckets[b].length = 0; snowBuckets[b].length = 0; }
       for (let i = 0; i < count; i++) {
         const p = particles[i];
         const flake = snow && (!rain || p.z < .65);
@@ -1017,16 +1027,22 @@ function updateSky(current, location, forecast) {
 
   function resizeSky() {
     resizeCelestial();
-    const scale = Math.min(devicePixelRatio, 2);
-    if (width === canvas.clientWidth && height === canvas.clientHeight &&
-        canvas.width === Math.floor(width * scale) && canvas.height === Math.floor(height * scale)) return;
-    width = canvas.clientWidth;
-    height = canvas.clientHeight;
-    canvas.width = width * scale;
-    canvas.height = height * scale;
+    const scale = Math.min(devicePixelRatio, window.innerWidth <= 540 ? 1.5 : 2);
+    const nextW = canvas.clientWidth, nextH = canvas.clientHeight;
+    const pxW = Math.round(nextW * scale), pxH = Math.round(nextH * scale);
+    if (width === nextW && height === nextH && canvas.width === pxW && canvas.height === pxH) return;
+    width = nextW;
+    height = nextH;
+    canvas.width = pxW;
+    canvas.height = pxH;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     paint(motion.matches ? 1000 : performance.now());
   }
+
+  const updateScrollThrottle = () => {
+    scrolledPastHero = window.scrollY > 360;
+  };
+  updateScrollThrottle();
 
   function updatePlayback() {
     cancelAnimationFrame(frame);
@@ -1044,6 +1060,7 @@ function updateSky(current, location, forecast) {
   });
   heroObserver.observe(celestialCanvas);
   window.addEventListener('resize', resizeSky);
+  window.addEventListener('scroll', updateScrollThrottle, { passive: true });
   document.addEventListener('visibilitychange', updatePlayback);
   motion.addEventListener('change', updatePlayback);
   canvas.stop = () => {
@@ -1052,6 +1069,7 @@ function updateSky(current, location, forecast) {
     clearTimeout(minuteTimer);
     cancelAnimationFrame(frame);
     window.removeEventListener('resize', resizeSky);
+    window.removeEventListener('scroll', updateScrollThrottle);
     document.removeEventListener('visibilitychange', updatePlayback);
     motion.removeEventListener('change', updatePlayback);
   };

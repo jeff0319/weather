@@ -173,16 +173,54 @@ function airQuery(location, timezone) {
   return params.toString();
 }
 
+const SNAPSHOT_KEY = 'weather-snapshot';
+const SNAPSHOT_TTL = 15 * 60 * 1000;
+function snapshotKeyFor(loc) {
+  return loc && Number.isFinite(loc.latitude) && Number.isFinite(loc.longitude)
+    ? `${Number(loc.latitude).toFixed(3)},${Number(loc.longitude).toFixed(3)}` : '';
+}
+function readWeatherSnapshot(loc) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SNAPSHOT_KEY));
+    if (!raw || raw.key !== snapshotKeyFor(loc) || !Number.isFinite(raw.savedAt)) return null;
+    if (Date.now() - raw.savedAt > SNAPSHOT_TTL) return null;
+    if (!raw.data?.hourly?.time?.length || !raw.data?.daily?.time?.length) return null;
+    return raw;
+  } catch { return null; }
+}
+function saveWeatherSnapshot(loc, forecast, air) {
+  try {
+    const key = snapshotKeyFor(loc);
+    if (!key || !forecast?.hourly?.time?.length) return;
+    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify({ key, savedAt: Date.now(), data: forecast, air: air || null }));
+  } catch {}
+}
+
 async function load(next = place) {
   const id = ++requestId;
-  status('正在获取天气…');
+  let hydrated = false;
+  if (!data) {
+    const cached = readWeatherSnapshot(next);
+    if (cached) {
+      hydrated = true;
+      place = next;
+      data = cached.data;
+      mergeAir(data, cached.air);
+      render();
+      $('weather').hidden = false;
+      $('updated').textContent = `缓存于 ${new Date(cached.savedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`;
+    }
+  }
+  status(hydrated ? '正在更新天气…' : '正在获取天气…');
   $('refresh').disabled = true;
   $('weather').classList.add('is-refreshing');
   try {
     const coord = `lat=${next.latitude}&lon=${next.longitude}`;
+    const needsReverse = Boolean(next.autoLocated && next.addressProvider !== 'amap');
+    const airEarly = needsReverse ? null : api('/api/air?' + airQuery(next)).catch(() => null);
     const [forecast, address] = await Promise.allSettled([
       api(`/api/weather?${coord}`),
-      next.autoLocated && next.addressProvider !== 'amap' ? api(`/api/reverse?${coord}`) : Promise.resolve(null)
+      needsReverse ? api(`/api/reverse?${coord}`) : Promise.resolve(null)
     ]);
     if (id !== requestId) return;
     if (forecast.status === 'rejected') throw forecast.reason;
@@ -207,10 +245,12 @@ async function load(next = place) {
     $('weather').hidden = false;
     $('weather').classList.remove('is-refreshing');
     $('updated').textContent = `更新于 ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`;
-    const air = await api('/api/air?' + airQuery(place, data.timezone)).catch(() => null);
+    saveWeatherSnapshot(place, data, null);
+    const air = await (airEarly || api('/api/air?' + airQuery(place, data.timezone)).catch(() => null));
     if (id !== requestId) return;
     mergeAir(data, air);
     renderAir();
+    saveWeatherSnapshot(place, data, air);
     if (!air) status(['空气质量暂时不可用', ...notices].join(' · '), true);
   } catch (e) {
     if (id === requestId) status(`${e.message || '获取天气失败'}。可点击刷新重试。`, true);
