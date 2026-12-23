@@ -1632,152 +1632,95 @@ main > .toolbar {
 
 .composite-hour-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 108px 56px;
-  grid-template-rows: 44px;
+  grid-template-columns: minmax(0, 1fr) 74px;
+  grid-template-rows: 50px;
   align-items: center;
-  column-gap: 5px;
-}
-
-.composite-hour-reading {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  text-align: left;
-  gap: 3px;
-  flex: none;
+  column-gap: 8px;
 }
 
 .composite-hour-hero {
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  justify-content: center;
+  gap: 5px;
   min-width: 0;
 }
 
-.composite-hour-precip-inline {
+.composite-hour-top {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  justify-self: stretch;
-  gap: 5px;
+  gap: 8px;
   min-width: 0;
   max-width: 100%;
-  overflow: hidden;
-  padding: 0;
-  background: transparent;
-  border: none;
-  white-space: nowrap;
-  line-height: 1.2;
 }
 
-.composite-hour-precip-inline .hour-precip-prob {
+.composite-hour-sub {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.composite-hour-wind {
   display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-  font-size: 11px;
-  color: #ffffff;
-  white-space: nowrap;
-}
-
-.composite-hour-precip-inline .hour-precip-prob small {
-  font-size: 10px;
-  color: rgba(242, 248, 255, .90);
-}
-
-.composite-hour-precip-inline .hour-precip-prob b {
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
   font-weight: 560;
-  color: #ffffff;
-}
-
-.composite-hour-precip-inline .hour-precip-amounts {
-  display: inline-flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 5px;
-  height: 13px;
-  font-size: 10px;
   line-height: 1.2;
   white-space: nowrap;
-}
-
-.hour-precip-dry {
-  color: rgba(214, 232, 248, .64);
-  font-size: 9px;
-}
-
-.composite-hour-precip-inline.has-amounts .hour-precip-dry {
-  display: none;
 }
 
 @media (max-width: 350px) {
   .composite-hour-head {
-    grid-template-columns: minmax(0, 1fr) 92px 52px;
-    column-gap: 4px;
+    grid-template-columns: minmax(0, 1fr) 68px;
+    column-gap: 6px;
   }
   .composite .composite-hour-card .composite-hour-temp {
-    font-size: 24px;
+    font-size: 26px;
   }
-  .composite .composite-hour-card .composite-hour-feels {
-    font-size: 9.5px;
+  .composite .composite-hour-card .composite-hour-feels,
+  .composite .composite-hour-card .composite-hour-wind {
+    font-size: 11.5px;
   }
   .composite .composite-hour-card .composite-hour-condition {
-    font-size: 12px;
-    gap: 3px;
-  }
-  .composite .composite-hour-card .composite-hour-condition svg {
-    width: 15px;
-    height: 15px;
-  }
-  .composite .composite-hour-card .composite-hour-precip-inline .hour-precip-amounts {
-    font-size: 9.5px;
+    font-size: 14px;
     gap: 4px;
   }
-}
-
-.composite-hour-precip-inline em {
-  font-style: normal;
-  font-weight: 580;
-}
-
-.composite-hour-precip-inline .hour-rain-val {
-  color: #5ee2ff;
-}
-
-.composite-hour-precip-inline .hour-snow-val {
-  color: #ffffff;
-  text-shadow: 0 0 8px rgba(216, 240, 255, .75), 0 1px 3px rgba(2, 11, 24, .82);
-}
-
-.composite-hour-precip-inline [hidden] {
-  display: none;
+  .composite .composite-hour-card .composite-hour-condition svg {
+    width: 19px;
+    height: 19px;
+  }
 }
 
 .composite-hour-temp {
-  font-size: 27px;
-  font-weight: 500;
+  font-size: 30px;
+  font-weight: 520;
   line-height: .96;
-  letter-spacing: -.035em;
+  letter-spacing: -.03em;
   white-space: nowrap;
+  flex: none;
 }
 
 .composite-hour-condition {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
-  margin-top: 4px;
   color: #fafdff;
-  font-size: 14.5px;
-  font-weight: 550;
+  font-size: 16px;
+  font-weight: 560;
   line-height: 1.2;
 }
 
 .hour-cond-label {
   min-width: 0;
-  max-height: 34px;
+  white-space: nowrap;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
 }
 
 .composite-hour-condition .hour-cond-icon {
@@ -1788,46 +1731,45 @@ main > .toolbar {
 
 .composite-hour-condition svg {
   display: block;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   flex: none;
 }
 
 .composite-hour-feels {
-  font-size: 10.5px;
-  color: rgba(219, 236, 250, .86);
+  font-size: 13px;
+  color: rgba(224, 240, 252, .90);
   line-height: 1.2;
   text-align: left;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: none;
 }
 
 .composite-hour-feels b {
-  font-weight: 550;
+  font-weight: 580;
 }
 
 .composite-hour-time {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 1px;
+  gap: 2px;
   text-align: right;
   white-space: nowrap;
   flex: none;
 }
 
 .composite-hour-time strong {
-  font-size: 14px;
-  font-weight: 550;
+  font-size: 17px;
+  font-weight: 560;
   line-height: 1.15;
   letter-spacing: .01em;
   color: #fafdff;
 }
 
 .composite-hour-time span {
-  font-size: 10px;
-  color: rgba(212, 231, 248, .84);
+  font-size: 12px;
+  color: rgba(218, 236, 252, .88);
   line-height: 1.2;
 }
 
@@ -1836,9 +1778,9 @@ main > .toolbar {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
   gap: 8px;
-  height: 44px;
-  margin-top: 7px;
-  padding-top: 7px;
+  height: 46px;
+  margin-top: 8px;
+  padding-top: 8px;
   border-top: 1px solid rgba(255, 255, 255, .14);
   overflow: visible;
 }
@@ -1851,9 +1793,9 @@ main > .toolbar {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr);
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
-  height: 40px;
+  height: 42px;
 }
 
 .hour-celestial-moon {
@@ -1887,7 +1829,7 @@ main > .toolbar {
   flex-direction: column;
   justify-content: center;
   align-items: flex-start;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
   flex: 1;
 }
@@ -1902,21 +1844,21 @@ main > .toolbar {
 }
 
 .hour-celestial-primary strong {
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 560;
   color: #fafdff;
 }
 
 .hour-moon-frac {
-  font-size: 10.5px;
-  font-weight: 500;
-  color: rgba(226, 241, 255, .90);
+  font-size: 12.5px;
+  font-weight: 520;
+  color: rgba(230, 243, 255, .92);
 }
 
 .hour-celestial-sub {
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.2;
-  color: rgba(206, 227, 246, .80);
+  color: rgba(212, 232, 250, .86);
   white-space: nowrap;
   max-width: 100%;
   overflow: hidden;
@@ -1924,15 +1866,15 @@ main > .toolbar {
 }
 
 .hour-celestial-sub[data-up="1"] {
-  color: #f0f8ff;
+  color: #f4faff;
 }
 
 .composite-hour-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px 10px;
-  margin-top: 7px;
-  padding-top: 7px;
+  gap: 7px 10px;
+  margin-top: 8px;
+  padding-top: 8px;
   border-top: 1px solid rgba(255, 255, 255, .14);
 }
 
@@ -1940,34 +1882,53 @@ main > .toolbar {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
   white-space: nowrap;
 }
 
 .composite .composite-hour-card .hour-metric small {
   display: block;
-  font-size: 10px;
-  font-weight: 400;
+  font-size: 11.5px;
+  font-weight: 420;
   line-height: 1.15;
-  color: rgba(204, 226, 245, .82);
+  color: rgba(214, 234, 250, .86);
 }
 
 .composite .composite-hour-card .hour-metric strong {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
-  font-weight: 560;
-  color: #f8fcff;
+  font-size: 14.5px;
+  font-weight: 580;
+  color: #ffffff;
   line-height: 1.2;
+}
+
+.composite .composite-hour-card .hour-metric strong.hour-precip-prob-val {
+  color: #ffffff;
+}
+
+.composite .composite-hour-card .hour-metric strong.hour-rain-val {
+  color: #5ee2ff;
+}
+
+.composite .composite-hour-card .hour-metric strong.hour-snow-val {
+  color: #ffffff;
+  text-shadow: 0 0 8px rgba(216, 240, 255, .65), 0 1px 3px rgba(2, 11, 24, .90);
+}
+
+.composite .composite-hour-card .hour-metric strong.hour-rain-val.is-zero,
+.composite .composite-hour-card .hour-metric strong.hour-snow-val.is-zero {
+  opacity: .72;
+  text-shadow: 0 1px 3px rgba(2, 11, 24, .95);
 }
 
 .composite .composite-hour-card .hour-wind-dir {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  color: rgba(224, 240, 255, .92);
+  color: rgba(228, 242, 255, .94);
 }
 
 .composite .composite-hour-card .hour-wind-dir[hidden] {
@@ -1982,58 +1943,64 @@ main > .toolbar {
 
 .composite .composite-hour-card .hour-wind-compass {
   font-style: normal;
-  font-size: 10px;
-  font-weight: 400;
-  color: rgba(214, 232, 248, .88);
+  font-size: 12px;
+  font-weight: 440;
+  color: rgba(220, 236, 250, .92);
 }
 
 .composite .composite-hour-card .hour-uv-grade {
   font-style: normal;
-  font-size: 10px;
-  font-weight: 460;
-  opacity: .88;
+  font-size: 12px;
+  font-weight: 480;
+  opacity: .90;
 }
 
 @media (max-width: 390px) {
   .composite .composite-hour-card {
-    padding: 9px 11px 8px;
+    padding: 10px 12px 9px;
   }
   .composite-hour-head {
-    column-gap: 4px;
-    grid-template-columns: minmax(0, 1fr) 100px 54px;
+    column-gap: 6px;
+    grid-template-columns: minmax(0, 1fr) 70px;
   }
   .composite-hour-temp {
-    font-size: 26px;
+    font-size: 28px;
   }
-  .composite .composite-hour-card .composite-hour-precip-inline {
-    gap: 5px;
+  .composite-hour-condition {
+    font-size: 15px;
   }
-  .composite-hour-precip-inline .hour-precip-amounts {
-    gap: 5px;
-    font-size: 10px;
+  .composite-hour-feels,
+  .composite-hour-wind {
+    font-size: 12.5px;
   }
-  .composite-hour-precip-inline .hour-precip-prob {
-    font-size: 11px;
+  .composite-hour-sub {
+    gap: 8px;
   }
   .hour-celestial-item {
     grid-template-columns: 36px minmax(0, 1fr);
-    gap: 3px;
+    gap: 4px;
   }
   .hour-celestial-icon {
     width: 36px;
     height: 40px;
   }
   .hour-celestial-moon {
-    padding-left: 5px;
+    padding-left: 6px;
   }
   .hour-celestial-primary {
     gap: 4px;
   }
+  .hour-celestial-primary strong {
+    font-size: 13px;
+  }
   .hour-celestial-sub {
-    font-size: 9.5px;
+    font-size: 11.5px;
   }
   .composite-hour-grid {
-    gap: 5px 8px;
+    gap: 6px 8px;
+  }
+  .composite .composite-hour-card .hour-metric strong {
+    font-size: 14px;
   }
 }
 

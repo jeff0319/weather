@@ -2159,12 +2159,14 @@ function renderComposite(forecast,location=forecast){
   hourCard.hidden = true;
   hourCard.innerHTML = `<div class="composite-hour-head">
       <div class="composite-hour-hero">
-        <div class="composite-hour-reading"><strong class="composite-hour-temp" data-h="temp"></strong><span class="composite-hour-feels">体感 <b data-h="feels"></b></span></div>
-        <span class="composite-hour-condition"><span class="hour-cond-icon" data-h="glyph" aria-hidden="true"></span><span class="hour-cond-label" data-h="cond"></span></span>
-      </div>
-      <div class="composite-hour-precip-inline" data-h="precipWrap" aria-label="本小时降水" title="降水为概率；雨量单位 mm，雪量单位 cm">
-        <span class="hour-precip-prob"><small>降水概率</small><b data-h="precipProb"></b></span>
-        <span class="hour-precip-amounts"><em class="hour-rain-val" data-h="rainVal" hidden></em><em class="hour-snow-val" data-h="snowVal" hidden></em><span class="hour-precip-dry" data-h="precipDry"></span></span>
+        <div class="composite-hour-top">
+          <strong class="composite-hour-temp" data-h="temp"></strong>
+          <span class="composite-hour-condition"><span class="hour-cond-icon" data-h="glyph" aria-hidden="true"></span><span class="hour-cond-label" data-h="cond"></span></span>
+        </div>
+        <div class="composite-hour-sub">
+          <span class="composite-hour-feels">体感 <b data-h="feels"></b></span>
+          <span class="composite-hour-wind" data-h="wind" style="color:${windColor}"><span data-h="windSpeed"></span><span class="hour-wind-dir" data-h="windDirWrap" hidden><svg class="hour-wind-arrow" data-h="windArrow" width="11" height="11" viewBox="-5 -7 10 14" aria-hidden="true"><path d="M0 -6L3.5 4L0 2L-3.5 4Z" fill="currentColor"/></svg><em class="hour-wind-compass" data-h="windCompass"></em></span></span>
+        </div>
       </div>
       <time class="composite-hour-time" data-h="time"><strong data-h="clock"></strong><span data-h="date"></span></time>
     </div>
@@ -2185,12 +2187,12 @@ function renderComposite(forecast,location=forecast){
       </div>
     </div>
     <div class="composite-hour-grid">
-      <span class="hour-metric"><small>风况</small><strong data-h="wind" style="color:${windColor}"><span data-h="windSpeed"></span><span class="hour-wind-dir" data-h="windDirWrap" hidden><svg class="hour-wind-arrow" data-h="windArrow" width="9" height="9" viewBox="-5 -7 10 14" aria-hidden="true"><path d="M0 -6L3.5 4L0 2L-3.5 4Z" fill="currentColor"/></svg><em class="hour-wind-compass" data-h="windCompass"></em></span></strong></span>
       <span class="hour-metric"><small>湿度</small><strong data-h="humidity" style="color:${hourMetricColors.relative_humidity_2m}"></strong></span>
       <span class="hour-metric"><small>气压</small><strong data-h="pressure" style="color:${hourMetricColors.pressure_msl}"></strong></span>
-      <span class="hour-metric"><small>云量</small><strong data-h="cloud"></strong></span>
       <span class="hour-metric"><small>UV</small><strong data-h="uv"><span data-h="uvVal"></span> <em class="hour-uv-grade" data-h="uvGrade"></em></strong></span>
-      <span class="hour-metric"><small>日照</small><strong data-h="sunshine" style="color:#ffda80"></strong></span>
+      <span class="hour-metric"><small>降水概率</small><strong class="hour-precip-prob-val" data-h="precipProb"></strong></span>
+      <span class="hour-metric"><small>降雨量</small><strong class="hour-rain-val" data-h="rainVal"></strong></span>
+      <span class="hour-metric"><small>降雪量</small><strong class="hour-snow-val" data-h="snowVal"></strong></span>
     </div>`;
   const hRefs = {};
   hourCard.querySelectorAll('[data-h]').forEach(el => { hRefs[el.dataset.h] = el; });
@@ -2285,7 +2287,6 @@ function renderComposite(forecast,location=forecast){
     const hasSnow = Number.isFinite(snow) && snow > 0;
     const precipProbVal = h.precipitation_probability?.[i];
     const precipProb = fmt(precipProbVal, 0, '%');
-    const isWet = hasRain || hasSnow || (Number.isFinite(precipProbVal) && precipProbVal >= 30);
     const tempVal = h.temperature_2m[i];
     const feelsVal = h.apparent_temperature?.[i];
     const time = h.time[i];
@@ -2302,27 +2303,6 @@ function renderComposite(forecast,location=forecast){
     hRefs.cond.textContent = condition;
     hRefs.feels.textContent = fmt(feelsVal, 0, '°');
     hRefs.feels.style.color = metricColor('apparent_temperature', feelsVal);
-    hRefs.precipWrap.classList.toggle('is-wet', isWet);
-    hRefs.precipWrap.classList.toggle('has-amounts', hasRain || hasSnow);
-    hRefs.precipProb.textContent = precipProb;
-    hRefs.precipDry.textContent = Number.isFinite(rain) && Number.isFinite(snow) ? '' : '雨雪量 —';
-    if (hasRain) {
-      hRefs.rainVal.hidden = false;
-      hRefs.rainVal.textContent = `雨 ${fmt(rain, rain < .05 ? 2 : 1, ' mm')}`;
-    } else {
-      hRefs.rainVal.hidden = true;
-    }
-    if (hasSnow) {
-      hRefs.snowVal.hidden = false;
-      hRefs.snowVal.textContent = `雪 ${fmt(snow, snow < .05 ? 2 : 1, ' cm')}`;
-    } else {
-      hRefs.snowVal.hidden = true;
-    }
-    hRefs.time.setAttribute('datetime', time);
-    hRefs.clock.textContent = time.slice(11, 16);
-    hRefs.date.textContent = `${dayLabel} ${time.slice(5, 10).replace('-', '/')}`;
-
-    // Update 3x2 metric grid in place
     hRefs.windSpeed.textContent = speedText;
     if (Number.isFinite(direction)) {
       hRefs.windDirWrap.hidden = false;
@@ -2331,13 +2311,21 @@ function renderComposite(forecast,location=forecast){
     } else {
       hRefs.windDirWrap.hidden = true;
     }
+    hRefs.time.setAttribute('datetime', time);
+    hRefs.clock.textContent = time.slice(11, 16);
+    hRefs.date.textContent = `${dayLabel} ${time.slice(5, 10).replace('-', '/')}`;
+
+    // Update 3x2 metric grid in place (row 1: humidity, pressure, UV; row 2: precip prob, rain, snow)
     hRefs.humidity.textContent = fmt(h.relative_humidity_2m?.[i], 0, '%');
     hRefs.pressure.textContent = fmt(h.pressure_msl?.[i], 0, ' hPa');
-    hRefs.cloud.textContent = fmt(h.cloud_cover?.[i], 0, '%');
     hRefs.uv.style.color = metricColor('uv_index', uv);
     hRefs.uvVal.textContent = uvLabel ? fmt(uv, 1) : '—';
     hRefs.uvGrade.textContent = uvLabel || '';
-    hRefs.sunshine.textContent = fmt(Number.isFinite(h.sunshine_duration?.[i]) ? h.sunshine_duration[i] / 60 : null, 0, ' 分钟');
+    hRefs.precipProb.textContent = precipProb;
+    hRefs.rainVal.textContent = Number.isFinite(rain) ? fmt(rain, hasRain && rain < .05 ? 2 : 1, ' mm') : '—';
+    hRefs.rainVal.classList.toggle('is-zero', !hasRain);
+    hRefs.snowVal.textContent = Number.isFinite(snow) ? fmt(snow, hasSnow && snow < .05 ? 2 : 1, ' cm') : '—';
+    hRefs.snowVal.classList.toggle('is-zero', !hasSnow);
 
     // Dedicated two-column celestial row: Sun (left, matching chart marker) + Moon (right, textured disc)
     const hasCoords = Number.isFinite(location.latitude) && Number.isFinite(location.longitude) && typeof drawHourlyMoonIcon === 'function';
