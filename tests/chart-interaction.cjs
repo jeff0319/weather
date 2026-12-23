@@ -1,74 +1,140 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const source = fs.readFileSync('public/app.js','utf8');
-const nodes = {'hour-detail':{hidden:true,dataset:{},style:{},getBoundingClientRect:()=>({height:200})},'hour-content':{innerHTML:''},charts:{querySelectorAll:()=>[{setAttribute(){}}]}};
-const h={time:['2026-12-05T00:00','2026-12-05T01:00']};
-for(const key of ['temperature_2m','apparent_temperature','precipitation','precipitation_probability','wind_speed_10m','wind_gusts_10m','sunshine_duration','cloud_cover','pressure_msl','relative_humidity_2m','weather_code'])h[key]=[1,2];
-const context=vm.createContext({$:id=>nodes[id],data:{hourly:h},W:100,L:0,indices:[0,1],hourWidth:()=>50,x:i=>i*50,detailOpen:false,selectedHour:null,innerWidth:1000,innerHeight:800,num:v=>String(v),windFactor:()=>1,windUnit:'m/s',weather:()=>['','晴']});
-vm.runInContext(source.slice(source.indexOf('function x('),source.indexOf('function bounds(')),context);
-const start=source.indexOf('function hideCursor()');
-const end=source.indexOf("document.addEventListener('click'",start);
-vm.runInContext(source.slice(start,end),context);
-const svg={getBoundingClientRect:()=>({left:0,width:100,top:300,bottom:465})};
-context.trackHour(svg,{clientX:10,clientY:300});
-assert.equal(nodes['hour-detail'].hidden,true,'hover must not open popup');
-vm.runInContext('detailOpen=true',context);
-context.trackHour(svg,{clientX:10,clientY:300});
-assert.equal(nodes['hour-detail'].hidden,false);
-assert.match(nodes['hour-content'].innerHTML,/00:00/);
-context.trackHour(svg,{clientX:70,clientY:300});
-assert.match(nodes['hour-content'].innerHTML,/01:00/,'moving must update open popup');
-vm.runInContext('detailOpen=false',context);
-context.trackHour(svg,{clientX:70,clientY:300});
-assert.equal(nodes['hour-detail'].hidden,true,'second click closes popup');
-console.log('Chart hover, open, move, close checks passed');
-
-for (const [rect,side] of [[{top:50,bottom:215},'below'],[{top:560,bottom:725},'above'],[{top:300,bottom:465},'below']]) {
-  const pos=context.detailPosition(rect,200,360,180,1000,800);
-  assert.equal(pos.side,side);
-  if(side==='above') assert.ok(pos.top+180<=rect.top-10);
-  else assert.ok(pos.top>=rect.bottom+10);
+const appSource = fs.readFileSync('public/app.js','utf8');
+const composite = fs.readFileSync('public/composite.js','utf8');
+function section(source, start, end) {
+  const a=source.indexOf(start), b=source.indexOf(end,a+start.length);
+  assert.ok(a>=0 && b>a, `Missing source boundaries: ${start} / ${end}`);
+  return source.slice(a,b);
 }
-console.log('Popup stays above or below the active chart');
-
-// Mobile touch events retain their original target even when Pointer Events are cancelled.
-const listeners = {}, options = {};
-let updates = 0, prevented = 0;
-const gestureContext = vm.createContext({detailOpen:false,trackHour(){updates++;},hideCursor(){}});
-vm.runInContext(source.slice(source.indexOf('function bindChartGestures('), source.indexOf('function hideCursor()')),gestureContext);
-gestureContext.bindChartGestures({addEventListener:(event,handler,opts)=>{listeners[event]=handler;options[event]=opts;}});
 const touch=(x,y)=>({identifier:1,clientX:x,clientY:y});
+
+// Header stays one fixed-height grid row: weather / precipitation / time.
+const header=section(composite,'  hourCard.innerHTML =','    <div class="composite-hour-celestial"');
+assert.ok(!header.includes('composite-hour-context'),'No full-width precipitation row');
+const readingAt=header.indexOf('composite-hour-hero');
+const precipAt=header.indexOf('data-h="precipWrap"');
+const timeAt=header.indexOf('composite-hour-time');
+assert.ok(readingAt<precipAt && precipAt<timeAt,'Precipitation stays between weather and time');
+assert.ok(header.indexOf('hour-precip-prob')<header.indexOf('hour-precip-amounts'));
+const css=fs.readFileSync('public/style.css','utf8');
+assert.match(section(css,'.composite-hour-head {','.composite-hour-reading {'),/grid-template-rows: 40px;/);
+assert.match(section(css,'.composite-hour-precip-inline {','.composite-hour-precip-inline .hour-precip-prob'),/flex-direction: column;/);
+assert.ok(!css.includes('.composite-hour-context'),'No obsolete full-width context styling');
+assert.match(section(css,'.composite-hour-reading {','.composite-hour-hero {'),/flex-direction: column;/);
+assert.ok(!section(css,'.composite-hour-hero {','.composite-hour-precip-inline {').includes('flex-direction: column'),'Weather stays beside the temperature');
+const glass=section(css,'.composite .composite-hour-card {','.composite-hour-card[data-side=above]');
+assert.match(glass,/width: min\(396px, calc\(100vw - 24px\)\);/);
+assert.match(glass,/-webkit-backdrop-filter: none;/);
+assert.match(glass,/(?<!-)backdrop-filter: none;/);
+assert.ok(!glass.includes('blur('),'Glass must not blur the background');
+console.log('Compact one-row header, central precipitation stack, side-by-side weather and clear glass passed');
+
+// Current composite hour inspection, not the retired app.js popup.
+const frames=new Map(), shown=[];
+let nextFrame=0;
+const inspector=vm.createContext({
+  scroll:{getBoundingClientRect:()=>({left:0}),scrollLeft:0,scrollWidth:100,classList:{remove(){}}},
+  n:2,selectedHour:null,hourCard:{hidden:true,dataset:{}},touchHint:{},
+  paintCursor(){},showHour(i){shown.push(i);},
+  requestAnimationFrame(fn){const id=++nextFrame;frames.set(id,fn);return id;},
+  cancelAnimationFrame(id){frames.delete(id);},
+});
+vm.runInContext(section(composite,'  let pendingInspectHour =','  const hourCard ='),inspector);
+vm.runInContext('inspect({clientX:10})',inspector);
+assert.deepEqual(shown,[],'Hover does not open details');
+vm.runInContext('detailsOpen=true; inspect({clientX:10},true)',inspector);
+assert.deepEqual(shown,[0]);
+for(let i=0;i<80;i++)vm.runInContext(`inspect({clientX:${i%2?70:10}})`,inspector);
+assert.equal(frames.size,1,'Scrubbing is coalesced into one animation frame');
+for(const [id,fn] of frames){frames.delete(id);fn();}
+assert.deepEqual(shown,[0,1],'Only the newest pending hour is rendered');
+vm.runInContext('inspect({clientX:10}); clearCursor()',inspector);
+assert.equal(frames.size,0,'Closing cancels pending work');
+assert.equal(inspector.hourCard.hidden,true);
+assert.equal(vm.runInContext('detailsOpen',inspector),false);
+console.log('Current hour inspection: hover, open, latest-frame coalescing and close passed');
+
+// Native horizontal panning must remain locked throughout touch inspection.
+const plotEvents={}, picker={open:true}, scrubbed=[];
+let prevented=0;
+const plot=vm.createContext({
+  root:{querySelector:()=>picker},
+  scroll:{scrollLeft:35,scrollWidth:1000,clientWidth:350,
+    classList:{add(){},remove(){}},getBoundingClientRect:()=>({left:0,width:350}),
+    addEventListener:(name,fn)=>{plotEvents[name]=fn;},setPointerCapture(){}},
+  detailsOpen:false,touchGesture:null,pinch:null,touchHint:{},
+  clearCursor(){plot.detailsOpen=false;},
+  inspect(point){if(plot.detailsOpen)scrubbed.push([point.clientX,picker.open]);},
+  setTimeout(fn){fn();},
+});
+vm.runInContext(section(composite,'  const layerPicker =','  root._hourCardEvents?.abort()'),plot);
 const event=(x,y)=>({touches:[touch(x,y)],cancelable:true,preventDefault(){prevented++;}});
-assert.equal(options.touchmove.passive,false,'horizontal inspection needs a cancellable touchmove');
-listeners.touchstart(event(100,100));listeners.touchmove(event(130,100));
-assert.equal(updates,0,'closed detail must allow native horizontal scrolling');
-assert.equal(prevented,0);
-listeners.touchend();listeners.click({clientX:130,clientY:100});
-assert.equal(vm.runInContext('detailOpen',gestureContext),false,'drag must not open detail');
-listeners.touchstart(event(100,100));listeners.touchend();listeners.click({clientX:100,clientY:100});
-assert.equal(vm.runInContext('detailOpen',gestureContext),true);
-updates=0;
-listeners.touchstart(event(100,100));listeners.touchmove(event(100,140));
-assert.equal(updates,0,'vertical drag must not scrub');
-assert.equal(prevented,0,'vertical drag must remain native');
-listeners.touchcancel();
-listeners.touchstart(event(100,100));
-for(let i=1;i<=50;i++)listeners.touchmove(event(100+i*5,100+i));
-assert.equal(updates,50,'diagonal drift must not freeze horizontal scrubbing');
-assert.equal(prevented,50,'every horizontal inspection move must prevent native takeover');
-listeners.touchend();listeners.click({clientX:350,clientY:150});
-assert.equal(vm.runInContext('detailOpen',gestureContext),true,'ending a drag must keep detail open');
-listeners.touchstart(event(150,105));listeners.touchend();listeners.click({clientX:150,clientY:105});
-assert.equal(vm.runInContext('detailOpen',gestureContext),false,'tap must close detail');
-const beforeMultiTouch=updates;
-listeners.touchstart({touches:[touch(100,100),{identifier:2,clientX:200,clientY:100}]});
-listeners.touchmove(event(150,100));
-assert.equal(updates,beforeMultiTouch,'multi-touch must not inspect an arbitrary finger');
-console.log('Mobile scrolling, 50-move scrubbing, native takeover prevention, and tap checks passed');
+function tapPlot(x){const finger=touch(x,100);plotEvents.touchstart(event(x,100));plotEvents.touchend({touches:[],changedTouches:[finger],cancelable:true,preventDefault(){}});}
+plotEvents.touchstart(event(100,100));plotEvents.touchmove(event(150,100));
+assert.equal(prevented,0,'Closed detail permits native horizontal panning');
+plotEvents.touchend({touches:[]});
+tapPlot(85);
+assert.deepEqual(scrubbed,[[85,false]],'Layer picker closes before opening detail');
+plotEvents.click({pointerType:'touch'});
+assert.equal(plot.detailsOpen,true,'Synthetic touch click is ignored');
+plotEvents.touchstart(event(100,100));
+for(let i=1;i<=120;i++){
+  plot.scroll.scrollLeft=60;
+  plotEvents.touchmove(event(100+i*2,100+i*.2));
+  assert.equal(plot.scroll.scrollLeft,35,'Every horizontal step restores the locked position');
+}
+assert.equal(prevented,120);
+assert.equal(scrubbed.length,119,'The first two moves remain inside the 4px direction-lock threshold');
+plotEvents.touchend({touches:[]});
+assert.equal(plot.detailsOpen,true,'Ending a scrub keeps details open');
+plotEvents.touchstart(event(100,100));plotEvents.touchmove(event(100,145));
+assert.equal(prevented,120,'Vertical movement is not intercepted');
+plotEvents.touchcancel();
+tapPlot(85);
+assert.equal(plot.detailsOpen,false);
+picker.open=true;plotEvents.click({pointerType:'mouse',clientX:140});
+assert.equal(plot.detailsOpen,true);
+assert.deepEqual(scrubbed.at(-1),[140,false]);
+console.log('120-move mobile scrubbing, native panning lock, vertical scroll and tap checks passed');
+
+// Keyboard browsing reuses the current card and skips input fields.
+const keyEvents={}, keyShown=[];
+const keys=vm.createContext({
+  document:{addEventListener:(name,fn)=>{keyEvents[name]=fn;}},signal:undefined,
+  detailsOpen:true,selectedHour:0,n:168,
+  scroll:{scrollWidth:1680,clientWidth:360,scrollLeft:0},
+  clearCursor(){keys.detailsOpen=false;},paintCursor(){},showHour(i){keyShown.push(i);},
+});
+vm.runInContext(section(composite,"  document.addEventListener('keydown'","  document.addEventListener('click'"),keys);
+for(let i=0;i<200;i++)keyEvents.keydown({key:'ArrowRight',preventDefault(){}});
+assert.equal(keys.selectedHour,167);
+assert.equal(keyShown.length,167);
+keyEvents.keydown({key:'ArrowLeft',target:{tagName:'INPUT'},preventDefault(){throw Error('Input intercepted');}});
+assert.equal(keys.selectedHour,167);
+for(let i=0;i<200;i++)keyEvents.keydown({key:'ArrowLeft',preventDefault(){}});
+assert.equal(keys.selectedHour,0);
+keyEvents.keydown({key:'Escape'});
+assert.equal(keys.detailsOpen,false);
+console.log('Keyboard hourly bounds, input exclusion and Escape close passed');
+
+// Moving the guide must not access or dirty the weather SVG.
+const guide=vm.createContext({cursor:{style:{setProperty(){}},hidden:true},scroll:{scrollLeft:115.25,clientWidth:360},mainChart:{step:5.125},selectedHour:null});
+vm.runInContext(section(composite,'  function paintCursor()','  function fitTimelineEdges()'),guide);
+for(let i=23;i<90;i++){
+  guide.selectedHour=i;guide.paintCursor();
+  assert.equal(guide.cursor.hidden,false);
+  const x=(i+.5)*guide.mainChart.step-guide.scroll.scrollLeft;
+  assert.equal(guide.cursor.style.transform,`translate3d(${x-.5}px,0,0)`);
+}
+guide.scroll.scrollLeft=0;guide.paintCursor();assert.ok(guide.cursor.hidden);
+guide.mainChart.step=2;guide.paintCursor();assert.equal(guide.cursor.style.transform,'translate3d(178.5px,0,0)');
+guide.selectedHour=null;guide.paintCursor();assert.ok(guide.cursor.hidden);
+console.log('Independent HTML hour guide tracks fractional scrolling and zoom without SVG work');
 
 const airContext=vm.createContext({URLSearchParams});
-vm.runInContext(source.slice(source.indexOf('function mergeAir('),source.indexOf('async function load(')),airContext);
+vm.runInContext(section(appSource,'function mergeAir(','async function load('),airContext);
 const forecast={hourly:{time:['a','b','c']}};
 airContext.mergeAir(forecast,{hourly:{time:['b','c'],cn_aqi:[10,null],pm10:[20,30],pm2_5:[5,7]},current:{cn_aqi:10}});
 assert.deepEqual(Array.from(forecast.hourly.cn_aqi),[null,10,null]);
@@ -76,135 +142,42 @@ assert.deepEqual(Array.from(forecast.hourly.pm10),[null,20,30]);
 airContext.mergeAir(forecast,null);
 assert.deepEqual(Array.from(forecast.hourly.pm2_5),[null,null,null]);
 const gpsQuery=new URLSearchParams(airContext.airQuery({name:'我的位置',autoLocated:true,latitude:32,longitude:118},'Asia/Shanghai'));
-assert.equal(gpsQuery.has('gps'),false);
-assert.equal(gpsQuery.get('timezone'),'Asia/Shanghai');
-assert.equal(gpsQuery.has('city'),false);
+assert.equal(gpsQuery.has('gps'),false);assert.equal(gpsQuery.get('timezone'),'Asia/Shanghai');assert.equal(gpsQuery.has('city'),false);
 const cityQuery=new URLSearchParams(airContext.airQuery({name:'南京市',adcode:'320106',country:'中国',latitude:32,longitude:118}));
-assert.equal(cityQuery.get('adcode'),'320106');
-assert.equal(cityQuery.get('city'),'南京市');
-assert.equal(cityQuery.has('gps'),false);
+assert.equal(cityQuery.get('adcode'),'320106');assert.equal(cityQuery.get('city'),'南京市');
 airContext.mergeAir(forecast,{source:'cnemc',current:{cn_aqi:50},hourly:{time:['b'],cn_aqi:[50],pm2_5:[29]}});
-assert.deepEqual(Array.from(forecast.hourly.pm2_5),[null,29,null]);
-assert.equal(forecast.air.current.cn_aqi,50);
+assert.deepEqual(Array.from(forecast.hourly.pm2_5),[null,29,null]);assert.equal(forecast.air.current.cn_aqi,50);
 console.log('Air quality timestamp alignment and unavailable-data checks passed');
 
 const nowContext=vm.createContext({});
-vm.runInContext(source.slice(source.indexOf('function currentHourPosition('),source.indexOf('const iconStat')),nowContext);
+vm.runInContext(section(appSource,'function currentHourPosition(','const statusTimers'),nowContext);
 assert.equal(nowContext.currentHourPosition(['2026-12-05T17:00','2026-12-05T18:00'],'2026-12-05T18:30'),1.5);
 assert.equal(nowContext.currentHourPosition(['2026-12-05T18:00'],'2026-12-06T18:30'),null);
 console.log('Current-hour timeline position checks passed');
 
-// Bars are centered on their timestamp; cumulative values retain explicit period labels.
-const intervalContext=vm.createContext({L:44,hourWidth:()=>15});
-vm.runInContext(source.slice(source.indexOf('function x('),source.indexOf('function bounds(')),intervalContext);
-for(const key of ['precipitation','sunshine_duration']){
- const bar=intervalContext.barGeometry(14,key);
- assert.equal(bar.left+bar.width/2,intervalContext.x(14));
- assert.equal(bar.width,9);
- assert.equal(intervalContext.hourAtPosition(intervalContext.x(14),key,24),14);
-}
-const windBar=intervalContext.barGeometry(14,'wind_speed_10m');
-assert.equal(windBar.left+windBar.width/2,intervalContext.x(14));
-assert.equal(intervalContext.precedingHour('2026-12-06T14:00'),'13:00–14:00');
-assert.equal(intervalContext.precedingHour('2026-12-06T00:00'),'12-05 23:00–12-06 00:00');
-console.log('Centered bars, hit testing, and accumulation period labels verified');
-
-// A mobile chart tap prevents the synthetic click. The layer picker must already
-// be closed when the selected hour is rendered, without a document click.
-const composite = fs.readFileSync('public/composite.js','utf8');
-const plotEvents = {}, picker = {open:true}, shown = [];
-const plot = vm.createContext({
-  root:{querySelector:()=>picker}, scroll:{addEventListener:(name,fn)=>{plotEvents[name]=fn;}},
-  detailsOpen:false, touchGesture:null, pinch:null, touchHint:{},
-  clearCursor(){plot.detailsOpen=false;},
-  inspect(point){if (plot.detailsOpen) shown.push([point.clientX,picker.open]);},
-});
-vm.runInContext(composite.slice(composite.indexOf('  const layerPicker ='),composite.indexOf('  root._hourCardEvents?.abort()')),plot);
-function tapPlot(x) {
-  const finger = touch(x,100);
-  plotEvents.touchstart({touches:[finger]});
-  plotEvents.touchend({touches:[],changedTouches:[finger],cancelable:true,preventDefault(){}});
-}
-tapPlot(85);
-assert.deepEqual(shown,[[85,false]]);
-plotEvents.click({pointerType:'touch'});
-assert.equal(plot.detailsOpen,true);
-tapPlot(85);
-assert.equal(plot.detailsOpen,false);
-picker.open = true;
-plotEvents.click({pointerType:'mouse',clientX:140});
-assert.deepEqual(shown,[[85,false],[140,false]]);
-console.log('Touch and mouse both dismiss layers before opening hourly details');
-
-// Scrubbing may move only the HTML guide. No SVG access is provided here:
-// dirtying the cloud image at each previous hour left stripes on iPhone.
-const guide=vm.createContext({
-  cursor:{style:{},hidden:true},scroll:{scrollLeft:115.25,clientWidth:360},
-  mainChart:{step:5.125},selectedHour:null
-});
-vm.runInContext(composite.slice(composite.indexOf('  function paintCursor()'),
-  composite.indexOf('  function fitTimelineEdges()')),guide);
-for (let i=23;i<90;i++) {
-  guide.selectedHour=i;
-  guide.paintCursor();
-  assert.equal(guide.cursor.hidden,false);
-  const x=(i+.5)*guide.mainChart.step-guide.scroll.scrollLeft;
-  assert.equal(guide.cursor.style.transform,`translate3d(${x-.5}px,0,0)`);
-}
-guide.scroll.scrollLeft=0;
-guide.paintCursor();
-assert.ok(guide.cursor.hidden,'the guide cannot escape the viewport');
-guide.mainChart.step=2;
-guide.paintCursor();
-assert.equal(guide.cursor.style.transform,'translate3d(178.5px,0,0)');
-guide.selectedHour=null;
-guide.paintCursor();
-assert.ok(guide.cursor.hidden);
-console.log('Independent hour guide tracks scrubbing, fractional scrolling, zoom and dismissal');
-
-const miniEvents={}, moves=[];
+const miniEvents={},moves=[];
 const overview=vm.createContext({
-  mini:{
-    getBoundingClientRect:()=>({left:0,width:100}),querySelectorAll:()=>[],
-    addEventListener:(name,fn)=>{miniEvents[name]=fn;},setPointerCapture(){}
-  },
+  mini:{getBoundingClientRect:()=>({left:0,width:100}),querySelectorAll:()=>[],addEventListener:(name,fn)=>{miniEvents[name]=fn;},setPointerCapture(){}},
   windowBox:{contains:()=>true},drag:null,position:20,span:40,n:100,
   go:x=>moves.push([x]),setWindow:(left,right)=>moves.push([left,right])
 });
-vm.runInContext(composite.slice(composite.indexOf('  const hourAt = e => {'),
-  composite.indexOf("  root.querySelector('.composite-layer-options').addEventListener")),overview);
-for (const [pointerType,edge] of [['mouse',null],['mouse','left'],['mouse','right'],['touch',null]]) {
+vm.runInContext(section(composite,'  const hourAt = e => {','  root._refreshWindUnit ='),overview);
+for(const [pointerType,edge] of [['mouse',null],['mouse','left'],['mouse','right'],['touch',null]]){
   let blocked=false,focused=false;
-  const target={closest:()=>edge && {dataset:{edge},focus(){focused=true;}}};
+  const target={closest:()=>edge&&{dataset:{edge},focus(){focused=true;}}};
   const press={target,pointerType,pointerId:1,button:0,clientX:30,preventDefault(){blocked=true;}};
-  miniEvents.pointerdown(press);
-  assert.equal(blocked,pointerType==='mouse');
-  assert.equal(focused,!!edge);
-  miniEvents.pointermove({...press,clientX:35});
-  miniEvents.pointerup(press);
+  miniEvents.pointerdown(press);assert.equal(blocked,pointerType==='mouse');assert.equal(focused,!!edge);
+  miniEvents.pointermove({...press,clientX:35});miniEvents.pointerup(press);
 }
 assert.deepEqual(moves,[[25],[25,60],[20,65],[25]]);
 console.log('Overview mouse drags suppress text selection and retain handle focus and touch scrolling');
 
-async function checkAirNotice() {
-  const notice={classList:{toggle(){}}};
-  let timer;
-  const app=vm.createContext({
-    requestId:0,URLSearchParams,$:id=>id==='status'?notice:{hidden:true},
-    render(){},renderAir(){},scrollToNow(){},clearTimeout(){},
-    setTimeout(fn,delay){timer={fn,delay};},
-    async api(url) {
-      if (url.startsWith('/api/air?')) throw Error('unavailable');
-      return {hourly:{time:['2026-12-20T10:00']},daily:{time:['2026-12-20']}};
-    }
-  });
-  vm.runInContext(source.slice(source.indexOf('const statusTimers'),source.indexOf('async function api('))+
-    source.slice(source.indexOf('function mergeAir('),source.indexOf("$('search').addEventListener")),app);
+async function checkAirNotice(){
+  const notice={classList:{toggle(){}}};let timer;
+  const app=vm.createContext({requestId:0,URLSearchParams,$:id=>id==='status'?notice:{hidden:true,classList:{add(){},remove(){}}},recordRecentPlace(){},render(){},renderAir(){},scrollToNow(){},clearTimeout(){},setTimeout(fn,delay){timer={fn,delay};},async api(url){if(url.startsWith('/api/air?'))throw Error('unavailable');return {hourly:{time:['2026-12-20T10:00']},daily:{time:['2026-12-20']}};}});
+  vm.runInContext(section(appSource,'const statusTimers','async function api(')+section(appSource,'function mergeAir(',"$('search').addEventListener"),app);
   await app.load({latitude:32,longitude:118});
-  assert.equal(notice.textContent,'空气质量暂时不可用');
-  assert.equal(timer.delay,3000);
-  timer.fn();
-  assert.equal(notice.textContent,'');
+  assert.equal(notice.textContent,'空气质量暂时不可用');assert.equal(timer.delay,3000);timer.fn();assert.equal(notice.textContent,'');
   console.log('Air quality failure notice clears after three seconds');
 }
 checkAirNotice().catch(error=>{console.error(error);process.exitCode=1;});

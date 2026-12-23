@@ -2067,7 +2067,7 @@ function renderComposite(forecast,location=forecast){
   hourCard.innerHTML = `<div class="composite-hour-head">
       <div class="composite-hour-hero">
         <div class="composite-hour-reading"><strong class="composite-hour-temp" data-h="temp"></strong><span class="composite-hour-feels">体感 <b data-h="feels"></b></span></div>
-        <span class="composite-hour-condition"><span class="hour-cond-icon" data-h="glyph" aria-hidden="true"></span><span data-h="cond"></span></span>
+        <span class="composite-hour-condition"><span class="hour-cond-icon" data-h="glyph" aria-hidden="true"></span><span class="hour-cond-label" data-h="cond"></span></span>
       </div>
       <div class="composite-hour-precip-inline" data-h="precipWrap" aria-label="本小时降水" title="降水为概率；雨量单位 mm，雪量单位 cm">
         <span class="hour-precip-prob"><small>降水概率</small><b data-h="precipProb"></b></span>
