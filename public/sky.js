@@ -109,16 +109,16 @@ function skyPassage(now, latitude, longitude, day) {
   return { index: before.length, samples: [...before, currentSample, ...after] };
 }
 
-// The Moon is projected against the zenith, the Sun against local noon.
-const lunarTrackRatio = .74;
-function skyElevation(altitude, peak) {
-  return Math.max(0, Math.min(1, Math.sin(altitude) / Math.max(.01, Math.sin(peak))));
+// One absolute elevation scale for both Hero bodies; the zenith is the top
+// of the shared lane. Never normalize the Sun to local noon or shrink the Moon.
+function skyElevation(altitude) {
+  return Math.sin(Math.max(0, Math.min(Math.PI / 2, altitude)));
 }
 
 const trackX = progress => .20 + .72 * progress;
 
-function skyPoint(body, peak, width, height, top) {
-  const altitude = skyElevation(body.altitude, peak);
+function skyPoint(body, width, height, top) {
+  const altitude = skyElevation(body.altitude);
   const horizon = height - 21;
   return { x: width * trackX(body.progress), y: horizon - (horizon - top) * altitude };
 }
@@ -192,21 +192,19 @@ function skyLayout(astronomy, width, height, clarity = 1, visibility = 24000, su
     if (!passage) continue;
     const solar = key === 'solar';
     const radius = skyDiscRadius(radii[key], (solar ? astronomy.sun : astronomy.moon).altitude);
-    const peak = solar ? astronomy.peak : Math.PI / 2;
-    // Reserve a little space between the two arcs near the zenith.
-    const horizon = height - 21;
-    const top = solar ? 28 : horizon - (horizon - 28) * lunarTrackRatio;
-    const center = skyPoint(passage.samples[passage.index], peak, width, height, top);
+    // A common top and horizon preserve relative heights at every season.
+    const top = 28;
+    const center = skyPoint(passage.samples[passage.index], width, height, top);
     const light = skyLight(astronomy, solar, solar ? sunlight : clarity, visibility);
-    bodies.push({ solar, passage, peak, top, center, radius, light });
+    bodies.push({ solar, passage, top, center, radius, light });
   }
   return bodies;
 }
 
-function drawSkyTrack(ctx, passage, peak, width, height, top, day) {
+function drawSkyTrack(ctx, passage, width, height, top, day) {
   const { samples, index } = passage;
   if (samples.length < 2) return;
-  const points = samples.map(sample => skyPoint(sample, peak, width, height, top));
+  const points = samples.map(sample => skyPoint(sample, width, height, top));
   const x0 = points[0].x, x1 = points.at(-1).x;
   if (!Number.isFinite(x0) || !Number.isFinite(x1) || Math.abs(x1 - x0) < .5) return;
   const center = points[index];
@@ -234,8 +232,8 @@ function drawSkyTrack(ctx, passage, peak, width, height, top, day) {
 }
 
 function drawSkyTracks(ctx, bodies, width, height) {
-  for (const { passage, peak, top, solar } of bodies) {
-    drawSkyTrack(ctx, passage, peak, width, height, top, solar);
+  for (const { passage, top, solar } of bodies) {
+    drawSkyTrack(ctx, passage, width, height, top, solar);
   }
   // Only erase the track under a visible disc.
   ctx.save();
@@ -401,14 +399,18 @@ function drawLensFlare(ctx, bodies, width, height) {
 
 // Continuous falloff from the photosphere into the sky: avoid a dark outline
 // between the bright disc and the glow. Only clear, direct sunlight has glints.
-function drawSolarDisc(ctx, radius, { rgb, haze, opacity }) {
+function drawSolarDisc(ctx, radius, { rgb, haze, opacity }, { extent = 6, glintScale = 1 } = {}) {
   const clear = smoothSkyFade(opacity, .35, .96) * (1 - .82 * haze);
   const high = smoothSkyFade(rgb[2], 65, 225);
   const white = rgb.map(c => Math.round(c + (255 - c) * (.26 + .68 * high)));
   const warm = [255, Math.round(rgb[1] * .91), Math.round(rgb[2] * .66)];
   const outer = [255, Math.round(rgb[1] * .96), Math.round(rgb[2] * (.78 + .22 * high))];
-  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 6 * radius);
-  const stop = (r, color, alpha) => glow.addColorStop(r / 6, `rgba(${color.join(',')},${alpha})`);
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, extent * radius);
+  // The card keeps the same photosphere, but compresses the atmospheric tail.
+  const stop = (r, color, alpha) => {
+    const at = r <= 1 ? r : 1 + (r - 1) * (extent - 1) / 5;
+    glow.addColorStop(at / extent, `rgba(${color.join(',')},${alpha})`);
+  };
   stop(0, white, 1);
   stop(.55 + .22 * high, white, 1);
   stop(.93, rgb, .99);
@@ -420,7 +422,7 @@ function drawSolarDisc(ctx, radius, { rgb, haze, opacity }) {
   stop(2.8, outer, .076 + .04 * haze);
   stop(4, outer, .025 + .02 * haze);
   stop(6, outer, 0);
-  drawOrb(ctx, 6 * radius, glow);
+  drawOrb(ctx, extent * radius, glow);
   if (!clear) return;
   ctx.save();
   ctx.globalCompositeOperation = 'screen';
@@ -431,7 +433,7 @@ function drawSolarDisc(ctx, radius, { rgb, haze, opacity }) {
   ]) {
     ctx.save();
     ctx.rotate(axis);
-    ctx.scale(radius * length, radius * width);
+    ctx.scale(radius * length * glintScale, radius * width);
     const ray = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
     for (const [d, a] of [[0, 1], [.25, .65], [.5, .21], [.75, .045], [1, 0]]) {
       ray.addColorStop(d, `rgba(${white.join(',')},${a * gain})`);
@@ -596,7 +598,7 @@ function prepareHourlyCelestialCanvas(canvas, defaultSize = 48) {
 }
 
 // Render the Hero-consistent Solar disc (photosphere + atmospheric reddening + diffraction rays)
-// on an oversized transparent canvas so the 6*radius halo fades to alpha=0 before the edge.
+// on a fixed transparent canvas; compact glow leaves room for a readable disc.
 function drawHourlySunIcon(canvas, date, latitude, longitude, cacheEntry) {
   if (!canvas || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
   let appearance = cacheEntry?.appearance;
@@ -613,13 +615,14 @@ function drawHourlySunIcon(canvas, date, latitude, longitude, cacheEntry) {
   ctx.translate(half, half);
   if (sunUp) {
     const light = skyLight(appearance, true, 1, 24000);
-    // Strict bound: 6 * r <= half - 1px so the radial halo reaches alpha 0 inside the canvas
-    // with zero rectangular clipping.
-    const r = Math.min(4.0, (half - 1) / 6);
-    drawSolarDisc(ctx, r, { ...light, opacity: Math.max(.88, light.opacity) });
+    // Compress only the glow tail, not the disc: clear 17px photosphere,
+    // with every ray and the transparent glow inside the 48px canvas.
+    const extent = 2.6;
+    const r = Math.min(8.5, (half - 1.5) / extent);
+    drawSolarDisc(ctx, r, { ...light, opacity: Math.max(.88, light.opacity) }, { extent, glintScale: .52 });
   } else {
     // Below horizon: clean, understated recessed ring with no blocky halo
-    const r = 6.2;
+    const r = 8.5;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(18, 42, 68, 0.36)';
@@ -654,7 +657,7 @@ function drawHourlyMoonIcon(canvas, date, latitude, longitude, cacheEntry) {
   const light = skyLight(appearance, false, 1, 24000);
   const moonUp = moon.clearance >= 0;
   const rgb = moonUp ? light.rgb : [206, 220, 238];
-  const r = 8.0;
+  const r = 12.0;
   ctx.save();
   ctx.translate(half, half);
   if (moonUp && light.glow > 0) {
@@ -714,20 +717,20 @@ function drawHourlyMoonIcon(canvas, date, latitude, longitude, cacheEntry) {
       sctx.fill(new Path2D(lunarDiscPath(illumination.fraction, bufHalf, 0, 0)));
       sctx.restore();
       if (moonUp) {
-        ctx.shadowBlur = Math.min(4.2, r * .5) * dpr;
+        ctx.shadowBlur = Math.min(3.2, r * .3) * dpr;
         ctx.shadowColor = `rgba(202,225,255,${.52 * Math.sqrt(Math.max(.18, light.glow))})`;
       } else {
-        ctx.globalAlpha = .46;
+        ctx.globalAlpha = .64;
       }
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(lunarScratchCanvas, -r, -r, 2 * r, 2 * r);
     } else {
       ctx.rotate(rotation);
       if (moonUp) {
-        ctx.shadowBlur = Math.min(4.2, r * .5) * dpr;
+        ctx.shadowBlur = Math.min(3.2, r * .3) * dpr;
         ctx.shadowColor = `rgba(202,225,255,${.52 * Math.sqrt(Math.max(.18, light.glow))})`;
       } else {
-        ctx.globalAlpha = .46;
+        ctx.globalAlpha = .64;
       }
       ctx.fillStyle = `rgb(${rgb.join(',')})`;
       ctx.fill(new Path2D(lunarDiscPath(illumination.fraction, r)));

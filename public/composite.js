@@ -206,20 +206,12 @@ function defineTrendClouds(root,samples,angles) {
 function celestialAngles(h,latitude,longitude,offsetSeconds=0) {
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
   const observer = new Astronomy.Observer(latitude,longitude,0);
-  const scales=new Map();
   return h.time.map(time => {
     const date = new Date(Date.parse(time+'Z')-offsetSeconds*1000);
-    const day=time.slice(0,10);
-    if (!scales.has(day)) {
-      // Match the header's relative heights, keeping a small range in polar night.
-      const noon=new Date(Date.parse(day+'T12:00Z')-offsetSeconds*1000);
-      const peak=solarCulmination(noon,observer).peak;
-      scales.set(day,lunarTrackRatio*Math.max(.35,Math.sin(peak)));
-    }
-    const moonScale=scales.get(day);
-    const moonHeight=moonScale*Math.sin(skyPosition(date,observer,'Moon').clearance);
+    // Both forecast tracks use the same elevation projection as the Hero.
+    const moonHeight=Math.sin(skyPosition(date,observer,'Moon').clearance);
     const {altitude,azimuth,clearance} = skyPosition(date,observer,'Sun');
-    return {altitude:altitude*180/Math.PI, afternoon:azimuth>0,clearance,moonHeight,moonScale};
+    return {altitude:altitude*180/Math.PI, afternoon:azimuth>0,clearance,moonHeight};
   });
 }
 
@@ -668,7 +660,7 @@ function lunarPeriods(times, latitude, longitude, offsetSeconds) {
       (peak===last-minute && altitude(peak+minute)>highest);
     const {illumination,rotation,moon}=lunarAppearance(new Date(peak),latitude,longitude);
     periods.push({from:local(from),to:local(Math.min(to,last-60000)),peak:local(peak),
-      illumination,rotation,peakClipped,peakHeight:skyElevation(moon.clearance,Math.PI/2),
+      illumination,rotation,peakClipped,peakHeight:skyElevation(moon.clearance),
       rise:rise===start ? null : local(rise),set:set===end ? null : local(set)});
   }
   for (const event of events) {
@@ -687,8 +679,7 @@ function lunarCurve(angles,periods,daylightX,step,mini=false) {
   for (const period of periods) {
     const x=daylightX(period.peak);
     if (x===null || period.peak===period.rise || period.peak===period.set) continue;
-    const index=Math.max(0,Math.min(angles.length-1,Math.floor(x/step-.5)));
-    knots.push({x,height:period.peakHeight*angles[index].moonScale});
+    knots.push({x,height:period.peakHeight});
   }
   return elevationCurve(knots,mini);
 }
@@ -1588,9 +1579,37 @@ function fitMoonMarker(container,mini=false) {
   leader.setAttribute('y2',y);
 }
 
+// Keep celestial clocks in their own bounded lanes. Never chase the Sun
+// upward beyond the SVG: when no safe baseline exists, omit this clock only.
+function celestialClockPlacement(kind, y, box, scale, x, sun) {
+  const top = kind === 'solar' ? 2 : horizonY + 5;
+  const bottom = kind === 'solar' ? horizonY - 3 : horizonY + 35;
+  const ascent = (box.y - y) * scale;
+  const descent = ascent + box.height * scale;
+  const lo = top - ascent, hi = bottom - descent;
+  if (lo > hi) return {shift: 0, hidden: true};
+  const clamp = baseline => Math.max(lo, Math.min(hi, baseline));
+  const preferred = clamp(y);
+  const left = box.x, right = box.x + box.width;
+  const dx = sun ? Math.max(left - sun.x, 0, sun.x - right) : Infinity;
+  const radius = sun ? sun.radius + 2 : 0;
+  if (dx >= radius) return {shift: preferred - y, hidden: false};
+  const clearance = Math.sqrt(radius * radius - dx * dx) * scale;
+  const lowEdge = sun.y - clearance, highEdge = sun.y + clearance;
+  const candidates = [preferred, lowEdge - descent, highEdge - ascent]
+    .filter(baseline => baseline >= lo && baseline <= hi)
+    .filter(baseline => baseline + descent <= lowEdge || baseline + ascent >= highEdge)
+    .sort((a,b) => Math.abs(a - y) - Math.abs(b - y));
+  return candidates.length ? {shift: candidates[0] - y, hidden: false} :
+    {shift: preferred - y, hidden: true};
+}
+
 function fitChartOverlays(container) {
   const scale = chartTextScale(container);
-  const sun=container.querySelector('[data-solar-now]')?.transform?.baseVal.getItem(0).matrix;
+  const sunNode=container.querySelector('[data-solar-now]');
+  const sunMatrix=sunNode?.transform?.baseVal.getItem(0).matrix;
+  const sunRadius=sunNode?.querySelector('[data-sun-core]')?.r?.baseVal.value ?? 5.8;
+  const sun=sunMatrix ? {x:sunMatrix.e,y:sunMatrix.f,radius:sunRadius} : null;
   // Undo nonuniform viewBox scaling around the moon's center without moving its time.
   const yScale = moonYScale(scale);
   for (const moon of container.querySelectorAll('[data-moon-disc]')) {
@@ -1599,22 +1618,19 @@ function fitChartOverlays(container) {
   for (const dot of container.querySelectorAll('[data-now-dot]')) {
     dot.setAttribute('transform',`scale(1 ${scale})`);
   }
-  // Keep clocks on their exact times. Solar clocks sit above the horizon and
-  // lunar clocks sit below it; if the live sun disc overlaps a nearby clock,
-  // nudge that clock away from the disc gently.
-  const nearSun=x=>sun && Math.abs(x-sun.e)<23;
-  const lunarShift=sun && sun.f>=horizonY-4 ? Math.max(0,sun.f+15*scale-(horizonY+13)) : 0;
+  // Keep exact event times; alter only the baseline inside fixed lanes.
   for (const label of container.querySelectorAll('svg text:not([data-thermal-label])')) {
     const y = Number(label.getAttribute('y'));
     let shift=0;
     const kind = label.getAttribute('data-celestial-time');
-    if (sun && kind) {
-      const x=Number(label.getAttribute('x'));
-      if (kind === 'lunar' && lunarShift && nearSun(x)) {
-        shift=Math.max(0,sun.f+15*scale-y);
-      } else if (kind === 'solar' && sun.f<=horizonY+4 && nearSun(x) && Math.abs(sun.f-y)<12*scale) {
-        shift=Math.min(0,sun.f-11*scale-y);
-      }
+    if (kind) {
+      const box=label._clockBox || (label._clockBox=label.getBBox());
+      const placement=celestialClockPlacement(kind,y,box,scale,Number(label.getAttribute('x')),sun);
+      shift=placement.shift;
+      label.dataset.clockOccluded=placement.hidden ? '1' : '0';
+      const left=container.scrollLeft || 0, right=left+container.clientWidth;
+      const edge=box.x<left+2 || box.x+box.width>right-2;
+      label.setAttribute('visibility',placement.hidden || edge ? 'hidden' : 'visible');
     }
     label.setAttribute('transform',`translate(0 ${y*(1-scale)+shift}) scale(1 ${scale})`);
   }
@@ -1886,7 +1902,7 @@ function renderComposite(forecast,location=forecast){
     fitMoonMarker(scroll);
     if (cachedTicks.length) {
       for (const item of cachedTicks) {
-        const vis = item.x < left + item.inset || item.x > right - item.inset ? 'hidden' : 'visible';
+        const vis = item.el.dataset.clockOccluded === '1' || item.x < left + item.inset || item.x > right - item.inset ? 'hidden' : 'visible';
         if (item.vis !== vis) {
           item.el.setAttribute('visibility', vis);
           item.vis = vis;
@@ -2050,15 +2066,12 @@ function renderComposite(forecast,location=forecast){
   hourCard.hidden = true;
   hourCard.innerHTML = `<div class="composite-hour-head">
       <div class="composite-hour-hero">
-        <strong class="composite-hour-temp" data-h="temp"></strong>
-        <div class="composite-hour-summary">
-          <span class="composite-hour-condition"><span class="hour-cond-icon" data-h="glyph" aria-hidden="true"></span><span data-h="cond"></span></span>
-          <span class="composite-hour-feels">体感 <b data-h="feels"></b></span>
-        </div>
+        <div class="composite-hour-reading"><strong class="composite-hour-temp" data-h="temp"></strong><span class="composite-hour-feels">体感 <b data-h="feels"></b></span></div>
+        <span class="composite-hour-condition"><span class="hour-cond-icon" data-h="glyph" aria-hidden="true"></span><span data-h="cond"></span></span>
       </div>
-      <div class="composite-hour-precip-inline" data-h="precipWrap">
-        <span class="hour-precip-prob"><small>降水</small><b data-h="precipProb"></b></span>
-        <span class="hour-precip-amounts"><em class="hour-rain-val" data-h="rainVal" hidden></em><em class="hour-snow-val" data-h="snowVal" hidden></em></span>
+      <div class="composite-hour-precip-inline" data-h="precipWrap" aria-label="本小时降水" title="降水为概率；雨量单位 mm，雪量单位 cm">
+        <span class="hour-precip-prob"><small>降水概率</small><b data-h="precipProb"></b></span>
+        <span class="hour-precip-amounts"><em class="hour-rain-val" data-h="rainVal" hidden></em><em class="hour-snow-val" data-h="snowVal" hidden></em><span class="hour-precip-dry" data-h="precipDry"></span></span>
       </div>
       <time class="composite-hour-time" data-h="time"><strong data-h="clock"></strong><span data-h="date"></span></time>
     </div>
@@ -2199,15 +2212,16 @@ function renderComposite(forecast,location=forecast){
     hRefs.precipWrap.classList.toggle('is-wet', isWet);
     hRefs.precipWrap.classList.toggle('has-amounts', hasRain || hasSnow);
     hRefs.precipProb.textContent = precipProb;
+    hRefs.precipDry.textContent = Number.isFinite(rain) && Number.isFinite(snow) ? '' : '雨雪量 —';
     if (hasRain) {
       hRefs.rainVal.hidden = false;
-      hRefs.rainVal.textContent = `雨 ${fmt(rain, rain < .05 ? 2 : 1, 'mm')}`;
+      hRefs.rainVal.textContent = `雨 ${fmt(rain, rain < .05 ? 2 : 1, ' mm')}`;
     } else {
       hRefs.rainVal.hidden = true;
     }
     if (hasSnow) {
       hRefs.snowVal.hidden = false;
-      hRefs.snowVal.textContent = `雪 ${fmt(snow, snow < .05 ? 2 : 1, 'cm')}`;
+      hRefs.snowVal.textContent = `雪 ${fmt(snow, snow < .05 ? 2 : 1, ' cm')}`;
     } else {
       hRefs.snowVal.hidden = true;
     }
