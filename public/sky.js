@@ -184,10 +184,11 @@ function skyDiscRadius(radius) {
 }
 
 // Shared hourly-card disc radii scaled directly from actual angularRadius (~0.267° mean).
-function hourlyCelestialRadii({ sun, moon }) {
+function hourlyCelestialRadii({ sun, moon }, canvasSize = 40) {
   const solarAngular = Number.isFinite(sun?.angularRadius) && sun.angularRadius > 0 ? sun.angularRadius : .00465;
   const lunarAngular = Number.isFinite(moon?.angularRadius) && moon.angularRadius > 0 ? moon.angularRadius : .00452;
-  const scale = 11.4 / .00465;
+  const baseRadius = 9.4 * (canvasSize / 40);
+  const scale = baseRadius / .00465;
   return { solar: scale * solarAngular, lunar: scale * lunarAngular };
 }
 
@@ -588,7 +589,7 @@ function lunarSphereLayer(map, lat, lon, size = 96) {
 // Never derive backing-store size from canvas.clientWidth: if CSS sizing is
 // delayed or missing, reading clientWidth after writing canvas.width creates a
 // positive feedback loop (width *= dpr on every hover) that grows unboundedly.
-function prepareHourlyCelestialCanvas(canvas, defaultSize = 48) {
+function prepareHourlyCelestialCanvas(canvas, defaultSize = 40) {
   const raw = Number(canvas.dataset.size);
   const cssSize = Number.isFinite(raw) && raw >= 24 && raw <= 64 ? raw : defaultSize;
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -613,19 +614,19 @@ function drawHourlySunIcon(canvas, date, latitude, longitude, cacheEntry) {
     appearance = lunarAppearance(date, latitude, longitude);
     if (cacheEntry) cacheEntry.appearance = appearance;
   }
-  const target = prepareHourlyCelestialCanvas(canvas, 48);
+  const target = prepareHourlyCelestialCanvas(canvas, 40);
   if (!target) return appearance;
   const { ctx, cssSize } = target;
   const half = cssSize / 2;
   const sunUp = appearance.sun.clearance >= 0;
-  const r = hourlyCelestialRadii(appearance).solar;
+  const r = hourlyCelestialRadii(appearance, cssSize).solar;
   ctx.save();
   ctx.translate(half, half);
   if (sunUp) {
     const light = skyLight(appearance, true, 1, 24000);
     // Keep the true scaled photosphere radius matching the Moon's angular scale,
-    // fitting the compact glow cleanly inside the 48px canvas.
-    const extent = Math.min(2.15, (half - 1.5) / r);
+    // fitting the compact glow cleanly inside the fixed canvas.
+    const extent = Math.min(2.1, (half - 1.5) / r);
     drawSolarDisc(ctx, r, { ...light, opacity: Math.max(.88, light.opacity) }, { extent, glintScale: .42 });
   } else {
     // Below horizon: clean, understated recessed ring matching the true angular radius
@@ -655,7 +656,7 @@ function drawHourlyMoonIcon(canvas, date, latitude, longitude, cacheEntry) {
       cacheEntry.view = view;
     }
   }
-  const target = prepareHourlyCelestialCanvas(canvas, 48);
+  const target = prepareHourlyCelestialCanvas(canvas, 40);
   if (!target) return appearance;
   const { ctx, cssSize, dpr } = target;
   const half = cssSize / 2;
@@ -663,7 +664,7 @@ function drawHourlyMoonIcon(canvas, date, latitude, longitude, cacheEntry) {
   const light = skyLight(appearance, false, 1, 24000);
   const moonUp = moon.clearance >= 0;
   const rgb = moonUp ? light.rgb : [206, 220, 238];
-  const r = hourlyCelestialRadii(appearance).lunar;
+  const r = hourlyCelestialRadii(appearance, cssSize).lunar;
   ctx.save();
   ctx.translate(half, half);
   if (moonUp && light.glow > 0) {

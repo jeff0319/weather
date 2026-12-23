@@ -393,7 +393,7 @@ function sunshineLayer(h,clouds,angles,step,id,mini,curve,cloudCenter=null) {
   // and the current-time marker readable above an overcast sky.
   const shade=cloudCenter===null ? '' :
     `<use href="#trend-cloud-shade" transform="translate(0 ${cloudCenter}) scale(${width/cloudTextureWidth(clouds.length)} ${(depth-cloudCenter)/cloudShadowHeight})"/>`;
-  return `<g data-solar-height opacity="${mini ? .72 : 1}"><defs>
+  return `<g data-solar-height opacity="${mini ? .76 : 1}"><defs>
     <linearGradient id="${id}-solar-tone" gradientUnits="userSpaceOnUse" x2="${width}">${tones}</linearGradient>
     <linearGradient id="${id}-solar-light">${light}</linearGradient>
     <linearGradient id="${id}-solar-edge" x2="0" y2="1">
@@ -411,13 +411,15 @@ function sunshineLayer(h,clouds,angles,step,id,mini,curve,cloudCenter=null) {
       <stop offset="1" stop-color="#ffd68a" stop-opacity="0"/>
     </radialGradient>
     <clipPath id="${id}-above-horizon"><rect width="${width}" height="${horizon}"/></clipPath>
+    <clipPath id="${id}-below-horizon"><rect y="${horizon}" width="${width}" height="${depth-horizon}"/></clipPath>
     <path id="${id}-solar-arc" d="${path}"/>
   </defs>
   <g mask="url(#${id}-solar-mask)">${glow}</g>
-  <path d="${path}V${horizon}H${points[0].x}Z" clip-path="url(#${id}-above-horizon)" fill="url(#${id}-solar-tone)" opacity=".16"/>
+  <path d="${path}V${horizon}H${points[0].x}Z" clip-path="url(#${id}-above-horizon)" fill="url(#${id}-solar-tone)" opacity=".19"/>
   <g fill="none" stroke="url(#${id}-solar-tone)" stroke-linecap="round" stroke-linejoin="round">
-    <use href="#${id}-solar-arc" clip-path="url(#${id}-above-horizon)" stroke-width="${mini?4:7}" opacity=".09"/>
-    <use href="#${id}-solar-arc" stroke-width="${mini?1:1.55}"/>
+    <use href="#${id}-solar-arc" clip-path="url(#${id}-above-horizon)" stroke-width="${mini?4.2:7.5}" opacity=".13"/>
+    <use href="#${id}-solar-arc" clip-path="url(#${id}-above-horizon)" stroke-width="${mini?1.15:1.85}"/>
+    <use href="#${id}-solar-arc" clip-path="url(#${id}-below-horizon)" stroke-width="${mini?.85:1.1}" opacity=".52"/>
   </g></g>`;
 }
 
@@ -594,6 +596,43 @@ const chartLayers = {
   temperature:'气温', feels:'体感', humidity:'湿度', pressure:'气压', clouds:'云量',
   sunshine:'太阳高度', moon:'月亮高度', daylight:'月相标记', celestialTimes:'日月出落时间', precipitation:'雨雪', uv:'紫外线', wind:'风速与风向',
 };
+const chartLayerGroups = [
+  { title: '温度与体感', keys: ['temperature', 'feels'] },
+  { title: '降水与云风', keys: ['precipitation', 'clouds', 'wind', 'uv'] },
+  { title: '大气环境', keys: ['humidity', 'pressure'] },
+  { title: '天文与时间', keys: ['sunshine', 'moon', 'daylight', 'celestialTimes'] },
+];
+function layerLegendMark(key) {
+  const svg = body => `<svg class="layer-mark-svg" viewBox="0 0 22 12" width="22" height="12" aria-hidden="true">${body}</svg>`;
+  switch (key) {
+    case 'temperature':
+      return `<i data-mark="temperature" aria-hidden="true"></i>`;
+    case 'feels':
+      return `<i data-mark="feels" aria-hidden="true"></i>`;
+    case 'precipitation':
+      return svg(`<rect x="2" y="5" width="3.2" height="6" rx="1.4" fill="#26c9f5"/><rect x="6.5" y="2.2" width="3.2" height="8.8" rx="1.4" fill="#26c9f5"/><rect x="12.2" y="4.2" width="3.2" height="6.8" rx="1.4" fill="#eef7ff"/><rect x="16.7" y="6.4" width="3.2" height="4.6" rx="1.4" fill="#eef7ff"/>`);
+    case 'clouds':
+      return svg(`<path d="M5.6 10.2h10.8a2.8 2.8 0 0 0 .4-5.56A4.1 4.1 0 0 0 8.8 3.6a3.1 3.1 0 0 0-3.2 6.6Z" fill="#dcebf9" fill-opacity=".86"/>`);
+    case 'wind':
+      return svg(`<path d="M2 8.8L9 4.2L15.5 7.4" fill="none" stroke="#ff7975" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.6 3.4L19.8 8.8L17.4 7.6L15 8.8Z" fill="#ff7975" transform="rotate(36 17.4 6.2)"/>`);
+    case 'uv':
+      return svg(`<path d="M4 10.5V7.6" stroke="#60f99b" stroke-width="2" stroke-linecap="round"/><path d="M8.5 10.5V5.2" stroke="#ffe052" stroke-width="2" stroke-linecap="round"/><path d="M13 10.5V2.6" stroke="#ffab55" stroke-width="2" stroke-linecap="round"/><path d="M17.5 10.5V4.4" stroke="#ff6767" stroke-width="2" stroke-linecap="round"/>`);
+    case 'humidity':
+      return svg(`<path d="M2.5 6.2Q7.5 2.5 11 6.2T19.5 6.2" fill="none" stroke="#70baff" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="0.1 4.6"/>`);
+    case 'pressure':
+      return svg(`<path d="M2 7.2Q7 3.2 11.5 6.2T20 5.4" fill="none" stroke="#d5adff" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="3.2 2.6"/>`);
+    case 'sunshine':
+      return svg(`<path d="M1 8.8H21" stroke="#cfe3f7" stroke-opacity=".42" stroke-width=".9"/><path d="M3.5 8.8Q11 -0.6 18.5 8.8Z" fill="#ffd976" fill-opacity=".22"/><path d="M3.5 8.8Q11 -0.6 18.5 8.8" fill="none" stroke="#ffe188" stroke-width="1.75" stroke-linecap="round"/>`);
+    case 'moon':
+      return svg(`<path d="M1 8.8H21" stroke="#cfe3f7" stroke-opacity=".42" stroke-width=".9"/><path d="M3.5 8.8Q11 0 18.5 8.8" fill="none" stroke="#a8d4ff" stroke-width="1.4" stroke-dasharray="3 2.2" stroke-linecap="round"/>`);
+    case 'daylight':
+      return svg(`<circle cx="11" cy="6" r="4.6" fill="#0d2238" fill-opacity=".45" stroke="#cfe6ff" stroke-opacity=".42" stroke-width=".8"/><path d="M11 1.4A4.6 4.6 0 1 1 11 10.6A2.2 4.6 0 1 0 11 1.4Z" fill="#fff4d2"/>`);
+    case 'celestialTimes':
+      return svg(`<path d="M1.5 6H20.5" stroke="#cfe3f7" stroke-opacity=".45" stroke-width="1"/><circle cx="7" cy="6" r="1.9" fill="#ffe395"/><circle cx="15" cy="6" r="1.7" fill="#0d2238" stroke="#a8d4ff" stroke-width="1.1"/><path d="M5 2.4H9" stroke="#ffe395" stroke-width="1.3" stroke-linecap="round"/><path d="M13 9.6H17" stroke="#a8d4ff" stroke-width="1.3" stroke-linecap="round"/>`);
+    default:
+      return `<i data-mark="${key}" aria-hidden="true"></i>`;
+  }
+}
 const windColor = '#ff7975';
 
 function moonSymbol({illumination,rotation}, timing = "", id = "main") {
@@ -684,14 +723,20 @@ function lunarCurve(angles,periods,daylightX,step,mini=false) {
   return elevationCurve(knots,mini);
 }
 
-function lunarLayer({path,horizon},id,mini) {
+function lunarLayer({path,horizon,points},id,mini) {
+  const width = points?.length ? points[points.length - 1].x + 20 : 4000;
   return `<g data-lunar-height>
     <title>月亮高度</title>
-    <defs><linearGradient id="${id}-lunar-silver" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${horizon-1}" y2="${horizon+1}">
-      <stop stop-color="#e1ebf5" stop-opacity=".63"/>
-      <stop offset="1" stop-color="#e1ebf5" stop-opacity=".26"/>
-    </linearGradient></defs>
-    <path d="${path}" fill="none" stroke="url(#${id}-lunar-silver)" stroke-width="${mini ? .8 : 1}" stroke-linecap="round"/>
+    <defs>
+      <linearGradient id="${id}-lunar-silver" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${horizon-1}" y2="${horizon+1}">
+        <stop stop-color="#a8d4ff" stop-opacity=".86"/>
+        <stop offset="1" stop-color="#8bb8e6" stop-opacity=".26"/>
+      </linearGradient>
+      <clipPath id="${id}-lunar-above"><rect width="${width}" height="${horizon}"/></clipPath>
+      <path id="${id}-lunar-arc" d="${path}"/>
+    </defs>
+    <use href="#${id}-lunar-arc" clip-path="url(#${id}-lunar-above)" fill="none" stroke="#a8d4ff" stroke-width="${mini ? 2.4 : 4.2}" stroke-opacity=".11" stroke-linecap="round"/>
+    <use href="#${id}-lunar-arc" fill="none" stroke="url(#${id}-lunar-silver)" stroke-width="${mini ? .9 : 1.25}" stroke-dasharray="${mini ? '2.4 2.2' : '4 3.2'}" stroke-linecap="round"/>
   </g>`;
 }
 
@@ -752,30 +797,22 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
   const horizon=mini?miniHorizonY:horizonY;
   const compact = visibleHours>=144 || dayWidth<90;
   const scale = chartSunRadius(mini)*(compact && !mini ? .78 : .88)/8;
-  let currentMoon = '';
   let marks = '';
   if (showPhases) {
     marks += `<defs><radialGradient id="${id}-moon-lit" gradientUnits="userSpaceOnUse" cx="12" cy="8.6" r="9">
       <stop stop-color="#f9f6ec"/><stop offset=".78" stop-color="#efede3"/><stop offset="1" stop-color="#d6d4cb"/>
     </radialGradient></defs>`;
     for (const period of periods) {
-      const position=phaseForPassage(period,sky,localTime);
-      if (!position) continue;
-      const {time,appearance}=position;
-      const anchor=daylightX(time);
+      if (period.peakClipped) continue;
+      const time = period.peak;
+      const anchor = daylightX(time);
       if (anchor===null) continue;
-      const point=lunar?.at(anchor);
-      // Place the active phase inside the marker so it shares the exact "now" coordinates.
-      const active=time===localTime && point && point.y<=horizon;
-      const inset=mini?5:9;
-      const x=active ? 0 : Math.max(inset,Math.min(width-inset,anchor));
-      const y=active ? 0 : Math.max(mini?5:11,(point?.y ?? horizon)-16*scale);
-      const timing = ` · ${time===localTime?'当前':'月弧最高点'} ${time.slice(5).replace('T',' ')} · 月出 ${period.rise?.slice(11,16) || '—'} · 月落 ${period.set?.slice(11,16) || '—'}`;
-      // Keep the curve and dashed guide out of the Moon's unlit side.
-      const disc=active ? '<circle cx="10" cy="10" r="8" fill="#1b3751"/>' : '';
-      const phase=`<g data-moon-phase transform="translate(${x-10*scale} ${y-10*scale}) scale(${scale})"><g data-moon-disc>${disc}${moonSymbol(appearance,timing,id)}</g></g>`;
-      if (active) currentMoon=`<g data-moon-offset data-radius="${8*scale}">${phase}</g>`;
-      else marks+=phase;
+      const point = lunar?.at(anchor);
+      const inset = mini?5:9;
+      const x = Math.max(inset,Math.min(width-inset,anchor));
+      const y = Math.max(mini?5:11,(point?.y ?? horizon)-16*scale);
+      const timing = ` · 月弧最高点 ${time.slice(5).replace('T',' ')} · 月出 ${period.rise?.slice(11,16) || '—'} · 月落 ${period.set?.slice(11,16) || '—'}`;
+      marks += `<g data-moon-phase transform="translate(${x-10*scale} ${y-10*scale}) scale(${scale})"><g data-moon-disc>${moonSymbol(period,timing,id)}</g></g>`;
     }
   }
   let stacked=false;
@@ -800,7 +837,7 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
         seenLunar.add(dedupe);
         const x=daylightX(time);
         if (x!==null && x>=0 && x<=width) {
-          lunarEvents.push({x,time,key,rising,color:'#d5e8fa'});
+          lunarEvents.push({x,time,key,rising,color:'#a8d4ff'});
         }
       }
     }
@@ -833,7 +870,7 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
       }
       const quality = twilightQuality(h,time);
       const title = `${labelText} ${clock}${quality===null?'':` · ${rising?'朝霞':'晚霞'}评分 ${Math.round(quality*100)}/100`}`;
-      marks += `<g data-solar-event="${key}"><title>${title}</title><text data-time-tick data-celestial-time="solar" x="${x}" y="${y}" text-anchor="middle" fill="${color}" font-size="${fontSize}" paint-order="stroke" stroke="#142a40" stroke-opacity=".76" stroke-width="1.8" stroke-linejoin="round" font-weight="500">${clock}</text></g>`;
+      marks += `<g data-solar-event="${key}"><title>${title}</title><circle data-horizon-dot="solar" cx="${x}" cy="${horizon}" r="1.8" fill="${color}" fill-opacity=".92"/><text data-time-tick data-celestial-time="solar" x="${x}" y="${y}" text-anchor="middle" fill="${color}" font-size="${fontSize}" paint-order="stroke" stroke="#142a40" stroke-opacity=".76" stroke-width="1.8" stroke-linejoin="round" font-weight="500">${clock}</text></g>`;
     });
     lunarEvents.forEach(({x,time,key,rising,color})=>{
       const clock=time.slice(11,16);
@@ -853,10 +890,10 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
         lastLunarTopX = x;
       }
       const title = `${labelText} ${clock}`;
-      marks += `<g data-lunar-event="${key}"><title>${title}</title><text data-time-tick data-celestial-time="lunar" x="${x}" y="${y}" text-anchor="middle" fill="${color}" font-size="${fontSize}" paint-order="stroke" stroke="#142a40" stroke-opacity=".76" stroke-width="1.8" stroke-linejoin="round" font-weight="500">${clock}</text></g>`;
+      marks += `<g data-lunar-event="${key}"><title>${title}</title><circle data-horizon-dot="lunar" cx="${x}" cy="${horizon}" r="1.6" fill="#0d2238" stroke="${color}" stroke-width="1.1"/><text data-time-tick data-celestial-time="lunar" x="${x}" y="${y}" text-anchor="middle" fill="${color}" font-size="${fontSize}" paint-order="stroke" stroke="#142a40" stroke-opacity=".76" stroke-width="1.8" stroke-linejoin="round" font-weight="500">${clock}</text></g>`;
     });
   }
-  return {marks,stacked,currentMoon};
+  return {marks,stacked,currentMoon:''};
 }
 
 function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h.time.length,daily=null,layers=new Set(Object.keys(chartLayers)),moonPeriods=[],angles=[],liveSky=null,clouds=cloudProfile(h)){
@@ -969,7 +1006,12 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   const cloudRadius = mini ? 7 : (showTimes && sky.stacked) ? 20 : 25;
   if (solar || lunar) {
     const horizon=solar?.horizon ?? lunar.horizon;
-    s+=`<path data-horizon d="M0 ${horizon}H${width}" stroke="#f1d8a8" stroke-width=".75" stroke-opacity=".25"/>`;
+    const bandH = mini ? 4 : 8;
+    s+=`<defs><linearGradient id="${id}-horizon-band" x1="0" y1="${horizon}" x2="0" y2="${horizon+bandH}" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#05101d" stop-opacity="${mini ? .26 : .38}"/><stop offset="1" stop-color="#05101d" stop-opacity="0"/>
+    </linearGradient></defs>
+    <rect x="0" y="${horizon}" width="${width}" height="${bandH}" fill="url(#${id}-horizon-band)"/>
+    <path data-horizon d="M0 ${horizon}H${width}" stroke="#cfe3f7" stroke-width="${mini ? .75 : 1}" stroke-opacity="${mini ? .28 : .36}"/>`;
   }
   if (solar) s += sunshineLayer(h,clouds,angles,step,id,mini,solar,showClouds ? cloudCenter : null);
   if (lunar) s += lunarLayer(lunar,id,mini);
@@ -1093,7 +1135,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     }
     previousType = type;
   });
-  if (layers.has('wind')) s += `<g data-secondary-layer><path d="${windPath}" fill="none" stroke="${windColor}" stroke-width="${mini ? .9 : 1.3}" stroke-opacity="${mini ? .82 : .84}" stroke-linecap="round" stroke-linejoin="round"/>${windArrows}</g>`;
+  if (layers.has('wind')) s += `<g><path d="${windPath}" fill="none" stroke="${windColor}" stroke-width="${mini ? .9 : 1.35}" stroke-linecap="round" stroke-linejoin="round"/>${windArrows}</g>`;
   if (!mini) {
     const airSeries = layers.has('temperature') ? h.temperature_2m : null;
     const feelsSeries = layers.has('feels') ? (h.apparent_temperature || []) : null;
@@ -1152,11 +1194,6 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
       const marker = mini ? `M${x} 0V${base+3}` : `M${x} 0V${tagTop-2}M${x} ${tagTop+21}V${base+3}`;
       s += `<path d="${marker}" stroke="#aff6f7" stroke-width="${mini ? .75 : 1}" stroke-opacity=".78" stroke-dasharray="3 4">
         <title>现在 ${nowTime.slice(11,16)}</title></path>`;
-      if (solar && sky.currentMoon) {
-        s+=`<line data-moon-leader stroke="#e1ebf5" stroke-opacity=".72" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
-      }
-      if (solar) s+=solarMarker(solar,x,mini,id);
-      if (lunar) s+=lunarMarker(lunar,x,mini,sky.currentMoon);
       if (Number.isFinite(y) && y>=top && y<=temperatureBottom) {
         nowPoint = {x,y};
         s += `<g transform="translate(${x} ${y})"><g data-now-dot>
@@ -1801,14 +1838,14 @@ function renderComposite(forecast,location=forecast){
     <button type="button" data-layer-preset="minimal">精简</button>
     <button type="button" data-layer-preset="rain">降水</button>
     <button type="button" data-layer-preset="all">全部</button>
-  </div>` + Object.entries(chartLayers).map(([key,label]) => {
-    const mark = type => `<i data-mark="${type}" aria-hidden="true"></i>`;
-    const content = key === 'precipitation'
-      ? `${mark('rain')}雨 ${mark('snow')}雪`
-      : `${mark(key)}${label}`;
-    return `<label><input type="checkbox" value="${key}" ${layers.has(key) ? 'checked' : ''}>
-      <span data-layer-key="${key}">${content}</span></label>`;
-  }).join('');
+  </div>` + chartLayerGroups.map(group => `<div class="layer-group">
+    <div class="layer-group-title">${group.title}</div>
+    <div class="layer-group-items">${group.keys.map(key => {
+      const label = chartLayers[key];
+      const text = key === 'precipitation' ? '雨雪' : label;
+      return `<label><input type="checkbox" value="${key}" ${layers.has(key) ? 'checked' : ''}><span data-layer-key="${key}">${layerLegendMark(key)}<em>${text}</em></span></label>`;
+    }).join('')}</div>
+  </div>`).join('');
   root.innerHTML=`<div class="composite-heading"><div class="trend-title"><h2>天气趋势</h2></div><div class="composite-tools" role="group" aria-label="综合图时间范围">${[24,72,168].map(v=>`<button type="button" data-hours="${v}" aria-pressed="${v===72}">${v/24} 天</button>`).join('')}<button type="button" data-now>今天</button><button type="button" data-zoom="in" aria-label="放大时间轴">＋</button><button type="button" data-zoom="out" aria-label="缩小时间轴">−</button></div></div><div class="range-tools"><div class="composite-readout" aria-live="polite"></div><details class="composite-layer-picker"><summary aria-label="选择图层" title="选择图层">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
         <path d="m2 8 10-5 10 5-10 5z" fill="currentColor" fill-opacity=".14"/>
@@ -2165,21 +2202,21 @@ function renderComposite(forecast,location=forecast){
         </div>
         <div class="composite-hour-sub">
           <span class="composite-hour-feels">体感 <b data-h="feels"></b></span>
-          <span class="composite-hour-wind" data-h="wind" style="color:${windColor}"><span data-h="windSpeed"></span><span class="hour-wind-dir" data-h="windDirWrap" hidden><svg class="hour-wind-arrow" data-h="windArrow" width="11" height="11" viewBox="-5 -7 10 14" aria-hidden="true"><path d="M0 -6L3.5 4L0 2L-3.5 4Z" fill="currentColor"/></svg><em class="hour-wind-compass" data-h="windCompass"></em></span></span>
+          <span class="composite-hour-wind" data-h="wind" style="color:${windColor}"><span data-h="windSpeed"></span><span class="hour-wind-dir" data-h="windDirWrap" hidden><svg class="hour-wind-arrow" data-h="windArrow" width="10" height="10" viewBox="-5 -7 10 14" aria-hidden="true"><path d="M0 -6L3.5 4L0 2L-3.5 4Z" fill="currentColor"/></svg><em class="hour-wind-compass" data-h="windCompass"></em></span></span>
         </div>
       </div>
       <time class="composite-hour-time" data-h="time"><strong data-h="clock"></strong><span data-h="date"></span></time>
     </div>
     <div class="composite-hour-celestial" data-h="celestialRow" hidden>
       <div class="hour-celestial-item hour-celestial-sun">
-        <span class="hour-celestial-icon" aria-hidden="true"><canvas class="hour-sun-canvas" data-size="48" width="96" height="96" style="width:48px;height:48px"></canvas></span>
+        <span class="hour-celestial-icon" aria-hidden="true"><canvas class="hour-sun-canvas" data-size="40" width="80" height="80" style="width:40px;height:40px"></canvas></span>
         <div class="hour-celestial-meta">
           <span class="hour-celestial-primary"><strong>太阳</strong></span>
           <span class="hour-celestial-sub" data-h="sunAlt"></span>
         </div>
       </div>
       <div class="hour-celestial-item hour-celestial-moon">
-        <span class="hour-celestial-icon" aria-hidden="true"><canvas class="hour-moon-canvas" data-size="48" width="96" height="96" style="width:48px;height:48px"></canvas></span>
+        <span class="hour-celestial-icon" aria-hidden="true"><canvas class="hour-moon-canvas" data-size="40" width="80" height="80" style="width:40px;height:40px"></canvas></span>
         <div class="hour-celestial-meta">
           <span class="hour-celestial-primary"><strong data-h="moonLabel"></strong><span class="hour-moon-frac" data-h="moonFrac"></span></span>
           <span class="hour-celestial-sub" data-h="moonAlt"></span>
@@ -2191,8 +2228,8 @@ function renderComposite(forecast,location=forecast){
       <span class="hour-metric"><small>气压</small><strong data-h="pressure" style="color:${hourMetricColors.pressure_msl}"></strong></span>
       <span class="hour-metric"><small>UV</small><strong data-h="uv"><span data-h="uvVal"></span> <em class="hour-uv-grade" data-h="uvGrade"></em></strong></span>
       <span class="hour-metric"><small>降水概率</small><strong class="hour-precip-prob-val" data-h="precipProb"></strong></span>
-      <span class="hour-metric"><small>降雨量</small><strong class="hour-rain-val" data-h="rainVal"></strong></span>
-      <span class="hour-metric"><small>降雪量</small><strong class="hour-snow-val" data-h="snowVal"></strong></span>
+      <span class="hour-metric"><small data-h="slot2Label"></small><strong data-h="slot2Val"></strong></span>
+      <span class="hour-metric"><small data-h="slot3Label"></small><strong data-h="slot3Val"></strong></span>
     </div>`;
   const hRefs = {};
   hourCard.querySelectorAll('[data-h]').forEach(el => { hRefs[el.dataset.h] = el; });
@@ -2263,6 +2300,19 @@ function renderComposite(forecast,location=forecast){
     const text = value.toFixed(digits);
     return (Number(text) === 0 ? (0).toFixed(digits) : text) + unit;
   };
+  const dewPointAt = (temp, humidity) => {
+    if (!Number.isFinite(temp) || !Number.isFinite(humidity) || humidity <= 0) return null;
+    const rh = Math.min(100, Math.max(1, humidity));
+    const a = 17.625, b = 243.04;
+    const gamma = Math.log(rh / 100) + a * temp / (b + temp);
+    return b * gamma / (a - gamma);
+  };
+  const formatVisibility = meters => {
+    if (!Number.isFinite(meters) || meters < 0) return '—';
+    if (meters >= 10000) return `${(meters / 1000).toFixed(0)} km`;
+    if (meters >= 1000) return `${(meters / 1000).toFixed(1)} km`;
+    return `${Math.round(meters)} m`;
+  };
   const moonPhaseNames = ['新月','蛾眉月','上弦月','盈凸月','满月','亏凸月','下弦月','残月'];
   const moonPhaseLabel = phase => moonPhaseNames[Math.floor(((phase % 1) + 1) % 1 * 8 + .5) % 8];
   const hourMoonCache = new Map();
@@ -2315,17 +2365,33 @@ function renderComposite(forecast,location=forecast){
     hRefs.clock.textContent = time.slice(11, 16);
     hRefs.date.textContent = `${dayLabel} ${time.slice(5, 10).replace('-', '/')}`;
 
-    // Update 3x2 metric grid in place (row 1: humidity, pressure, UV; row 2: precip prob, rain, snow)
-    hRefs.humidity.textContent = fmt(h.relative_humidity_2m?.[i], 0, '%');
+    // Update 3x2 metric grid in place
+    // Row 1: humidity, pressure, UV
+    // Row 2: precip probability + adaptive slots (rain / snow when active, otherwise visibility / dew point)
+    const humidityVal = h.relative_humidity_2m?.[i];
+    hRefs.humidity.textContent = fmt(humidityVal, 0, '%');
     hRefs.pressure.textContent = fmt(h.pressure_msl?.[i], 0, ' hPa');
     hRefs.uv.style.color = metricColor('uv_index', uv);
     hRefs.uvVal.textContent = uvLabel ? fmt(uv, 1) : '—';
     hRefs.uvGrade.textContent = uvLabel || '';
     hRefs.precipProb.textContent = precipProb;
-    hRefs.rainVal.textContent = Number.isFinite(rain) ? fmt(rain, hasRain && rain < .05 ? 2 : 1, ' mm') : '—';
-    hRefs.rainVal.classList.toggle('is-zero', !hasRain);
-    hRefs.snowVal.textContent = Number.isFinite(snow) ? fmt(snow, hasSnow && snow < .05 ? 2 : 1, ' cm') : '—';
-    hRefs.snowVal.classList.toggle('is-zero', !hasSnow);
+    const visText = formatVisibility(h.visibility?.[i]);
+    const dewVal = dewPointAt(tempVal, humidityVal);
+    const dewText = fmt(dewVal, 0, '°');
+    const dewColor = Number.isFinite(dewVal) ? temperatureColor(dewVal) : '#cce6fa';
+    const slots = [];
+    if (hasRain) slots.push(['降雨量', fmt(rain, rain < .05 ? 2 : 1, ' mm'), 'hour-rain-val', '']);
+    if (hasSnow) slots.push(['降雪量', fmt(snow, snow < .05 ? 2 : 1, ' cm'), 'hour-snow-val', '']);
+    if (slots.length < 2) slots.push(['能见度', visText, 'hour-vis-val', '']);
+    if (slots.length < 2) slots.push(['露点', dewText, 'hour-dew-val', dewColor]);
+    hRefs.slot2Label.textContent = slots[0][0];
+    hRefs.slot2Val.textContent = slots[0][1];
+    hRefs.slot2Val.className = slots[0][2];
+    hRefs.slot2Val.style.color = slots[0][3];
+    hRefs.slot3Label.textContent = slots[1][0];
+    hRefs.slot3Val.textContent = slots[1][1];
+    hRefs.slot3Val.className = slots[1][2];
+    hRefs.slot3Val.style.color = slots[1][3];
 
     // Dedicated two-column celestial row: Sun (left, matching chart marker) + Moon (right, textured disc)
     const hasCoords = Number.isFinite(location.latitude) && Number.isFinite(location.longitude) && typeof drawHourlyMoonIcon === 'function';
