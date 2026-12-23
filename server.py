@@ -17,7 +17,30 @@ from urllib.request import urlopen, Request
 from urllib.error import URLError
 
 ROOT = os.path.join(os.path.dirname(__file__), 'public')
+ENV_PATH = os.path.join(os.path.dirname(__file__), '.env')
 CACHE = {}
+
+
+def load_dotenv(path=ENV_PATH):
+    """Load KEY=VALUE pairs from a local .env file without overriding existing env vars."""
+    try:
+        with open(path, 'r', encoding='utf-8-sig') as f:
+            lines = f.readlines()
+    except OSError:
+        return
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        key, value = line.split('=', 1)
+        key = key.strip()
+        if key.startswith('export '):
+            key = key[7:].strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+            value = value[1:-1]
+        if key and key not in os.environ:
+            os.environ[key] = value
 INFLIGHT = {}
 STATIC_GZIP_CACHE = {}
 LOCK = threading.Lock()
@@ -420,6 +443,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == '__main__':
+    load_dotenv()
     port = int(os.environ.get('PORT', '8080'))
     print(f'Weather Canvas: http://localhost:{port}', flush=True)
     ThreadingHTTPServer(('0.0.0.0', port), Handler).serve_forever()
