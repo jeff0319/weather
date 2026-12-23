@@ -1559,7 +1559,7 @@ main > .toolbar {
   outline-offset: -3px;
 }
 
-/* Frosted glass: translucent blue-gray surface with soft blur and crisp edge highlight. */
+/* Frosted glass: luminous translucent surface that picks up sky/chart tint with crisp edge highlight. */
 .composite .composite-hour-card {
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -1574,23 +1574,23 @@ main > .toolbar {
   overflow-y: auto;
   overflow-anchor: none;
   scrollbar-width: thin;
-  border: 1px solid rgba(225, 245, 255, .32);
+  border: 1px solid rgba(230, 246, 255, .36);
   border-radius: 19px;
   background:
-    radial-gradient(110% 80% at 0% 0%, rgba(255, 255, 255, .14), transparent 48%),
-    linear-gradient(135deg, rgba(255, 255, 255, .05), transparent 38%, rgba(166, 219, 255, .03)),
-    linear-gradient(168deg, rgba(10, 30, 52, .80), rgba(9, 28, 48, .75) 48%, rgba(7, 23, 41, .84));
+    radial-gradient(115% 85% at 0% 0%, rgba(255, 255, 255, .18), transparent 52%),
+    linear-gradient(135deg, rgba(255, 255, 255, .08), transparent 42%, rgba(186, 228, 255, .05)),
+    linear-gradient(168deg, rgba(16, 40, 66, .48), rgba(14, 35, 59, .42) 48%, rgba(10, 28, 49, .54));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, .48),
-    inset 1px 0 0 rgba(235, 248, 255, .09),
-    inset 0 -1px 0 rgba(175, 220, 250, .14),
-    0 10px 26px rgba(3, 13, 27, .24);
-  -webkit-backdrop-filter: blur(12px) saturate(125%);
-  backdrop-filter: blur(12px) saturate(125%);
+    inset 0 1px 0 rgba(255, 255, 255, .52),
+    inset 1px 0 0 rgba(235, 248, 255, .12),
+    inset 0 -1px 0 rgba(185, 226, 255, .16),
+    0 10px 26px rgba(3, 13, 27, .22);
+  -webkit-backdrop-filter: blur(18px) saturate(165%) brightness(1.06);
+  backdrop-filter: blur(18px) saturate(165%) brightness(1.06);
   color: var(--primary);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 2px rgba(2, 11, 24, .85);
+  text-shadow: 0 1px 3px rgba(2, 11, 24, .92);
 }
 
 .composite-hour-card[data-side=above] {
@@ -1600,10 +1600,10 @@ main > .toolbar {
 
 .composite-hour-head {
   display: grid;
-  grid-template-columns: minmax(0, auto) minmax(0, 1fr) 62px;
+  grid-template-columns: minmax(0, 1fr) 108px 56px;
   grid-template-rows: 44px;
   align-items: center;
-  column-gap: 8px;
+  column-gap: 5px;
 }
 
 .composite-hour-reading {
@@ -1611,7 +1611,7 @@ main > .toolbar {
   flex-direction: column;
   align-items: flex-start;
   text-align: left;
-  gap: 2px;
+  gap: 3px;
   flex: none;
 }
 
@@ -1625,14 +1625,14 @@ main > .toolbar {
 .composite-hour-precip-inline {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  justify-self: start;
+  justify-self: stretch;
   gap: 5px;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
-  padding: 0 0 0 4px;
+  padding: 0;
   background: transparent;
   border: none;
   white-space: nowrap;
@@ -1644,28 +1644,24 @@ main > .toolbar {
   align-items: baseline;
   gap: 3px;
   font-size: 11px;
-  color: rgba(232, 244, 255, .88);
+  color: #ffffff;
   white-space: nowrap;
 }
 
 .composite-hour-precip-inline .hour-precip-prob small {
   font-size: 10px;
-  color: rgba(214, 232, 248, .82);
+  color: rgba(242, 248, 255, .90);
 }
 
 .composite-hour-precip-inline .hour-precip-prob b {
   font-weight: 560;
-  color: #f6fbff;
-}
-
-.composite-hour-precip-inline.is-wet .hour-precip-prob b {
-  color: #7ee7ff;
+  color: #ffffff;
 }
 
 .composite-hour-precip-inline .hour-precip-amounts {
   display: inline-flex;
   align-items: baseline;
-  justify-content: flex-start;
+  justify-content: center;
   gap: 5px;
   height: 13px;
   font-size: 10px;
@@ -1684,25 +1680,26 @@ main > .toolbar {
 
 @media (max-width: 350px) {
   .composite-hour-head {
-    grid-template-columns: max-content minmax(0, 1fr) 55px;
+    grid-template-columns: minmax(0, 1fr) 92px 52px;
     column-gap: 4px;
   }
   .composite .composite-hour-card .composite-hour-temp {
-    font-size: 27px;
+    font-size: 24px;
   }
   .composite .composite-hour-card .composite-hour-feels {
     font-size: 9.5px;
   }
   .composite .composite-hour-card .composite-hour-condition {
-    font-size: 11.5px;
+    font-size: 12px;
     gap: 3px;
   }
   .composite .composite-hour-card .composite-hour-condition svg {
-    width: 14px;
-    height: 14px;
+    width: 15px;
+    height: 15px;
   }
-  .composite .composite-hour-card .composite-hour-precip-inline {
-    padding-left: 2px;
+  .composite .composite-hour-card .composite-hour-precip-inline .hour-precip-amounts {
+    font-size: 9.5px;
+    gap: 4px;
   }
 }
 
@@ -1725,8 +1722,8 @@ main > .toolbar {
 }
 
 .composite-hour-temp {
-  font-size: 31px;
-  font-weight: 520;
+  font-size: 27px;
+  font-weight: 500;
   line-height: .96;
   letter-spacing: -.035em;
   white-space: nowrap;
@@ -1737,16 +1734,16 @@ main > .toolbar {
   align-items: center;
   gap: 4px;
   min-width: 0;
-  margin-top: 6px;
+  margin-top: 4px;
   color: #fafdff;
-  font-size: 13.5px;
-  font-weight: 540;
+  font-size: 14.5px;
+  font-weight: 550;
   line-height: 1.2;
 }
 
 .hour-cond-label {
   min-width: 0;
-  max-height: 32px;
+  max-height: 34px;
   overflow: hidden;
   overflow-wrap: anywhere;
 }
@@ -1759,8 +1756,8 @@ main > .toolbar {
 
 .composite-hour-condition svg {
   display: block;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   flex: none;
 }
 
@@ -1970,14 +1967,14 @@ main > .toolbar {
     padding: 9px 11px 8px;
   }
   .composite-hour-head {
-    column-gap: 6px;
+    column-gap: 4px;
+    grid-template-columns: minmax(0, 1fr) 100px 54px;
   }
   .composite-hour-temp {
-    font-size: 29px;
+    font-size: 26px;
   }
   .composite .composite-hour-card .composite-hour-precip-inline {
     gap: 5px;
-    padding-left: 4px;
   }
   .composite-hour-precip-inline .hour-precip-amounts {
     gap: 5px;

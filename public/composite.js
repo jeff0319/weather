@@ -550,8 +550,8 @@ function uvRatio(value) {
 }
 
 function ultravioletLayer(h,step,id,mini,base) {
-  const y = base-(mini?4:9), height = mini?14:32;
-  const stroke = Math.min(mini ? .72 : 1.12,step*.42);
+  const y = base-(mini?4:9), height = mini?18:44;
+  const stroke = Math.min(mini ? .78 : 1.18,step*.42);
   const colors = uvBands.map(({color,max},i) => {
     const from = i ? uvBands[i-1].max : 0;
     return `<stop offset="${uvRatio(from)}" stop-color="${color}" stop-opacity="${i?1:.64}"/>
@@ -574,13 +574,13 @@ function ultravioletLayer(h,step,id,mini,base) {
     if (!wet && !mini && uv>=6) bars += `<circle cx="${x}" cy="${tip}" r="${stroke*1.75}" fill="${band.color}" opacity=".16"/>`;
     if (!wet) bars += `<circle cx="${x}" cy="${tip}" r="${lineWidth*.6}" fill="${band.color}"/>`;
     bars += '</g>';
-    // At close zoom, visually connect adjacent dry hours with lighter fine strokes.
+    // Fill intermediate dry strokes so UV reads as a denser, continuous comb across zoom levels.
     const next = h.uv_index[i+1];
-    if (mini || wet || step<9 || !Number.isFinite(next) || next<=0 || wetAt(i+1)) return;
-    const count = Math.min(8,Math.round(step/5));
+    if (mini || wet || step<4.5 || !Number.isFinite(next) || next<=0 || wetAt(i+1)) return;
+    const count = Math.max(2, Math.min(12, Math.round(step/3)));
     let between = '';
     for (let j=1;j<count;j++) between += `M${x+step*j/count} ${y}V${top(uv+(next-uv)*j/count)}`;
-    bars += `<path aria-hidden="true" d="${between}" stroke="url(#${id}-uv-dry)" stroke-linecap="round" stroke-width=".8" opacity=".72"/>`;
+    bars += `<path aria-hidden="true" d="${between}" stroke="url(#${id}-uv-dry)" stroke-linecap="round" stroke-width=".9" opacity=".78"/>`;
   });
   return bars ? `<defs>${gradient('dry',1)}${gradient('wet',wetScale)}</defs>${bars}` : '';
 }
@@ -1095,8 +1095,11 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   });
   if (layers.has('wind')) s += `<path d="${windPath}" fill="none" stroke="${windColor}" stroke-width="${mini ? .9 : 1.4}" stroke-linecap="round" stroke-linejoin="round"/>` + windArrows;
   if (!mini) {
+    const airSeries = layers.has('temperature') ? h.temperature_2m : null;
+    const feelsSeries = layers.has('feels') ? (h.apparent_temperature || []) : null;
     for (const [series,feels] of [[h.temperature_2m,false],[h.apparent_temperature || [],true]]) {
       if (!layers.has(feels ? 'feels' : 'temperature')) continue;
+      const otherSeries = feels ? airSeries : feelsSeries;
       const days = new Map();
       series.forEach((value,i) => {
         if (!Number.isFinite(value)) return;
@@ -1107,8 +1110,18 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
         days.set(day,extremes);
       });
       for (const {high,low} of days.values()) {
-        const labels = [[high, feels ? 14 : -9]];
-        if (low !== high) labels.push([low, feels ? -10 : 12]);
+        // Place each label on the outer side of its own curve relative to the
+        // companion series at that hour so a cooler curve's label never flips
+        // above a warmer curve (or vice versa).
+        const sideFor = (idx, isHigh) => {
+          const val = series[idx], other = otherSeries?.[idx];
+          if (Number.isFinite(other) && Math.abs(val - other) >= .05) {
+            return val > other ? (feels ? -9 : -9) : (feels ? 13 : 12);
+          }
+          return isHigh ? (feels ? 13 : -9) : (feels ? -9 : 12);
+        };
+        const labels = [[high, sideFor(high, true)]];
+        if (low !== high) labels.push([low, sideFor(low, false)]);
         for (const [i,offset] of labels) {
           const value = series[i];
           const color = temperatureColor(value);
@@ -1671,7 +1684,7 @@ function fitTemperatureLabels(container,{curveBands,labelTop,labelBottom},left=c
     const primary=label.dataset.series!=='feels';
     const anchor=baseline-Number(label.dataset.thermalLabel);
     let best=null;
-    for (const dx of [0,-5,5,-10,10,-16,16]) {
+    for (const dx of [0,-5,5,-10,10,-16,16,-22,22]) {
       const x=item.x+dx;
       if (x<left+4 || x+item.width>right-4) continue;
       if (best && best.cost<=Math.abs(dx)*1.5) continue;
@@ -1686,9 +1699,12 @@ function fitTemperatureLabels(container,{curveBands,labelTop,labelBottom},left=c
       for (const band of blocked) candidates.push(band.top-item.height,band.bottom);
       for (const top of candidates) {
         const bottom=top+item.height, dy=top-item.y;
-        if (top<labelTop || bottom>labelBottom || Math.abs(dy)>(primary ? 68 : 44)) continue;
+        if (top<labelTop || bottom>labelBottom || Math.abs(dy)>(primary ? 44 : 26)) continue;
         const reverse=direction<0 ? bottom>anchor : top<anchor;
-        let cost=Math.abs(dy)+Math.abs(dx)*1.5+(reverse ? 12 : 0);
+        // Keep apparent-temperature labels strictly on their own side of the
+        // anchor curve so they never jump across the air-temperature curve.
+        if (!primary && reverse) continue;
+        let cost=Math.abs(dy)+Math.abs(dx)*1.5+(reverse ? 120 : 0);
         if (best && cost>=best.cost) continue;
         // Keep the air reading close to its peak or trough. Where secondary
         // curves crowd it, give the number a halo instead of losing the label.
