@@ -809,7 +809,7 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
         seenLunar.add(dedupe);
         const x=daylightX(time);
         if (x!==null && x>=0 && x<=width) {
-          lunarEvents.push({x,time,key,rising,color:rising ? '#d5e8fa' : '#9fbcd9'});
+          lunarEvents.push({x,time,key,rising,color:'#d5e8fa'});
         }
       }
     }
@@ -2064,14 +2064,14 @@ function renderComposite(forecast,location=forecast){
     </div>
     <div class="composite-hour-celestial" data-h="celestialRow" hidden>
       <div class="hour-celestial-item hour-celestial-sun">
-        <canvas class="hour-sun-canvas" width="64" height="64" aria-hidden="true"></canvas>
+        <span class="hour-celestial-icon" aria-hidden="true"><canvas class="hour-sun-canvas" data-size="48" width="96" height="96" style="width:48px;height:48px"></canvas></span>
         <div class="hour-celestial-meta">
           <span class="hour-celestial-primary"><strong>太阳</strong></span>
           <span class="hour-celestial-sub" data-h="sunAlt"></span>
         </div>
       </div>
       <div class="hour-celestial-item hour-celestial-moon">
-        <canvas class="hour-moon-canvas" width="64" height="64" aria-hidden="true"></canvas>
+        <span class="hour-celestial-icon" aria-hidden="true"><canvas class="hour-moon-canvas" data-size="48" width="96" height="96" style="width:48px;height:48px"></canvas></span>
         <div class="hour-celestial-meta">
           <span class="hour-celestial-primary"><strong data-h="moonLabel"></strong><span class="hour-moon-frac" data-h="moonFrac"></span></span>
           <span class="hour-celestial-sub" data-h="moonAlt"></span>
@@ -2244,8 +2244,6 @@ function renderComposite(forecast,location=forecast){
         const view = lunarView(hourDate, observer, appearance.moon);
         const moonAlt = Math.max(0, Math.round(appearance.moon.altitude * 180 / Math.PI));
         const sunAlt = Math.max(0, Math.round(appearance.sun.altitude * 180 / Math.PI));
-        const sunElevation = Math.sin(appearance.sun.clearance);
-        const sunRising = appearance.sun.azimuth <= 0;
         moonMeta = {
           fraction: Math.round(appearance.illumination.fraction * 100),
           label: moonPhaseLabel(appearance.illumination.phase),
@@ -2253,7 +2251,6 @@ function renderComposite(forecast,location=forecast){
           moonAlt,
           sunUp: appearance.sun.clearance >= 0,
           sunAlt,
-          sunColor: solarColor(sunElevation, sunRising),
           appearance,
           view,
         };
@@ -2454,7 +2451,22 @@ function renderComposite(forecast,location=forecast){
     target?.addEventListener('scroll',reposition,{signal,passive:true});
   }
   document.addEventListener('keydown',e=>{
-    if (detailsOpen && e.key === 'Escape') clearCursor();
+    if (!detailsOpen) return;
+    if (e.key === 'Escape') { clearCursor(); return; }
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && selectedHour !== null) {
+      if (e.target && ['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)) return;
+      if (e.target?.closest?.('[data-edge]')) return;
+      e.preventDefault();
+      const next = Math.max(0, Math.min(n - 1, selectedHour + (e.key === 'ArrowRight' ? 1 : -1)));
+      if (next === selectedHour) return;
+      selectedHour = next;
+      const stepPx = scroll.scrollWidth / n;
+      const targetX = (next + .5) * stepPx;
+      if (targetX < scroll.scrollLeft + 24) scroll.scrollLeft = Math.max(0, targetX - 36);
+      else if (targetX > scroll.scrollLeft + scroll.clientWidth - 24) scroll.scrollLeft = targetX - scroll.clientWidth + 36;
+      paintCursor();
+      showHour(next);
+    }
   },{signal});
   document.addEventListener('click', e => {
     for (const picker of root.querySelectorAll('.metric-picker[open]')) {

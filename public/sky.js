@@ -575,8 +575,28 @@ function lunarSphereLayer(map, lat, lon, size = 96) {
   return layer;
 }
 
+// Fixed logical canvas size for hourly celestial icons.
+// Never derive backing-store size from canvas.clientWidth: if CSS sizing is
+// delayed or missing, reading clientWidth after writing canvas.width creates a
+// positive feedback loop (width *= dpr on every hover) that grows unboundedly.
+function prepareHourlyCelestialCanvas(canvas, defaultSize = 48) {
+  const raw = Number(canvas.dataset.size);
+  const cssSize = Number.isFinite(raw) && raw >= 24 && raw <= 64 ? raw : defaultSize;
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const px = Math.round(cssSize * dpr);
+  if (canvas.width !== px || canvas.height !== px) {
+    canvas.width = px;
+    canvas.height = px;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssSize, cssSize);
+  return { ctx, cssSize, dpr };
+}
+
 // Render the Hero-consistent Solar disc (photosphere + atmospheric reddening + diffraction rays)
-// on a small canvas for the hourly inspection card.
+// on an oversized transparent canvas so the 6*radius halo fades to alpha=0 before the edge.
 function drawHourlySunIcon(canvas, date, latitude, longitude, cacheEntry) {
   if (!canvas || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
   let appearance = cacheEntry?.appearance;
@@ -584,46 +604,35 @@ function drawHourlySunIcon(canvas, date, latitude, longitude, cacheEntry) {
     appearance = lunarAppearance(date, latitude, longitude);
     if (cacheEntry) cacheEntry.appearance = appearance;
   }
+  const target = prepareHourlyCelestialCanvas(canvas, 48);
+  if (!target) return appearance;
+  const { ctx, cssSize } = target;
+  const half = cssSize / 2;
   const sunUp = appearance.sun.clearance >= 0;
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  const cssSize = canvas.clientWidth || 30;
-  const px = Math.round(cssSize * dpr);
-  if (canvas.width !== px || canvas.height !== px) {
-    canvas.width = px;
-    canvas.height = px;
-  }
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return appearance;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, cssSize, cssSize);
-  const cx = cssSize / 2, cy = cssSize / 2;
   ctx.save();
-  ctx.translate(cx, cy);
+  ctx.translate(half, half);
   if (sunUp) {
     const light = skyLight(appearance, true, 1, 24000);
-    // Keep the 6*radius halo comfortably inside the canvas while matching Hero's solar look.
-    const r = cssSize * .185;
-    drawSolarDisc(ctx, r, { ...light, opacity: Math.max(.85, light.opacity) });
+    // Strict bound: 6 * r <= half - 1px so the radial halo reaches alpha 0 inside the canvas
+    // with zero rectangular clipping.
+    const r = Math.min(4.0, (half - 1) / 6);
+    drawSolarDisc(ctx, r, { ...light, opacity: Math.max(.88, light.opacity) });
   } else {
-    // Below horizon: subtle recessed silhouette consistent with dark lunar earthshine
-    const r = cssSize * .24;
-    const halo = ctx.createRadialGradient(0, 0, r * .4, 0, 0, r * 2.1);
-    halo.addColorStop(0, 'rgba(144, 189, 233, 0.24)');
-    halo.addColorStop(1, 'rgba(144, 189, 233, 0)');
-    drawOrb(ctx, r * 2.1, halo);
+    // Below horizon: clean, understated recessed ring with no blocky halo
+    const r = 6.2;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(24, 52, 80, 0.72)';
+    ctx.fillStyle = 'rgba(18, 42, 68, 0.36)';
     ctx.fill();
-    ctx.lineWidth = 1.05;
-    ctx.strokeStyle = 'rgba(156, 198, 238, 0.78)';
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = 'rgba(176, 210, 240, 0.56)';
     ctx.stroke();
   }
   ctx.restore();
   return appearance;
 }
 
-// Render an accurate textured Moon phase at any instant for the hourly inspection card.
+// Render an accurate textured Moon phase consistent with the Hero Moon.
 function drawHourlyMoonIcon(canvas, date, latitude, longitude, cacheEntry) {
   if (!canvas || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
   let appearance = cacheEntry?.appearance;
@@ -637,35 +646,31 @@ function drawHourlyMoonIcon(canvas, date, latitude, longitude, cacheEntry) {
       cacheEntry.view = view;
     }
   }
+  const target = prepareHourlyCelestialCanvas(canvas, 48);
+  if (!target) return appearance;
+  const { ctx, cssSize, dpr } = target;
+  const half = cssSize / 2;
   const { moon, illumination, rotation } = appearance;
   const light = skyLight(appearance, false, 1, 24000);
-  const rgb = moon.altitude >= 0 ? light.rgb : [218, 228, 242];
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  const cssSize = canvas.clientWidth || 30;
-  const px = Math.round(cssSize * dpr);
-  if (canvas.width !== px || canvas.height !== px) {
-    canvas.width = px;
-    canvas.height = px;
-  }
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return appearance;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, cssSize, cssSize);
-  const r = cssSize * .32;
-  const cx = cssSize / 2, cy = cssSize / 2;
+  const moonUp = moon.clearance >= 0;
+  const rgb = moonUp ? light.rgb : [206, 220, 238];
+  const r = 8.0;
   ctx.save();
-  ctx.translate(cx, cy);
-  if (moon.altitude >= 0 && light.glow > 0) {
-    // Match Hero's scattered lunar glow concentrated around the illuminated limb
-    drawMoonGlow(ctx, r * .68, { ...light, opacity: Math.max(.78, light.opacity) }, rotation, illumination.fraction);
+  ctx.translate(half, half);
+  if (moonUp && light.glow > 0) {
+    // Keep offset + extent strictly inside (half - 1.5px) so lunar glow never clips to a square.
+    const maxGlowSpan = half - 1.5;
+    const spanFactor = (4.2 + light.haze) + (1 - illumination.fraction) * .82;
+    const glowRadius = Math.min(r * .56, maxGlowSpan / Math.max(4.2, spanFactor));
+    drawMoonGlow(ctx, glowRadius, { ...light, opacity: Math.max(.78, light.opacity) }, rotation, illumination.fraction);
   }
   // Subtle earthshine silhouette so crescents and dark limb stay legible
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = moon.altitude >= 0 ? 'rgba(130, 162, 198, 0.14)' : 'rgba(24, 52, 80, 0.56)';
+  ctx.fillStyle = moonUp ? 'rgba(130, 162, 198, 0.14)' : 'rgba(18, 42, 68, 0.34)';
   ctx.fill();
-  ctx.lineWidth = .7;
-  ctx.strokeStyle = moon.altitude >= 0 ? 'rgba(202, 228, 252, 0.24)' : 'rgba(156, 198, 238, 0.36)';
+  ctx.lineWidth = .75;
+  ctx.strokeStyle = moonUp ? 'rgba(202, 228, 252, 0.24)' : 'rgba(176, 210, 240, 0.34)';
   ctx.stroke();
   if (illumination.fraction > .004) {
     if (lunarMap) {
@@ -675,54 +680,54 @@ function drawHourlyMoonIcon(canvas, date, latitude, longitude, cacheEntry) {
         lunarScratchCanvas.width = lunarScratchCanvas.height = bufSize;
       }
       const sctx = lunarScratchCanvas.getContext('2d');
-      const half = bufSize / 2;
+      const bufHalf = bufSize / 2;
       sctx.setTransform(1, 0, 0, 1, 0, 0);
       sctx.globalCompositeOperation = 'source-over';
       sctx.clearRect(0, 0, bufSize, bufSize);
       // Draw full pre-projected lunar texture rotated by the lunar pole tilt
       const sphere = lunarSphereLayer(lunarMap, view.lat, view.lon, bufSize);
       sctx.save();
-      sctx.translate(half, half);
+      sctx.translate(bufHalf, bufHalf);
       sctx.rotate(view.tilt);
       sctx.imageSmoothingQuality = 'high';
-      sctx.drawImage(sphere, -half, -half, bufSize, bufSize);
+      sctx.drawImage(sphere, -bufHalf, -bufHalf, bufSize, bufSize);
       sctx.restore();
       // Soft terminator shading along the phase direction
       sctx.save();
-      sctx.translate(half, half);
+      sctx.translate(bufHalf, bufHalf);
       sctx.rotate(rotation);
-      const termX = half * (1 - 2 * illumination.fraction);
-      const grad = sctx.createLinearGradient(termX - half * .22, 0, termX + half * .65, 0);
+      const termX = bufHalf * (1 - 2 * illumination.fraction);
+      const grad = sctx.createLinearGradient(termX - bufHalf * .22, 0, termX + bufHalf * .65, 0);
       grad.addColorStop(0, 'rgba(255,255,255,0.52)');
       grad.addColorStop(.45, 'rgba(255,255,255,0.88)');
       grad.addColorStop(1, 'rgba(255,255,255,1)');
       sctx.globalCompositeOperation = 'multiply';
       sctx.fillStyle = grad;
-      sctx.fillRect(-half, -half, bufSize, bufSize);
+      sctx.fillRect(-bufHalf, -bufHalf, bufSize, bufSize);
       // Tint with atmospheric RGB (warm near horizon, silvery high up)
       if (rgb[0] < 252 || rgb[1] < 252 || rgb[2] < 252) {
         sctx.fillStyle = `rgb(${rgb.join(',')})`;
-        sctx.fillRect(-half, -half, bufSize, bufSize);
+        sctx.fillRect(-bufHalf, -bufHalf, bufSize, bufSize);
       }
       // Clip to exact lit phase silhouette
       sctx.globalCompositeOperation = 'destination-in';
-      sctx.fill(new Path2D(lunarDiscPath(illumination.fraction, half, 0, 0)));
+      sctx.fill(new Path2D(lunarDiscPath(illumination.fraction, bufHalf, 0, 0)));
       sctx.restore();
-      if (moon.altitude >= 0) {
-        ctx.shadowBlur = r * .54;
-        ctx.shadowColor = `rgba(202,225,255,${.54 * Math.sqrt(Math.max(.2, light.glow))})`;
+      if (moonUp) {
+        ctx.shadowBlur = Math.min(4.2, r * .5) * dpr;
+        ctx.shadowColor = `rgba(202,225,255,${.52 * Math.sqrt(Math.max(.18, light.glow))})`;
       } else {
-        ctx.globalAlpha = .68;
+        ctx.globalAlpha = .46;
       }
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(lunarScratchCanvas, -r, -r, 2 * r, 2 * r);
     } else {
       ctx.rotate(rotation);
-      if (moon.altitude >= 0) {
-        ctx.shadowBlur = r * .54;
-        ctx.shadowColor = `rgba(202,225,255,${.54 * Math.sqrt(Math.max(.2, light.glow))})`;
+      if (moonUp) {
+        ctx.shadowBlur = Math.min(4.2, r * .5) * dpr;
+        ctx.shadowColor = `rgba(202,225,255,${.52 * Math.sqrt(Math.max(.18, light.glow))})`;
       } else {
-        ctx.globalAlpha = .68;
+        ctx.globalAlpha = .46;
       }
       ctx.fillStyle = `rgb(${rgb.join(',')})`;
       ctx.fill(new Path2D(lunarDiscPath(illumination.fraction, r)));

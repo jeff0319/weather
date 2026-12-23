@@ -223,4 +223,3 @@ function cloudBank(amount, high, seed) {
   }
   return { light, draw };
 }
-s
