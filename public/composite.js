@@ -573,13 +573,13 @@ function ultravioletLayer(h,step,id,mini,base) {
     if (!wet && !mini && uv>=6) bars += `<circle cx="${x}" cy="${tip}" r="${stroke*1.75}" fill="${band.color}" opacity=".16"/>`;
     if (!wet) bars += `<circle cx="${x}" cy="${tip}" r="${lineWidth*.6}" fill="${band.color}"/>`;
     bars += '</g>';
-    // Fill intermediate dry strokes so UV reads as a denser, continuous comb across zoom levels.
+    // Fill intermediate dry strokes so UV reads as a tidy comb without looking crowded.
     const next = h.uv_index[i+1];
-    if (mini || wet || step<4.5 || !Number.isFinite(next) || next<=0 || wetAt(i+1)) return;
-    const count = Math.max(2, Math.min(12, Math.round(step/3)));
+    if (mini || wet || step<5.5 || !Number.isFinite(next) || next<=0 || wetAt(i+1)) return;
+    const count = Math.max(2, Math.min(8, Math.round(step/4.6)));
     let between = '';
     for (let j=1;j<count;j++) between += `M${x+step*j/count} ${y}V${top(uv+(next-uv)*j/count)}`;
-    bars += `<path aria-hidden="true" d="${between}" stroke="url(#${id}-uv-dry)" stroke-linecap="round" stroke-width=".9" opacity=".78"/>`;
+    bars += `<path aria-hidden="true" d="${between}" stroke="url(#${id}-uv-dry)" stroke-linecap="round" stroke-width=".85" opacity=".72"/>`;
   });
   return bars ? `<defs>${gradient('dry',1)}${gradient('wet',wetScale)}</defs>${bars}` : '';
 }
@@ -862,7 +862,7 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
       }
       const quality = twilightQuality(h,time);
       const title = `${labelText} ${clock}${quality===null?'':` · ${rising?'朝霞':'晚霞'}评分 ${Math.round(quality*100)}/100`}`;
-      marks += `<g data-solar-event="${key}"><title>${title}</title><circle data-horizon-dot="solar" cx="${x}" cy="${horizon}" r="1.8" fill="${color}" fill-opacity=".92"/><text data-time-tick data-celestial-time="solar" x="${x}" y="${y}" text-anchor="middle" fill="${color}" font-size="${fontSize}" paint-order="stroke" stroke="#142a40" stroke-opacity=".76" stroke-width="1.8" stroke-linejoin="round" font-weight="500">${clock}</text></g>`;
+      marks += `<g data-solar-event="${key}"><title>${title}</title><circle data-horizon-dot="solar" cx="${x}" cy="${horizon}" r="1.8" fill="${color}" fill-opacity=".92"/><text data-time-tick data-celestial-time="solar" x="${x}" y="${y}" text-anchor="middle" fill="${color}" fill-opacity=".86" font-size="${fontSize}" paint-order="stroke" stroke="#142a40" stroke-opacity=".55" stroke-width="1.2" stroke-linejoin="round" font-weight="400">${clock}</text></g>`;
     });
     lunarEvents.forEach(({x,time,key,rising,color})=>{
       const clock=time.slice(11,16);
@@ -882,7 +882,7 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
         lastLunarTopX = x;
       }
       const title = `${labelText} ${clock}`;
-      marks += `<g data-lunar-event="${key}"><title>${title}</title><circle data-horizon-dot="lunar" cx="${x}" cy="${horizon}" r="1.6" fill="#0d2238" stroke="${color}" stroke-width="1.1"/><text data-time-tick data-celestial-time="lunar" x="${x}" y="${y}" text-anchor="middle" fill="${color}" font-size="${fontSize}" paint-order="stroke" stroke="#142a40" stroke-opacity=".76" stroke-width="1.8" stroke-linejoin="round" font-weight="500">${clock}</text></g>`;
+      marks += `<g data-lunar-event="${key}"><title>${title}</title><circle data-horizon-dot="lunar" cx="${x}" cy="${horizon}" r="1.6" fill="#0d2238" stroke="${color}" stroke-width="1.1"/><text data-time-tick data-celestial-time="lunar" x="${x}" y="${y}" text-anchor="middle" fill="${color}" fill-opacity=".86" font-size="${fontSize}" paint-order="stroke" stroke="#142a40" stroke-opacity=".55" stroke-width="1.2" stroke-linejoin="round" font-weight="400">${clock}</text></g>`;
     });
   }
   return {marks,stacked,currentMoon:''};
@@ -1193,9 +1193,6 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
       }
       s += `<path d="${marker}" stroke="#c2fffb" stroke-width="${mini ? .95 : 1.35}" stroke-opacity="${mini ? .86 : .94}">
         <title>现在 ${nowTime.slice(11,16)}</title></path>`;
-      if (!mini) {
-        s += `<path d="M${x-4} ${base+6}L${x} ${base+1}L${x+4} ${base+6}Z" fill="#a8fff7" fill-opacity=".92"/>`;
-      }
       if (Number.isFinite(y) && y>=top && y<=temperatureBottom) {
         nowPoint = {x,y};
         s += `<g transform="translate(${x} ${y})"><g data-now-dot>
@@ -1204,7 +1201,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
           <circle r="${mini?2.1:3.9}" fill="#f5ffff" stroke="#45d8d2" stroke-width="${mini ? .9 : 1.7}"/>
         </g></g>`;
       }
-      if (!mini) s += `<g data-now-tag="${x}">
+      if (!mini) s += `<g data-now-tag="${x}" transform="translate(${x} 0)">
         <rect x="-22" y="${tagTop}" width="44" height="20" rx="10" fill="#185966" fill-opacity=".86" stroke="#a8fff7" stroke-width="1.15" stroke-opacity=".88"/>
         <circle cx="-12.5" cy="${tagTop+10}" r="2.2" fill="#82fff4"/>
         <text x="4" y="${tagTop+13.5}" text-anchor="middle" fill="#f2fffe" font-size="11" font-weight="600">现在</text></g>`;
@@ -1695,9 +1692,7 @@ function fitChartOverlays(container) {
       const placement=celestialClockPlacement(kind,y,box,scale,Number(label.getAttribute('x')),sun);
       shift=placement.shift;
       label.dataset.clockOccluded=placement.hidden ? '1' : '0';
-      const left=container.scrollLeft || 0, right=left+container.clientWidth;
-      const edge=box.x<left+2 || box.x+box.width>right-2;
-      label.setAttribute('visibility',placement.hidden || edge ? 'hidden' : 'visible');
+      label.setAttribute('visibility',placement.hidden ? 'hidden' : 'visible');
     }
     label.setAttribute('transform',`translate(0 ${y*(1-scale)+shift}) scale(1 ${scale})`);
   }
@@ -1718,7 +1713,7 @@ function fitTemperatureLabels(container,{curveBands,labelTop,labelBottom},left=c
       continue;
     }
     const box = label._bbox || (label._bbox = label.getBBox());
-    if (box.x + box.width < left - 20 || box.x > right + 20) {
+    if (box.x + box.width < left - 24 || box.x > right + 24) {
       if (label._vis !== 'hidden') {
         label.setAttribute('visibility', 'hidden');
         label._vis = 'hidden';
@@ -1726,8 +1721,7 @@ function fitTemperatureLabels(container,{curveBands,labelTop,labelBottom},left=c
       continue;
     }
     const baseline = Number(label.getAttribute('y'));
-    const x = Math.max(left+4,Math.min(box.x,right-4-box.width));
-    visible.push({label, x, dx:x-box.x, width:box.width, y:baseline+(box.y-baseline)*scale, height:box.height*scale, baseline});
+    visible.push({label, x:box.x, dx:0, width:box.width, y:baseline+(box.y-baseline)*scale, height:box.height*scale, baseline});
   }
   const occupied = [];
   // Air temperature is emitted first, so apparent temperature yields to it.
@@ -1740,7 +1734,6 @@ function fitTemperatureLabels(container,{curveBands,labelTop,labelBottom},left=c
     let best=null;
     for (const dx of [0,-5,5,-10,10,-16,16,-22,22]) {
       const x=item.x+dx;
-      if (x<left+4 || x+item.width>right-4) continue;
       if (best && best.cost<=Math.abs(dx)*1.5) continue;
       const blocked=curveBands(x-3,x+item.width+3);
       for (const other of occupied) {
@@ -1785,18 +1778,17 @@ function fitTemperatureLabels(container,{curveBands,labelTop,labelBottom},left=c
   }
 }
 
-function centerDate(label,left,right) {
+function centerDate(label) {
   const start = Number(label.dataset.start);
-  const from = Math.max(start,left);
-  const to = Math.min(start+Number(label.dataset.span),right);
+  const span = Number(label.dataset.span);
   const width = Number(label.dataset.fullWidth);
   const rect = label.previousElementSibling;
-  const visibility = to-from+.01>=width ? 'visible' : 'hidden';
-  label.setAttribute('visibility',visibility);
-  rect.setAttribute('visibility',visibility);
-  const center = (from+to)/2;
+  const center = start + span / 2;
+  const half = width / 2;
+  label.setAttribute('visibility','visible');
+  rect.setAttribute('visibility','visible');
   label.setAttribute('x',center);
-  rect.setAttribute('x',center-width/2);
+  rect.setAttribute('x',center-half);
 }
 
 function fitDateLabels(container) {
@@ -1807,7 +1799,7 @@ function fitDateLabels(container) {
     const padding = span<40 ? 4 : span<56 ? 6 : 10;
     label.dataset.fullWidth = String(Math.ceil(widths[i])+padding);
     label.previousElementSibling.setAttribute('width',label.dataset.fullWidth);
-    centerDate(label,0,Infinity);
+    centerDate(label);
   });
 }
 
@@ -2009,11 +2001,10 @@ function renderComposite(forecast,location=forecast){
     paintCursor();
     const left = cachedLeft ?? scroll.scrollLeft;
     const vw = cachedWidth ?? scroll.clientWidth;
-    const right = left + vw;
     fitMoonMarker(scroll, false, cachedScale, left, vw);
     if (cachedTicks.length) {
       for (const item of cachedTicks) {
-        const vis = item.el.dataset.clockOccluded === '1' || item.x < left + item.inset || item.x > right - item.inset ? 'hidden' : 'visible';
+        const vis = item.el.dataset.clockOccluded === '1' ? 'hidden' : 'visible';
         if (item.vis !== vis) {
           item.el.setAttribute('visibility', vis);
           item.vis = vis;
@@ -2022,21 +2013,14 @@ function renderComposite(forecast,location=forecast){
     }
     if (cachedNowTag) {
       const {el, x} = cachedNowTag;
-      const vis = x >= left && x <= right ? 'visible' : 'hidden';
-      if (cachedNowTag.vis !== vis) {
-        el.setAttribute('visibility', vis);
-        cachedNowTag.vis = vis;
+      if (cachedNowTag.vis !== 'visible') {
+        el.setAttribute('visibility', 'visible');
+        cachedNowTag.vis = 'visible';
       }
-      if (vis === 'visible') {
-        const clamped = Math.max(left + 22, Math.min(right - 22, x));
-        if (cachedNowTag.tx !== clamped) {
-          el.setAttribute('transform', `translate(${clamped} 0)`);
-          cachedNowTag.tx = clamped;
-        }
+      if (cachedNowTag.tx !== x) {
+        el.setAttribute('transform', `translate(${x} 0)`);
+        cachedNowTag.tx = x;
       }
-    }
-    for (const label of cachedDates) {
-      centerDate(label,left,right);
     }
   }
   const legendMarks = [
