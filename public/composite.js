@@ -632,7 +632,7 @@ function layerLegendMark(key) {
     case 'sunshine':
       return svg(`<path d="M1 8.8H21" stroke="#cfe3f7" stroke-opacity=".42" stroke-width=".9"/><path d="M3.5 8.8Q11 -0.6 18.5 8.8Z" fill="#ffd976" fill-opacity=".24"/><path d="M3.5 8.8Q11 -0.6 18.5 8.8" fill="none" stroke="#ffe188" stroke-width="2" stroke-linecap="round"/>`);
     case 'moon':
-      return svg(`<path d="M1 8.8H21" stroke="#cfe3f7" stroke-opacity=".42" stroke-width=".9"/><path d="M3.5 8.8Q11 0 18.5 8.8" fill="none" stroke="#dbeeff" stroke-width="3" stroke-opacity=".24" stroke-linecap="round"/><path d="M3.5 8.8Q11 0 18.5 8.8" fill="none" stroke="#f0f8ff" stroke-width="1.05" stroke-linecap="round"/>`);
+      return svg(`<path d="M1 8.8H21" stroke="#cfe3f7" stroke-opacity=".42" stroke-width=".9"/><path d="M3.5 8.8Q11 0 18.5 8.8" fill="none" stroke="#dbeeff" stroke-width="2.2" stroke-opacity=".18" stroke-linecap="round"/><path d="M3.5 8.8Q11 0 18.5 8.8" fill="none" stroke="#f0f8ff" stroke-width=".8" stroke-linecap="round"/>`);
     case 'daylight':
       return svg(`<circle cx="11" cy="6" r="4.6" fill="#0d2238" fill-opacity=".45" stroke="#cfe6ff" stroke-opacity=".42" stroke-width=".8"/><path d="M11 1.4A4.6 4.6 0 1 1 11 10.6A2.2 4.6 0 1 0 11 1.4Z" fill="#fff4d2"/>`);
     case 'celestialTimes':
@@ -737,15 +737,15 @@ function lunarLayer({path,horizon,points},id,mini) {
     <title>月亮高度</title>
     <defs>
       <linearGradient id="${id}-lunar-silver" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${horizon-1}" y2="${horizon+1}">
-        <stop stop-color="#eef7ff" stop-opacity=".92"/>
-        <stop offset="1" stop-color="#c3dcf5" stop-opacity=".28"/>
+        <stop stop-color="#f2f8ff" stop-opacity=".90"/>
+        <stop offset="1" stop-color="#c3dcf5" stop-opacity=".24"/>
       </linearGradient>
       <clipPath id="${id}-lunar-above"><rect width="${width}" height="${horizon}"/></clipPath>
       <path id="${id}-lunar-arc" d="${path}"/>
     </defs>
-    <use href="#${id}-lunar-arc" clip-path="url(#${id}-lunar-above)" fill="none" stroke="#dbeeff" stroke-width="${mini ? 3.2 : 5.6}" stroke-opacity=".14" stroke-linecap="round"/>
-    <use href="#${id}-lunar-arc" clip-path="url(#${id}-lunar-above)" fill="none" stroke="#eef7ff" stroke-width="${mini ? 1.8 : 2.8}" stroke-opacity=".22" stroke-linecap="round"/>
-    <use href="#${id}-lunar-arc" fill="none" stroke="url(#${id}-lunar-silver)" stroke-width="${mini ? .75 : .95}" stroke-linecap="round"/>
+    <use href="#${id}-lunar-arc" clip-path="url(#${id}-lunar-above)" fill="none" stroke="#dbeeff" stroke-width="${mini ? 2.2 : 3.6}" stroke-opacity=".11" stroke-linecap="round"/>
+    <use href="#${id}-lunar-arc" clip-path="url(#${id}-lunar-above)" fill="none" stroke="#eef7ff" stroke-width="${mini ? 1.2 : 1.7}" stroke-opacity=".15" stroke-linecap="round"/>
+    <use href="#${id}-lunar-arc" fill="none" stroke="url(#${id}-lunar-silver)" stroke-width="${mini ? .55 : .7}" stroke-linecap="round"/>
   </g>`;
 }
 
