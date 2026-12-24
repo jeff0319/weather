@@ -2126,7 +2126,7 @@ main > .toolbar {
 .week-day summary {
   list-style: none;
   display: grid;
-  grid-template-columns: minmax(68px, .86fr) minmax(0, 1fr) auto 9px;
+  grid-template-columns: minmax(68px, .86fr) minmax(0, 1fr) clamp(84px, 29vw, 150px) 9px;
   align-items: center;
   gap: 5px;
   min-height: 45px;
@@ -2203,13 +2203,12 @@ main > .toolbar {
   font-variant-numeric: tabular-nums;
   color: #f1f7ff;
   white-space: nowrap;
+  text-align: right;
 }
 
 .week-value.week-range {
   position: relative;
-  width: clamp(84px, 29vw, 150px);
   font-size: 12px;
-  text-align: right;
   padding-bottom: 5px;
   font-weight: 550;
 }
@@ -2229,10 +2228,6 @@ main > .toolbar {
   left: min(var(--low), calc(100% - 3px));
   right: calc(100% - var(--high));
   min-width: var(--min-fill);
-}
-
-.week-range[data-metric=pressure_msl] {
-  width: 9em;
 }
 
 .week-range[data-metric=temperature]::after {

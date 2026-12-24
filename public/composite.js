@@ -896,14 +896,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   const showSky = showPhases || showTimes;
   const height=mini?144:405, base=mini?109:height-(datesOnly?32:54);
   const showClouds=layers.has('clouds') && clouds.some(c=>c.cover);
-  // Leave the temperature peak clear of the "now" tag when precipitation
-  // icons sit below a deep bank, including the compressed seven-day view.
-  const currentHour=nowTime ? h.time.findIndex(t=>t.slice(0,13)===nowTime.slice(0,13)) : -1;
-  const wetNow=!mini && showClouds && layers.has('precipitation') && currentHour>=0 &&
-    clouds.some((cloud,i)=>Math.abs(i-currentHour)*step<44+step && cloud.below>.6 &&
-      (compositeRain(h,i)>0 || h.snowfall?.[i]>0));
-  const headerBottom=mini ? 42 : horizonY+(showSky ? 88 : 80);
-  const top=headerBottom+(wetNow ? 10 : 0);
+  const top=mini ? 42 : horizonY+(showSky ? 88 : 80);
   // Use the full forecast horizon for vertical domains so panning across days
   // never rescales or redraws curves.
   const values = [layers.has('temperature') ? h.temperature_2m : [], layers.has('feels') ? h.apparent_temperature || [] : []]
@@ -1087,7 +1080,6 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   ).join('');
   s += `<defs><g id="${id}-flake" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">${arms}</g></defs>`;
   let lastIconRight = -Infinity, previousType = '';
-  const icons=[];
   h.time.forEach((t,i)=>{
     const rain=compositeRain(h,i),snow=h.snowfall?.[i];
     if (!layers.has('precipitation')) return;
@@ -1123,7 +1115,6 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
       if (rain > 0) s += `<path transform="translate(${tx(i)-offset} ${y}) scale(${rainScale})" d="M0 -5C-1 -3 -3.7 .2 -3.7 2A3.7 3.7 0 0 0 3.7 2C3.7 .2 1 -3 0 -5Z" fill="#43cafa"/>`;
       if (snow > 0) s += `<use href="#${id}-flake" transform="translate(${tx(i)+offset} ${y}) scale(${snowScale})"/>`;
       lastIconRight = tx(i) + offset + 5 * scale;
-      if (!mini) icons.push({left,right:lastIconRight,bottom:y+6*scale});
     }
     previousType = type;
   });
@@ -1165,52 +1156,36 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
       }
     }
   }
-  let nowPoint = null, nowTag = null;
-  if (nowTime) {
-    const i = currentHour;
-    if (i >= 0) {
-      const fraction = Number(nowTime.slice(14,16))/60;
-      const x = daylightX(nowTime);
-      const y = air?.at(i,fraction);
-      let tagTop = headerBottom-30;
-      if (!mini && showClouds) {
-        const reach=Math.ceil(23/step);
-        for (let j=Math.max(0,i-reach);j<=Math.min(n-1,i+reach);j++) {
-          tagTop=Math.max(tagTop,cloudCenter+cloudRadius*clouds[j].below+1);
-        }
-      }
-      for (const icon of icons) {
-        if (icon.left<x+44 && icon.right>x-44) tagTop=Math.max(tagTop,icon.bottom+2);
-      }
-      if (!mini) nowTag={x,top:tagTop,bottom:tagTop+22};
-      const marker = mini ? `M${x} 0V${base+3}` : `M${x} 0V${tagTop-2}M${x} ${tagTop+21}V${base+3}`;
-      if (!mini) {
-        s += `<defs><linearGradient id="${id}-now-veil" x1="${x-14}" y1="0" x2="${x+14}" y2="0" gradientUnits="userSpaceOnUse">
-          <stop stop-color="#8cf5ee" stop-opacity="0"/><stop offset=".5" stop-color="#8cf5ee" stop-opacity=".13"/><stop offset="1" stop-color="#8cf5ee" stop-opacity="0"/>
-        </linearGradient></defs>
-        <rect x="${x-14}" y="0" width="28" height="${base+3}" fill="url(#${id}-now-veil)"/>
-        <path d="${marker}" stroke="#8cf5ee" stroke-width="4.5" stroke-opacity=".15"/>`;
-      }
-      s += `<path d="${marker}" stroke="#c2fffb" stroke-width="${mini ? .95 : 1.35}" stroke-opacity="${mini ? .86 : .94}">
-        <title>现在 ${nowTime.slice(11,16)}</title></path>`;
-      if (Number.isFinite(y) && y>=top && y<=temperatureBottom) {
-        nowPoint = {x,y};
-        s += `<g transform="translate(${x} ${y})"><g data-now-dot>
-          <circle r="${mini?4.5:10.5}" fill="#8bf7ef" opacity=".18"/>
-          <circle r="${mini?3:6.2}" fill="#8bf7ef" opacity=".28"/>
-          <circle r="${mini?2.1:3.9}" fill="#f5ffff" stroke="#45d8d2" stroke-width="${mini ? .9 : 1.7}"/>
-        </g></g>`;
-      }
-      if (!mini) s += `<g data-now-tag="${x}" transform="translate(${x} 0)">
-        <rect x="-22" y="${tagTop}" width="44" height="20" rx="10" fill="#185966" fill-opacity=".86" stroke="#a8fff7" stroke-width="1.15" stroke-opacity=".88"/>
-        <circle cx="-12.5" cy="${tagTop+10}" r="2.2" fill="#82fff4"/>
-        <text x="4" y="${tagTop+13.5}" text-anchor="middle" fill="#f2fffe" font-size="11" font-weight="600">现在</text></g>`;
+  let nowPoint = null;
+  const nowIndex = nowTime ? timeIndices.get(nowTime.slice(0,13) + ':00') : undefined;
+  if (nowIndex !== undefined) {
+    const fraction = Number(nowTime.slice(14,16))/60;
+    const x = tx(nowIndex + fraction);
+    const y = air?.at(nowIndex,fraction);
+    const marker = `M${x} 0V${base+3}`;
+    if (!mini) {
+      s += `<defs><linearGradient id="${id}-now-veil" x1="${x-14}" y1="0" x2="${x+14}" y2="0" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#8cf5ee" stop-opacity="0"/><stop offset=".5" stop-color="#8cf5ee" stop-opacity=".13"/><stop offset="1" stop-color="#8cf5ee" stop-opacity="0"/>
+      </linearGradient></defs>
+      <rect x="${x-14}" y="0" width="28" height="${base+3}" fill="url(#${id}-now-veil)"/>
+      <path d="${marker}" stroke="#8cf5ee" stroke-width="4.5" stroke-opacity=".15"/>`;
+    }
+    s += `<g><title>现在 ${nowTime.slice(11,16)}</title>
+      <path d="${marker}" stroke="#c2fffb" stroke-width="${mini ? .95 : 1.35}" stroke-opacity="${mini ? .86 : .94}"/>`;
+    if (!mini) s += `<path data-now-pointer d="M${x-5} 0h10l-5 7Z" fill="#94fff4"/>`;
+    s += '</g>';
+    if (Number.isFinite(y) && y>=top && y<=temperatureBottom) {
+      nowPoint = {x,y};
+      s += `<g transform="translate(${x} ${y})"><g data-now-dot>
+        <circle r="${mini?4.5:10.5}" fill="#8bf7ef" opacity=".18"/>
+        <circle r="${mini?3:6.2}" fill="#8bf7ef" opacity=".28"/>
+        <circle r="${mini?2.1:3.9}" fill="#f5ffff" stroke="#45d8d2" stroke-width="${mini ? .9 : 1.7}"/>
+      </g></g>`;
     }
   }
   // Clip each visible line segment to the full width of a label, including stroke clearance.
   function curveBands(left,right) {
     const bands = [];
-    if (nowTag && left<nowTag.x+44 && right>nowTag.x-44) bands.push(nowTag);
     const first = Math.max(0,Math.floor(left/step-.5));
     if (nowPoint && left <= nowPoint.x+6 && right >= nowPoint.x-6) {
       bands.push({top:nowPoint.y-8,bottom:nowPoint.y+8});
@@ -1942,7 +1917,7 @@ function renderComposite(forecast,location=forecast){
   }
   let temperatureFrame = 0, renderedLayout = '', renderedWidth = 0, selectedHour = null;
   let mainChart;
-  let cachedTicks = [], cachedDates = [], cachedNowTag = null;
+  let cachedTicks = [], cachedDates = [];
   const skyCanvas = document.getElementById('sky');
   // Keep the guide outside the SVG so moving it cannot invalidate the
   // cloud pixels under its previous position on iOS.
@@ -2011,17 +1986,6 @@ function renderComposite(forecast,location=forecast){
         }
       }
     }
-    if (cachedNowTag) {
-      const {el, x} = cachedNowTag;
-      if (cachedNowTag.vis !== 'visible') {
-        el.setAttribute('visibility', 'visible');
-        cachedNowTag.vis = 'visible';
-      }
-      if (cachedNowTag.tx !== x) {
-        el.setAttribute('transform', `translate(${x} 0)`);
-        cachedNowTag.tx = x;
-      }
-    }
   }
   const legendMarks = [
     ['temperature', root.querySelector('[data-mark="temperature"]'), h.temperature_2m],
@@ -2056,8 +2020,6 @@ function renderComposite(forecast,location=forecast){
       vis: '',
     }));
     cachedDates = [...scroll.querySelectorAll('[data-date-label]')];
-    const tag = scroll.querySelector('[data-now-tag]');
-    cachedNowTag = tag ? { el: tag, x: Number(tag.dataset.nowTag), vis: '', tx: null } : null;
     scroll._thermalLabels = [...scroll.querySelectorAll('[data-thermal-label]')];
   }
   function drawMain() {

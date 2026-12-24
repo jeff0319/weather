@@ -194,7 +194,13 @@ for(const mini of [false,true]){
   assert.match(result.svg,/fill="#fff"/);
   assert.doesNotMatch(result.svg,/NaN|undefined|Infinity/);
   assert.match(result.svg,/现在/);
+  assert.doesNotMatch(result.svg,/data-now-tag|>现在<\/text>/);
+  assert.equal(result.svg.includes('data-now-pointer'),!mini);
+  assert.match(result.svg,/<path d="M350 0V\d+" stroke="#c2fffb"/);
 }
+const wetChart = ctx.compositeSvg(h,600,false,h.time[0]);
+assert.deepEqual(wetChart.airRatios,ctx.compositeSvg(h,600).airRatios,
+  'The current-time label must not compress the curves during rain');
 console.log('Composite rain/snow separation, missing data, scales, and current-time marker passed');
 
 const sameWater = {...h, rain:[10,0,0], showers:[0,0,0], snowfall:[0,7,0]};
