@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0c1828">
   <title>晴间 · Weather Canvas</title>
-  <link rel="stylesheet" href="/style.css?v=176">
-  <script defer src="/composite.js?v=162"></script>
+  <link rel="stylesheet" href="/style.css?v=177">
+  <script defer src="/composite.js?v=163"></script>
   <script defer src="/vendor/astronomy-2.1.19.min.js"></script>
   <script defer src="/atmosphere.js?v=7"></script>
-  <script defer src="/sky.js?v=42"></script>
+  <script defer src="/sky.js?v=43"></script>
   <script defer src="/app.js?v=56"></script>
 </head>
 <body>
@@ -38,7 +38,7 @@
     <section class="hero">
       <div class="city-title"><h1 id="city"></h1><span id="today-range" hidden><span id="today-icon" aria-hidden="true"></span><small id="today-condition">今日</small><strong id="today-range-value"></strong></span></div>
       <div class="hero-location"><p id="address-detail"></p><p id="region"></p><p id="coordinates" hidden></p></div>
-      <canvas id="celestial-sky" aria-hidden="true"></canvas>
+      <div class="celestial-frame" aria-hidden="true"><canvas id="celestial-sky"></canvas></div>
       <div class="hero-current-grid">
         <div>
           <div class="current-reading-meta"><span>当前天气</span><time id="local-time"></time></div>

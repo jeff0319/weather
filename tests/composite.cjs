@@ -193,10 +193,18 @@ for(const mini of [false,true]){
   assert.match(result.svg,/fill="#26c9f5"/);
   assert.match(result.svg,/fill="#fff"/);
   assert.doesNotMatch(result.svg,/NaN|undefined|Infinity/);
-  assert.match(result.svg,/现在/);
-  assert.doesNotMatch(result.svg,/data-now-tag|>现在<\/text>/);
-  assert.equal(result.svg.includes('data-now-pointer'),!mini);
-  assert.match(result.svg,/<path d="M350 0V\d+" stroke="#c2fffb"/);
+  assert.match(result.svg,/<g data-now-guide><title>现在 01:15<\/title>/);
+  assert.doesNotMatch(result.svg,/data-now-tag|data-now-pointer|>现在<\/text>/);
+  const id=mini?'mini':'main';
+  const line=result.svg.match(/<path d="M350 0V\d+" stroke="url\(#([^)]+)\)"[^>]*stroke-dasharray="([^"]+)"/);
+  assert.ok(line,'The guide follows the fractional hour even when temperature is missing');
+  assert.equal(line[1],id+'-now-line');
+  assert.equal(line[2],mini?'none':'3 2.5');
+  const gradient=result.svg.split('id="'+line[1]+'"')[1].split('</linearGradient>')[0];
+  const opacity=[...gradient.matchAll(/stop-opacity="([^"]+)"/g)].map(m=>Number(m[1]));
+  assert.ok(opacity[0]<opacity[1] && opacity.at(-1)<opacity.at(-2),'Both ends of the guide fade');
+  if (mini) assert.doesNotMatch(result.svg,/data-now-cap|data-now-anchor/);
+  else assert.match(result.svg,/data-now-cap transform="translate\(350 [^)]+\)"><g data-now-anchor>\s*<circle/);
 }
 const wetChart = ctx.compositeSvg(h,600,false,h.time[0]);
 assert.deepEqual(wetChart.airRatios,ctx.compositeSvg(h,600).airRatios,
@@ -249,14 +257,20 @@ for (const mini of [false,true]) {
 assert.equal(paletteLayers.size,4);
 console.log('Compact time ranges, absolute temperature palette and synchronized overview passed');
 
-const edgeLabels = [0,177].map(x => ({
+const edgeLabels = [0,177,260].map(x => ({
   dataset:{thermalLabel:'-9'}, getBBox:()=>({x,y:120,width:24,height:14}),
-  getAttribute:()=>130, setAttribute(key,value){this[key]=value;},
+  getAttribute:key=>key==='x'?x+12:130, setAttribute(key,value){this[key]=value;},
 }));
-ctx.fitTemperatureLabels({clientWidth:200,scrollLeft:0,querySelector:()=>null,querySelectorAll:()=>edgeLabels},{curveBands:()=>[],labelTop:97,labelBottom:285});
-assert.match(edgeLabels[0].transform,/translate\(4 /);
-assert.match(edgeLabels[1].transform,/translate\(-5 /);
-console.log('Extrema near both chart edges stay inside the viewport');
+const edgeContainer={clientWidth:200,scrollLeft:0,querySelector:()=>null,querySelectorAll:()=>edgeLabels};
+for (const left of [0,90,0]) {
+  ctx.fitTemperatureLabels(edgeContainer,{curveBands:()=>[],labelTop:97,labelBottom:285},left);
+  assert.deepEqual(edgeLabels.map(label=>label.visibility),left===0
+    ? ['visible','visible','hidden'] : ['hidden','visible','visible']);
+  for (const label of edgeLabels.filter(label=>label.visibility==='visible')) {
+    assert.match(label.transform,/translate\(0 /,'Unobstructed extrema stay at their hour when panning');
+  }
+}
+console.log('Extrema retain their time positions and reappear when panning back');
 
 for (const [top,bottom,height,side,available] of [
   [250,530,180,'above',232], // Both sides fit, prefer above
@@ -375,7 +389,11 @@ for (const mini of [false,true]) {
   assert.doesNotMatch(plot({...lightHours,cloud_cover:[0,0,0]}),/href="#trend-clouds"/);
   const glow = ctx.sunshineLayer(lightHours,clouds,angles,10,id,mini,ctx.solarCurve(angles,null,null,10,mini));
   const strip = glow.split('id="'+id+'-solar-tone"')[1].split('</linearGradient>')[0];
-  const gains = [...strip.matchAll(/stop-opacity="([\d.]+)"/g)].map(m=>Number(m[1]));
+  // Compare cloud decks at the same elevation. Color and transmitted light use separate gradients.
+  const level = angles.map(()=>angles[1]);
+  const light = ctx.sunshineLayer(lightHours,clouds,level,10,id,mini,ctx.solarCurve(level,null,null,10,mini));
+  const mask = light.split('id="'+id+'-solar-light"')[1].split('</linearGradient>')[0];
+  const gains = [...mask.matchAll(/stop-opacity="([\d.]+)"/g)].map(m=>Number(m[1]));
   assert.ok(gains[0]<gains[2] && gains[2]<gains[1],'low clouds attenuate sunshine more than high clouds');
   assert.ok(strip.includes(ctx.solarColor(Math.sin(angles[0].clearance),true)));
   assert.ok(strip.includes(ctx.solarColor(Math.sin(angles[2].clearance),false)));
@@ -425,11 +443,14 @@ const threeDays=ctx.compositeSvg(trend,840,false,nowTime,0,72);
 assert.match(threeDays.svg,/data-time-tick [^>]*>06<\/text>/);
 assert.doesNotMatch(threeDays.svg,/>00:00<\/text>/);
 const datePill={dataset:{start:'0',span:'120',fullWidth:'50'},setAttribute(k,v){this[k]=v;},previousElementSibling:{setAttribute(k,v){this[k]=v;}}};
-ctx.centerDate(datePill,40,360);
-assert.equal(datePill.x,80);
-assert.equal(datePill.previousElementSibling.x,55);
-ctx.centerDate(datePill,90,360);
-assert.equal(datePill.visibility,'hidden');
+ctx.centerDate(datePill);
+assert.equal(datePill.x,60);
+assert.equal(datePill.previousElementSibling.x,35);
+datePill.dataset.start='120';
+ctx.centerDate(datePill);
+assert.equal(datePill.x,180);
+assert.equal(datePill.previousElementSibling.x,155);
+assert.equal(datePill.visibility,'visible');
 console.log('Monotone hourly curves, gaps, now markers and centered day labels passed');
 
 const wholeMoonPosition = svg => svg.match(/data-moon-phase transform="([^"]+)"/)[1];
@@ -474,17 +495,22 @@ for (const hours of [24,72,168]) {
   assert.equal((sky.match(/data-solar-event=/g)||[]).length,2);
   if (hours < 168) {
     assert.match(sky,/data-lunar-event="moonrise"/);
-    assert.match(sky,/data-celestial-time="lunar"[^>]+y="52"/);
+    assert.match(sky,/data-celestial-time="lunar"[^>]+y="53"/);
   }
-  assert.doesNotMatch(sky,/data-lunar-event[^>]*><title>[^<]*<\/title><circle/);
+  for (const kind of ['solar','lunar']) {
+    const dots=[...sky.matchAll(new RegExp('data-horizon-dot="'+kind+'" cx="([^"]+)" cy="39"','g'))];
+    const labels=[...sky.matchAll(new RegExp('data-celestial-time="'+kind+'" x="([^"]+)"','g'))];
+    assert.ok(dots.length>0);
+    assert.deepEqual(dots.map(m=>m[1]),labels.map(m=>m[1]));
+  }
   assert.doesNotMatch(sky,/data-symbol|data-solar-symbol/);
   assert.ok(sky.includes('>07:00</text>') && sky.includes('>17:03</text>'));
-  assert.equal(sky.includes('y="25" text-anchor="middle" fill="#ffb28c"'),hours===168);
+  assert.equal(sky.includes('y="24" text-anchor="middle" fill="#ffb28c"'),hours===168);
   assert.doesNotMatch(renderSky(solarDay,['daylight']),/data-solar-event|data-lunar-event/);
   assert.doesNotMatch(renderSky(solarDay,['celestialTimes']),/data-moon-phase/);
   assert.doesNotMatch(renderSky(solarDay,['sunshine']),/data-solar-event|data-lunar-event|data-moon-phase/);
   const shortDay=renderSky({...solarDay,sunset:['2026-12-19T07:20']},['celestialTimes']);
-  assert.match(shortDay,/y="25"[^>]*>07:20<\/text>/);
+  assert.match(shortDay,/y="24"[^>]*>07:20<\/text>/);
 }
 console.log('Moon and solar tracks, responsive symbols and independent daylight/time controls passed');
 
@@ -503,6 +529,13 @@ assert.notEqual(ctx.ambientLight({rain:[1]},0,overcast,30,false).color,
 const dayHours={...trend,sunshine_duration:trend.time.map(()=>0)};
 const allAngles=ctx.celestialAngles(dayHours,32.06,118.78,28800);
 const dayTimes={...solarDay,time:['2026-12-19']};
+function assertNowGuide(svg,time,x) {
+  const guides=[...svg.matchAll(/data-now-guide><title>现在 ([^<]+)<\/title>\s*<path d="M(\S+) 0V/g)];
+  assert.equal(guides.length,1);
+  assert.equal(guides[0][1],time.slice(11,16));
+  assert.ok(Math.abs(Number(guides[0][2])-x)<1e-8);
+  assert.doesNotMatch(svg,/data-solar-now|data-lunar-now|data-moon-leader|data-moon-offset/);
+}
 const toX=time=>time.includes('17:03')?87.75:37.5;
 assert.notEqual(ctx.solarColor(.05,true),ctx.solarColor(.05,false));
 for (const mini of [false,true]) {
@@ -518,10 +551,9 @@ for (const mini of [false,true]) {
   }
   for (const [clock,x] of [['09:30',50],['02:30',15],['17:03',87.75]]) {
     const {svg}=ctx.compositeSvg(dayHours,840,mini,'2026-12-19T'+clock,0,72,dayTimes,new Set(['sunshine','daylight','temperature']),[],allAngles);
-    const [,mx,my]=svg.match(/data-solar-now transform="translate\((\S+) (\S+)\)"/);
-    assert.equal(+mx,x);
-    assert.equal(+my,curve.at(x).y);
-    assert.ok(svg.includes('d="M'+x+' 0V'));
+    assertNowGuide(svg,'2026-12-19T'+clock,x);
+    assert.ok(svg.includes('-solar-arc" d="'+curve.path+'"'));
+    assert.equal(Math.sign(curve.at(x).y-curve.horizon),clock==='02:30'?1:clock==='17:03'?0:-1);
     assert.doesNotMatch(svg,/NaN|undefined|Infinity/);
   }
   const id=mini?'mini':'main';
@@ -546,7 +578,7 @@ for (const hours of [24,72,168]) {
   assert.match(svg,/data-date-label [^>]+font-size="11"/);
   if (hours<168) {
     assert.doesNotMatch(svg,/data-solar-symbol/);
-    assert.match(svg,/data-time-tick data-celestial-time="solar" [^>]+y="35"[^>]+font-size="9"/);
+    assert.match(svg,/data-time-tick data-celestial-time="solar" [^>]+y="35"[^>]+font-size="10\.2"/);
   }
 }
 console.log('Solar-height shading, weather tints, reduced overview light and consistent type sizes passed');
@@ -598,22 +630,29 @@ assert.ok(arc.points[0].y<arc.horizon,'a Moon already up at the start has no art
 assert.ok(arc.points.at(-1).y<arc.horizon,'do not invent a set at the right edge');
 const lunarSvg=(layers,now,mini=false)=>ctx.compositeSvg(dayHours,840,mini,now,0,72,dayTimes,new Set(layers),periods,allAngles).svg;
 const during='2026-12-20T16:32';
-function assertMoonAtMarker(svg) {
-  const marker=svg.split('data-lunar-now')[1].split('</g>')[0];
-  assert.doesNotMatch(marker,/data-now-dot/);
-  const [,x,y,scale]=marker.match(/data-moon-phase transform="translate\((\S+) (\S+)\) scale\(([^)]+)\)/);
-  assert.equal(+x,-10*scale);
-  assert.equal(+y,-10*scale);
-  assert.match(marker,/data-moon-disc/);
+function assertPeakPhases(svg,curve,mini,width=840) {
+  const phases=[...svg.matchAll(/data-moon-phase transform="translate\((\S+) (\S+)\) scale\(([^)]+)\)"><g data-moon-disc>(.*?)<\/g>/gs)];
+  assert.equal(phases.length,completeArcs.length,'Exactly one phase per visible culmination');
+  assert.equal((svg.match(/data-moon-phase/g)||[]).length,phases.length);
+  phases.forEach(([,x,y,scale,disc],i)=>{
+    const period=completeArcs[i];
+    const anchor=lunarX(period.peak)*width/840;
+    const inset=mini?5:9;
+    const centerY=Number(y)+10*scale;
+    assert.ok(Math.abs(Number(x)+10*scale-Math.max(inset,Math.min(width-inset,anchor)))<1e-8);
+    assert.ok(Math.abs(centerY-Math.max(mini?5:11,curve.at(anchor).y-16*scale))<1e-8);
+    assert.ok(centerY-8.3*scale*1.24>0,'Phase fits after aspect correction');
+    assert.ok(disc.includes('月弧最高点 '+period.peak.slice(5).replace('T',' ')));
+    assert.ok(disc.includes('rotate('+period.rotation*180/Math.PI+' 10 10)'));
+    assert.ok(disc.includes(ctx.lunarDiscPath(period.illumination.fraction,8,10,10)));
+  });
 }
 const both=lunarSvg(['sunshine','moon','daylight'],during);
-assert.equal((both.match(/data-horizon/g)||[]).length,1);
-assert.match(both,/data-solar-now/);
-assert.match(both,/data-moon-phase/);
+assert.equal((both.match(/data-horizon d=/g)||[]).length,1);
+assert.match(both,/data-solar-height/);
+assertNowGuide(both,during,lunarX(during));
+assertPeakPhases(both,arc,false);
 assert.doesNotMatch(both,/NaN|Infinity|undefined/);
-const [,mx,my]=both.match(/data-lunar-now transform="translate\((\S+) (\S+)\)"/);
-assert.equal(+mx,lunarX(during));
-assert.equal(+my,arc.at(+mx).y);
 const moonOnly=lunarSvg(['moon'],'2026-12-20T08:00');
 assert.match(moonOnly,/data-lunar-height/);
 assert.match(moonOnly,/data-horizon/);
@@ -624,31 +663,27 @@ for (const mini of [false,true]) {
   assert.equal(curve.horizon,ctx.solarCurve(allAngles,dayTimes,toX,5,mini).horizon);
   for (const time of ['2026-12-20T08:15',passage.rise,during,passage.set,'2026-12-21T04:30']) {
     const svg=lunarSvg(['sunshine','moon','daylight','celestialTimes'],time,mini);
-    const [,x,y]=svg.match(/data-lunar-now transform="translate\((\S+) (\S+)\)"/);
-    assert.equal(+x,lunarX(time));
-    assert.equal(+y,curve.at(+x).y);
+    const x=lunarX(time);
+    assertNowGuide(svg,time,x);
+    assert.ok(svg.includes('id="'+id+'-lunar-arc" d="'+curve.path+'"'));
     const below=time<passage.rise || time>passage.set;
-    assert.equal(+y>curve.horizon,below);
-    assert.equal(svg.includes('月亮在地平线下'),below);
-    if (below) {
-      const marker=svg.split('data-lunar-now')[1].split('</g>')[0];
-      assert.match(marker,/data-now-dot><circle [^>]+stroke="#e1ebf5"/);
-      assert.doesNotMatch(marker,/data-moon-phase/);
-      assert.doesNotMatch(svg,/data-moon-leader|data-moon-offset/);
+    assert.equal(curve.at(x).y>curve.horizon,below);
+    assertPeakPhases(svg,curve,mini);
+    if (mini) {
+      assert.match(svg,/<path data-lunar-event="moonrise"/);
+      assert.doesNotMatch(svg,/data-horizon-dot|data-celestial-time/);
     } else {
-      assertMoonAtMarker(svg);
-      assert.match(svg,/data-moon-leader/);
-      assert.match(svg,/data-moon-offset data-radius=/);
+      assert.match(svg,/data-horizon-dot="lunar"/);
+      assert.match(svg,/data-horizon-dot="solar"/);
     }
     assert.ok(svg.includes('url(#'+id+'-lunar-silver)'));
     assert.ok(svg.includes('url(#'+id+'-moon-lit)'));
-    assert.equal((svg.match(/data-moon-phase/g)||[]).length,completeArcs.length);
     assert.equal((svg.match(/data-solar-event/g)||[]).length,2);
     assert.match(svg,/data-lunar-event=/);
     assert.doesNotMatch(svg,/NaN|Infinity|undefined/);
   }
   assert.doesNotMatch(lunarSvg(['sunshine','daylight'],during,mini),/data-lunar-/);
-  assert.doesNotMatch(lunarSvg(['moon','daylight'],during,mini),/data-moon-leader/);
+  assertPeakPhases(lunarSvg(['moon','daylight'],during,mini),curve,mini);
   assert.doesNotMatch(lunarSvg(['moon'],during,mini),/data-solar-|data-moon-phase/);
   assert.match(lunarSvg(['moon'],during,mini),/data-horizon d="M0 /);
   assert.ok(lunarSvg(['moon'],during,mini).includes('data-horizon d="M0 '+curve.horizon+'H'));
@@ -657,22 +692,16 @@ const overview=lunarSvg(['sunshine','moon','daylight'],during,true);
 const mainIds=new Set([...both.matchAll(/ id="([^"]+)"/g)].map(m=>m[1]));
 for (const [,id] of overview.matchAll(/ id="([^"]+)"/g)) assert.ok(!mainIds.has(id),id);
 assert.doesNotMatch(overview,/data-time-tick/);
-// Only the other passages have absolute positions above their arcs.
-for (const [,y,scale] of both.split('data-lunar-now')[0].matchAll(/data-moon-phase transform="translate\(\S+ (\S+)\) scale\(([^)]+)\)/g)) {
-  assert.ok(+y+10*scale-8.3*scale*1.24>0,'phase fits after aspect correction');
-}
 console.log('Continuous lunar arc, horizon crossings, phase margins and layer controls passed');
 
 for (const mini of [false,true]) {
   const plot=lunarSvg(['sunshine','moon','daylight'],during,mini);
-  const sun=Number(plot.match(/data-sun-core r="([^"]+)"/)[1]);
-  const moon=Number(plot.match(/data-moon-offset data-radius="([^"]+)"/)[1]);
-  assert.ok(moon<sun && moon>=.75*sun,'keep the active moon smaller than the sun and legible');
-  for (const [,scale] of plot.matchAll(/data-moon-phase transform="translate\([^)]+\) scale\(([^)]+)\)/g)) {
-    assert.ok(8*scale<sun,'peak phases also stay smaller than the sun');
-  }
-  const afterDark=lunarSvg(['sunshine','moon','daylight'],'2026-12-20T20:00',mini);
-  assert.equal(Number(afterDark.match(/data-sun-core r="([^"]+)"/)[1]),sun);
+  const solar=ctx.solarCurve(allAngles,dayTimes,toX,5,mini);
+  const sunRadius=x=>Number(ctx.solarMarker(solar,x,mini,mini?'mini':'main').match(/data-sun-core r="([^"]+)"/)[1]);
+  const sun=sunRadius(50);
+  assert.equal(sunRadius(15),sun);
+  const moon=8*Number(plot.match(/data-moon-phase transform="translate\([^)]+\) scale\(([^)]+)\)/)[1]);
+  assert.ok(moon<sun && moon>=.75*sun,'Peak phases stay smaller than the sun and legible');
   const gap=sun+moon+(mini?1.5:3);
   for (const dy of [0,3,-3,gap-.01,gap,gap+1,-gap-1]) {
     const dx=ctx.moonMarkerShift(135,dy,sun,moon,100,440,mini);
@@ -698,21 +727,18 @@ for (const time of [during,'2026-12-21T01:30']) {
   const phase=ctx.phaseForPassage(passage,sky,time);
   assert.equal(phase.appearance,sky);
   assert.equal(phase.time,time);
-  assert.ok(live.includes('rotate('+sky.rotation*180/Math.PI+' 10 10)'));
-  assert.ok(live.includes(ctx.lunarDiscPath(sky.illumination.fraction,8,10,10)));
-  assertMoonAtMarker(live);
-  const [,liveX,liveY]=live.match(/data-lunar-now transform="translate\((\S+) (\S+)\)"/);
-  assert.equal(+liveX,lunarX(time));
-  assert.equal(+liveY,arc.at(+liveX).y);
+  const symbol=ctx.moonSymbol(phase.appearance);
+  assert.ok(symbol.includes('rotate('+sky.rotation*180/Math.PI+' 10 10)'));
+  assert.ok(symbol.includes(ctx.lunarDiscPath(sky.illumination.fraction,8,10,10)));
+  // Live sky changes move the guide, while the charts retain each peak's appearance across midnight.
+  assertNowGuide(live,time,lunarX(time));
+  assertPeakPhases(live,arc,false);
   const mini=ctx.compositeSvg(dayHours,336,true,time,0,168,dayTimes,
     new Set(['sunshine','moon','daylight']),periods,allAngles,sky).svg;
-  assert.ok(mini.includes('rotate('+sky.rotation*180/Math.PI+' 10 10)'));
-  assert.ok(mini.includes(ctx.lunarDiscPath(sky.illumination.fraction,8,10,10)));
-  const [,miniX]=mini.match(/data-lunar-now transform="translate\((\S+) /);
-  assert.ok(Math.abs(+miniX/336-lunarX(time)/840)<1e-8);
-  assertMoonAtMarker(mini);
-  assert.ok(!live.includes('moon-shadow'));
-  assert.equal((live.match(/data-moon-phase/g)||[]).length,completeArcs.length);
+  const miniX=t=>lunarX(t)*336/840;
+  assertNowGuide(mini,time,miniX(time));
+  assertPeakPhases(mini,ctx.lunarCurve(allAngles,periods,miniX,2,true),true,336);
+  assert.doesNotMatch(live+mini,/moon-shadow/);
   assert.equal(ctx.phaseForPassage(completeArcs[0],sky,time).time,completeArcs[0].peak);
 }
 const skyHeight=180;
@@ -753,7 +779,7 @@ console.log('Main and overview Sun/Moon tracks use one absolute angular scale ac
 for (const kind of ['solar','lunar']) {
   const top=kind==='solar'?2:44,bottom=kind==='solar'?36:74;
   for (const scale of [.65,1,1.5,2.6,4,7,12]) {
-    for (const y of kind==='solar'?[35,25]:[52,63]) {
+    for (const y of kind==='solar'?[35,24]:[53,64]) {
       for (const sunY of [7,15,25,35,39,44,55,62]) {
         const box={x:90,y:y-7,width:22,height:9};
         const sun={x:100,y:sunY,radius:5.8};

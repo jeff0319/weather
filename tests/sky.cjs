@@ -97,6 +97,16 @@ const heroScene=(sunDegrees,moonDegrees,localNoon)=>({
   solar:heroPassage(sunDegrees*Math.PI/180),lunar:heroPassage(moonDegrees*Math.PI/180),
   peak:localNoon*Math.PI/180,illumination:{fraction:1},
 });
+const sunset = heroScene(0,0,35);
+sunset.solar.samples[0].progress=1;
+for (const [viewport,w] of [[1440,612],[768,612],[640,512],[390,362],[320,292]]) {
+  const left=(viewport-w)/2;
+  const {side,bottom}=ctx.skyCanvasMargins({left,right:left+w},viewport);
+  const sun=ctx.skyLayout(sunset,w,190).find(body=>body.solar);
+  assert.ok(w+side*2<=viewport,'Extra drawing space must not cause horizontal scrolling');
+  assert.ok(sun.center.y+6*sun.radius<190+bottom,'Sunset halo clears the bottom edge');
+  assert.ok(side===left || sun.center.x+6*sun.radius<w+side,'Halo reaches transparency or the viewport edge');
+}
 for (const [width,height] of [[292,210],[320,210],[362,180],[520,180]]) {
   for (const [sun,moon] of [[5,5],[15,15],[30,60],[60,30],[85,89]]) {
     const bodies=ctx.skyLayout(heroScene(sun,moon,35),width,height);
@@ -192,17 +202,18 @@ const iconCache = {
 };
 for (const dpr of [1,1.5,2,3,8]) {
   ctx.window={devicePixelRatio:dpr};
-  for (const size of ['48',undefined,'not-a-number','100000','-1']) {
+  for (const size of ['40','48',undefined,'not-a-number','100000','-1']) {
+    const logicalSize=size==='48' ? 48 : 40;
     const icon={width:96,height:96,dataset:{size},
       get clientWidth(){throw new Error('Icon must not read layout width');},
       getContext(){return iconContext;}};
     for (let i=0;i<200;i++) {
       ctx.drawHourlySunIcon(icon,new Date(),32,118,iconCache);
       ctx.drawHourlyMoonIcon(icon,new Date(),32,118,iconCache);
-      assert.equal(icon.width,Math.round(48*Math.min(dpr,3)));
+      assert.equal(icon.width,Math.round(logicalSize*Math.min(dpr,3)));
       assert.equal(icon.height,icon.width);
       assert.equal(iconPaint.depth,0);
-      assert.ok(iconPaint.arcs.every(r=>r<24),'Every compact glow must fit inside the fixed canvas');
+      assert.ok(iconPaint.arcs.every(r=>r<logicalSize/2),'Every compact glow must fit inside the fixed canvas');
       assert.ok(iconPaint.stops.every(at=>at>=0 && at<=1));
       iconPaint.arcs.length=iconPaint.stops.length=0;
     }

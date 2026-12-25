@@ -2236,6 +2236,19 @@ function renderComposite(forecast,location=forecast){
   let detailsOpen = false;
   let touchGesture = null;
   let pinch = null;
+  let refreshPending = false;
+  // Replacing the SVG mid-touch can detach the original touch target. Coalesce
+  // minute ticks and resizes, then draw the latest state once the gesture ends.
+  function refreshChart() {
+    if (touchGesture || pinch) {
+      refreshPending = true;
+      return;
+    }
+    refreshPending = false;
+    currentMarker = markerPosition();
+    renderedLayout = '';
+    draw();
+  }
   function pinchGeometry(touches) {
     const [a,b] = touches;
     const rect = scroll.getBoundingClientRect();
@@ -2575,6 +2588,8 @@ function renderComposite(forecast,location=forecast){
     }
   }, { passive: false });
   scroll.addEventListener('touchstart', e => {
+    // A fresh single touch also recovers from a missed end/cancel event.
+    if (e.touches.length === 1 && (touchGesture || pinch)) endChartTouch();
     if (e.touches.length === 2) {
       const {distance,fraction} = pinchGeometry(e.touches);
       pinch = {distance:Math.max(1,distance), span, hour:position+fraction*span,
@@ -2616,14 +2631,16 @@ function renderComposite(forecast,location=forecast){
     if (!touchGesture.axis && Math.max(dx,dy) > 4) {
       touchGesture.axis = dx >= dy ? 'x' : 'y';
     }
-    if (detailsOpen) {
-      // Lock horizontal panning while scrubbing hours on touch devices so the
-      // browser never hands the gesture off to native horizontal scroll.
-      if (touchGesture.axis !== 'y') {
-        if (e.cancelable) e.preventDefault();
-        if (scroll.scrollLeft !== touchGesture.lockLeft) scroll.scrollLeft = touchGesture.lockLeft;
-        if (touchGesture.axis === 'x') inspect(finger);
-      }
+    if (!detailsOpen) return;
+    // A diagonal start can become a deliberate scrub. Once horizontal, keep
+    // tracking through direction reversals until the finger is lifted.
+    if (touchGesture.axis === 'y' && dx >= 8 && dx > dy * 1.4) {
+      touchGesture.axis = 'x';
+    }
+    if (touchGesture.axis !== 'y') {
+      if (e.cancelable) e.preventDefault();
+      if (scroll.scrollLeft !== touchGesture.lockLeft) scroll.scrollLeft = touchGesture.lockLeft;
+      if (touchGesture.axis === 'x') inspect(finger);
     }
   }, {passive:false});
   scroll.addEventListener('touchend', e => {
@@ -2632,7 +2649,7 @@ function renderComposite(forecast,location=forecast){
       return;
     }
     const tap = touchGesture && !touchGesture.axis && !e.touches.length;
-    touchGesture = null;
+    endChartTouch();
     if (!tap) return;
     if (e.cancelable) e.preventDefault();
     toggleHour(e.changedTouches[0],true);
@@ -2646,7 +2663,16 @@ function renderComposite(forecast,location=forecast){
     const left = Math.min(n-count,Math.round(start));
     setWindow(left,left+count);
   }
-  scroll.addEventListener('touchcancel', () => {touchGesture = null; finishPinch();});
+  function endChartTouch() {
+    touchGesture = null;
+    if (inspectFrame) {
+      cancelAnimationFrame(inspectFrame);
+      flushInspect();
+    }
+    if (pinch) finishPinch();
+    else if (refreshPending) refreshChart();
+  }
+  scroll.addEventListener('touchcancel', endChartTouch);
   scroll.addEventListener('click', e => {
     if (suppressClick) { suppressClick = false; return; }
     if (e.pointerType === 'touch' || e.sourceCapabilities?.firesTouchEvents) return;
@@ -2655,11 +2681,11 @@ function renderComposite(forecast,location=forecast){
   root._hourCardEvents?.abort();
   root._hourCardEvents = new AbortController();
   const {signal} = root._hourCardEvents;
-  celestialCanvas.addEventListener('skychange',()=>{
-    currentMarker=markerPosition();
-    renderedLayout='';
-    draw();
-  },{signal});
+  celestialCanvas.addEventListener('skychange', refreshChart, {signal});
+  window.addEventListener('blur', endChartTouch, {signal});
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) endChartTouch();
+  }, {signal});
   const reposition = () => positionHourCard();
   for (const target of [window,window.visualViewport]) {
     target?.addEventListener('resize',reposition,{signal,passive:true});
@@ -2696,7 +2722,8 @@ function renderComposite(forecast,location=forecast){
     root.querySelectorAll('[data-hours]').forEach(button => {
       button.setAttribute('aria-pressed', String(Number(button.dataset.hours) === span));
     });
-    draw(false);
+    if (refreshPending) refreshChart();
+    else draw(false);
   }
   root.querySelectorAll('[data-zoom]').forEach(button => button.onclick = () => {
     const next = Math.min(n, Math.max(Math.min(12,n), Math.round(span * (button.dataset.zoom === 'in' ? 0.5 : 2))));
@@ -2804,7 +2831,12 @@ function renderComposite(forecast,location=forecast){
     renderedLayout = '';
     draw();
   });
-  root._compositeObserver?.disconnect();root._compositeObserver=new ResizeObserver(()=>draw());root._compositeObserver.observe(scroll);
+  root._compositeObserver?.disconnect();
+  root._compositeObserver = new ResizeObserver(() => {
+    if (touchGesture || pinch) refreshPending = true;
+    else draw();
+  });
+  root._compositeObserver.observe(scroll);
   position = Math.max(0, Math.min(n - span, currentMarker - span / 3));
   if (scroll.clientWidth) draw();
   document.fonts?.ready.then(() => {

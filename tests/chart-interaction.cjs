@@ -10,25 +10,18 @@ function section(source, start, end) {
 }
 const touch=(x,y)=>({identifier:1,clientX:x,clientY:y});
 
-// Header stays one fixed-height grid row: weather / precipitation / time.
+// The current header keeps weather and wind beside the selected time.
 const header=section(composite,'  hourCard.innerHTML =','    <div class="composite-hour-celestial"');
-assert.ok(!header.includes('composite-hour-context'),'No full-width precipitation row');
-const readingAt=header.indexOf('composite-hour-hero');
-const precipAt=header.indexOf('data-h="precipWrap"');
-const timeAt=header.indexOf('composite-hour-time');
-assert.ok(readingAt<precipAt && precipAt<timeAt,'Precipitation stays between weather and time');
-assert.ok(header.indexOf('hour-precip-prob')<header.indexOf('hour-precip-amounts'));
 const css=fs.readFileSync('public/style.css','utf8');
-assert.match(section(css,'.composite-hour-head {','.composite-hour-reading {'),/grid-template-rows: 44px;/);
-assert.match(section(css,'.composite-hour-precip-inline {','.composite-hour-precip-inline .hour-precip-prob'),/flex-direction: column;/);
-assert.ok(!css.includes('.composite-hour-context'),'No obsolete full-width context styling');
-assert.match(section(css,'.composite-hour-reading {','.composite-hour-hero {'),/flex-direction: column;/);
-assert.ok(!section(css,'.composite-hour-hero {','.composite-hour-precip-inline {').includes('flex-direction: column'),'Weather stays beside the temperature');
+assert.match(header,/composite-hour-hero[\s\S]+data-h="temp"[\s\S]+data-h="wind"[\s\S]+composite-hour-time/);
+assert.match(section(css,'.composite-hour-head {','.composite-hour-hero {'),/grid-template-rows: 42px;/);
+assert.match(section(composite,'    <div class="composite-hour-grid">','  const hRefs ='),/data-h="precipProb"/);
+assert.match(css,/\.composite-scroll\.is-inspecting svg\s*\{[^}]*pointer-events: none/);
 const glass=section(css,'.composite .composite-hour-card {','.composite-hour-card[data-side=above]');
-assert.match(glass,/width: min\(352px, calc\(100vw - 24px\)\);/);
-assert.match(glass,/-webkit-backdrop-filter: blur\(12px\)/);
-assert.match(glass,/(?<!-)backdrop-filter: blur\(12px\)/);
-console.log('Compact one-row header, central precipitation stack, side-by-side weather and frosted glass passed');
+assert.match(glass,/width: min\(312px, calc\(100vw - 24px\)\);/);
+assert.match(glass,/-webkit-backdrop-filter: blur\(10px\)/);
+assert.match(glass,/(?<!-)backdrop-filter: blur\(10px\)/);
+console.log('Current hour card header, precipitation grid and stable touch target passed');
 
 // Current composite hour inspection, not the retired app.js popup.
 const frames=new Map(), shown=[];
@@ -57,17 +50,19 @@ console.log('Current hour inspection: hover, open, latest-frame coalescing and c
 
 // Native horizontal panning must remain locked throughout touch inspection.
 const plotEvents={}, picker={open:true}, scrubbed=[];
-let prevented=0;
+let prevented=0, redraws=0;
 const plot=vm.createContext({
   root:{querySelector:()=>picker},
   scroll:{scrollLeft:35,scrollWidth:1000,clientWidth:350,
     classList:{add(){},remove(){}},getBoundingClientRect:()=>({left:0,width:350}),
     addEventListener:(name,fn)=>{plotEvents[name]=fn;},setPointerCapture(){}},
-  detailsOpen:false,touchGesture:null,pinch:null,touchHint:{},
+  detailsOpen:false,touchGesture:null,pinch:null,touchHint:{},inspectFrame:0,
+  markerPosition:()=>42,draw(){redraws++;},
   clearCursor(){plot.detailsOpen=false;},
   inspect(point){if(plot.detailsOpen)scrubbed.push([point.clientX,picker.open]);},
   setTimeout(fn){fn();},
 });
+vm.runInContext(section(composite,'  let refreshPending =','  function pinchGeometry('),plot);
 vm.runInContext(section(composite,'  const layerPicker =','  root._hourCardEvents?.abort()'),plot);
 const event=(x,y)=>({touches:[touch(x,y)],cancelable:true,preventDefault(){prevented++;}});
 function tapPlot(x){const finger=touch(x,100);plotEvents.touchstart(event(x,100));plotEvents.touchend({touches:[],changedTouches:[finger],cancelable:true,preventDefault(){}});}
@@ -90,7 +85,23 @@ plotEvents.touchend({touches:[]});
 assert.equal(plot.detailsOpen,true,'Ending a scrub keeps details open');
 plotEvents.touchstart(event(100,100));plotEvents.touchmove(event(100,145));
 assert.equal(prevented,120,'Vertical movement is not intercepted');
+plot.refreshChart();
+plot.refreshChart();
+assert.equal(redraws,0,'Minute ticks must not replace the active touch target');
+plotEvents.touchmove(event(210,145));
+assert.deepEqual(scrubbed.at(-1),[210,false],'Horizontal intent recovers after a vertical start');
+plotEvents.touchmove(event(90,145));
+assert.deepEqual(scrubbed.at(-1),[90,false],'A reverse scrub stays horizontal');
+plotEvents.touchend({touches:[]});
+assert.equal(redraws,1,'Pending ticks coalesce on release');
+plotEvents.touchstart(event(110,100));
+plot.refreshChart();
 plotEvents.touchcancel();
+assert.equal(redraws,2,'Cancellation releases pending updates');
+plotEvents.touchstart(event(120,100));
+plotEvents.touchmove(event(190,101));
+assert.deepEqual(scrubbed.at(-1),[190,false],'Scrub again without reopening after cancellation');
+plotEvents.touchend({touches:[]});
 tapPlot(85);
 assert.equal(plot.detailsOpen,false);
 picker.open=true;plotEvents.click({pointerType:'mouse',clientX:140});
@@ -120,7 +131,7 @@ console.log('Keyboard hourly bounds, input exclusion and Escape close passed');
 
 // Moving the guide must not access or dirty the weather SVG.
 const guide=vm.createContext({cursor:{style:{setProperty(){}},hidden:true},scroll:{scrollLeft:115.25,clientWidth:360},mainChart:{step:5.125},selectedHour:null});
-vm.runInContext(section(composite,'  function paintCursor()','  function fitTimelineEdges()'),guide);
+vm.runInContext(section(composite,'  function paintCursor()','  function fitTimelineEdges('),guide);
 for(let i=23;i<90;i++){
   guide.selectedHour=i;guide.paintCursor();
   assert.equal(guide.cursor.hidden,false);
@@ -173,7 +184,7 @@ console.log('Overview mouse drags suppress text selection and retain handle focu
 
 async function checkAirNotice(){
   const notice={classList:{toggle(){}}};let timer;
-  const app=vm.createContext({requestId:0,URLSearchParams,$:id=>id==='status'?notice:{hidden:true,classList:{add(){},remove(){}}},recordRecentPlace(){},render(){},renderAir(){},scrollToNow(){},clearTimeout(){},setTimeout(fn,delay){timer={fn,delay};},async api(url){if(url.startsWith('/api/air?'))throw Error('unavailable');return {hourly:{time:['2026-12-20T10:00']},daily:{time:['2026-12-20']}};}});
+  const app=vm.createContext({requestId:0,data:null,URLSearchParams,$:id=>id==='status'?notice:{hidden:true,classList:{add(){},remove(){}}},recordRecentPlace(){},render(){},renderAir(){},scrollToNow(){},clearTimeout(){},setTimeout(fn,delay){timer={fn,delay};},async api(url){if(url.startsWith('/api/air?'))throw Error('unavailable');return {hourly:{time:['2026-12-20T10:00']},daily:{time:['2026-12-20']}};}});
   vm.runInContext(section(appSource,'const statusTimers','async function api(')+section(appSource,'function mergeAir(',"$('search').addEventListener"),app);
   await app.load({latitude:32,longitude:118});
   assert.equal(notice.textContent,'空气质量暂时不可用');assert.equal(timer.delay,3000);timer.fn();assert.equal(notice.textContent,'');

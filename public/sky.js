@@ -209,6 +209,14 @@ function skyLayout(astronomy, width, height, clarity = 1, visibility = 24000, su
   return bodies;
 }
 
+// A sunset halo reaches six disc radii. Keep its extra drawing area outside
+// the track coordinates, and stop at the viewport on narrow screens.
+function skyCanvasMargins({left, right}, viewportWidth) {
+  const margin = 80;
+  const side = Math.max(0, Math.floor(Math.min(margin, left, viewportWidth - right)));
+  return {side, bottom:margin};
+}
+
 function drawSkyTrack(ctx, passage, width, height, top, day) {
   const { samples, index } = passage;
   if (samples.length < 2) return;
@@ -802,6 +810,7 @@ function updateSky(current, location, forecast) {
   canvas.stop?.();
   const ctx = canvas.getContext('2d');
   const celestialCanvas = document.getElementById('celestial-sky');
+  const celestialFrame = celestialCanvas.parentElement;
   const celestialContext = celestialCanvas.getContext('2d');
   if (!ctx || !celestialContext) return;
   const themeMeta = document.querySelector('meta[name="theme-color"]');
@@ -843,18 +852,26 @@ function updateSky(current, location, forecast) {
   let astronomy, astronomyMinute, twilight, twilightLayer, palette, waitingForMap = false;
   let dawn, sunProgress;
   let celestialWidth = 0, celestialHeight = 0, celestialScale = 0;
+  let sideMargin = 0;
 
   function resizeCelestial() {
-    const w = celestialCanvas.clientWidth, h = celestialCanvas.clientHeight;
+    const w = celestialFrame.clientWidth, h = celestialFrame.clientHeight;
     if (!w || !h) return;
+    const {side, bottom} = skyCanvasMargins(celestialFrame.getBoundingClientRect(), document.documentElement.clientWidth);
     const scale = Math.min(devicePixelRatio, 3);
-    if (w !== celestialWidth || h !== celestialHeight || scale !== celestialScale) {
+    if (w !== celestialWidth || h !== celestialHeight || side !== sideMargin || scale !== celestialScale) {
       celestialWidth = w;
       celestialHeight = h;
       celestialScale = scale;
-      celestialCanvas.width = Math.round(w * scale);
-      celestialCanvas.height = Math.round(h * scale);
-      celestialContext.setTransform(scale, 0, 0, scale, 0, 0);
+      sideMargin = side;
+      const canvasWidth = w + 2 * side, canvasHeight = h + bottom;
+      celestialCanvas.style.setProperty('--halo-margin', bottom + 'px');
+      celestialCanvas.style.left = -side + 'px';
+      celestialCanvas.style.width = canvasWidth + 'px';
+      celestialCanvas.style.height = canvasHeight + 'px';
+      celestialCanvas.width = Math.round(canvasWidth * scale);
+      celestialCanvas.height = Math.round(canvasHeight * scale);
+      celestialContext.setTransform(scale, 0, 0, scale, side * scale, 0);
     }
     if (astronomy) drawSunAndMoon(astronomy);
   }
@@ -937,7 +954,7 @@ function updateSky(current, location, forecast) {
   function drawSunAndMoon(astronomy) {
     const ctx = celestialContext, width = celestialWidth, height = celestialHeight;
     if (!width || !height) return;
-    ctx.clearRect(0, 0, width, height);
+    ctx.clearRect(-sideMargin, 0, celestialCanvas.width / celestialScale, celestialCanvas.height / celestialScale);
     const bodies = skyLayout(astronomy, width, height, clarity, visibility, sunlight);
     twilightLayer = twilight > .015 && canvas.clientWidth
       ? twilightSky(dawn, high, sunProgress, width, canvas.clientWidth) : null;
@@ -1059,7 +1076,7 @@ function updateSky(current, location, forecast) {
     resizeCelestial();
     if (staticSky()) paint(1000);
   });
-  heroObserver.observe(celestialCanvas);
+  heroObserver.observe(celestialFrame);
   window.addEventListener('resize', resizeSky);
   window.addEventListener('scroll', updateScrollThrottle, { passive: true });
   document.addEventListener('visibilitychange', updatePlayback);
