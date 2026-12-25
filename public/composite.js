@@ -1163,23 +1163,30 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     const x = tx(nowIndex + fraction);
     const y = air?.at(nowIndex,fraction);
     const marker = `M${x} 0V${base+3}`;
+    const lineGradId = `${id}-now-line`;
+    s += `<defs><linearGradient id="${lineGradId}" x1="0" y1="0" x2="0" y2="${base+3}" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#c8f7f2" stop-opacity="${mini ? .28 : .42}"/>
+      <stop offset=".12" stop-color="#d8fbf7" stop-opacity="${mini ? .86 : .92}"/>
+      <stop offset=".84" stop-color="#c8f7f2" stop-opacity="${mini ? .76 : .82}"/>
+      <stop offset="1" stop-color="#c8f7f2" stop-opacity=".12"/>
+    </linearGradient></defs>`;
+    s += `<g data-now-guide><title>现在 ${nowTime.slice(11,16)}</title>`;
     if (!mini) {
-      s += `<defs><linearGradient id="${id}-now-veil" x1="${x-14}" y1="0" x2="${x+14}" y2="0" gradientUnits="userSpaceOnUse">
-        <stop stop-color="#8cf5ee" stop-opacity="0"/><stop offset=".5" stop-color="#8cf5ee" stop-opacity=".13"/><stop offset="1" stop-color="#8cf5ee" stop-opacity="0"/>
-      </linearGradient></defs>
-      <rect x="${x-14}" y="0" width="28" height="${base+3}" fill="url(#${id}-now-veil)"/>
-      <path d="${marker}" stroke="#8cf5ee" stroke-width="4.5" stroke-opacity=".15"/>`;
+      s += `<path d="${marker}" stroke="#081a2c" stroke-width="2.4" stroke-opacity=".28"/>`;
     }
-    s += `<g><title>现在 ${nowTime.slice(11,16)}</title>
-      <path d="${marker}" stroke="#c2fffb" stroke-width="${mini ? .95 : 1.35}" stroke-opacity="${mini ? .86 : .94}"/>`;
-    if (!mini) s += `<path data-now-pointer d="M${x-5} 0h10l-5 7Z" fill="#94fff4"/>`;
+    s += `<path d="${marker}" stroke="url(#${lineGradId})" stroke-width="${mini ? .9 : 1.05}" stroke-dasharray="${mini ? 'none' : '3 2.5'}"/>`;
+    if (!mini) {
+      s += `<g data-now-cap transform="translate(${x} 3.5)"><g data-now-anchor>
+        <circle r="4.8" fill="#a8f5ec" opacity=".18"/>
+        <circle r="2.2" fill="#e6fffc" stroke="#5ad8ce" stroke-width="1"/>
+      </g></g>`;
+    }
     s += '</g>';
     if (Number.isFinite(y) && y>=top && y<=temperatureBottom) {
       nowPoint = {x,y};
       s += `<g transform="translate(${x} ${y})"><g data-now-dot>
-        <circle r="${mini?4.5:10.5}" fill="#8bf7ef" opacity=".18"/>
-        <circle r="${mini?3:6.2}" fill="#8bf7ef" opacity=".28"/>
-        <circle r="${mini?2.1:3.9}" fill="#f5ffff" stroke="#45d8d2" stroke-width="${mini ? .9 : 1.7}"/>
+        <circle r="${mini?3.6:6.8}" fill="#9ef6ee" opacity=".2"/>
+        <circle r="${mini?1.9:3.2}" fill="#f6ffff" stroke="#4ed8d0" stroke-width="${mini ? .85 : 1.45}"/>
       </g></g>`;
     }
   }
@@ -1757,7 +1764,7 @@ function fitChartOverlays(container) {
   for (const moon of container.querySelectorAll('[data-moon-disc]')) {
     moon.setAttribute('transform',`translate(10 10) scale(${yScale/scale} ${yScale}) translate(-10 -10)`);
   }
-  for (const dot of container.querySelectorAll('[data-now-dot]')) {
+  for (const dot of container.querySelectorAll('[data-now-dot], [data-now-anchor]')) {
     dot.setAttribute('transform',`scale(1 ${scale})`);
   }
   // Keep exact event times; alter only the baseline inside fixed lanes.

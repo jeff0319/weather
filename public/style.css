@@ -414,8 +414,8 @@ main > .toolbar {
 .hero .city-title {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
+  align-items: center;
+  gap: 5px 9px;
   min-height: 36px;
   padding-right: calc(var(--location-controls-width) + 10px);
 }
@@ -445,24 +445,27 @@ main > .toolbar {
 
 .hero .city-title #today-range {
   display: inline-flex;
-  align-items: baseline;
-  align-self: baseline;
+  align-items: center;
+  align-self: center;
   gap: 5px;
-  transform: translateY(-2px);
-  padding: 2px 8px;
+  min-height: 24px;
+  padding: 2px 10px 2px 8px;
   border-radius: 999px;
   background: #1434523d;
   border: 1px solid #ebf5ff22;
   box-shadow: inset 0 1px #ffffff12;
-  font-size: 13px;
-  line-height: 1.35;
+  font-size: 12px;
+  line-height: 1;
   white-space: nowrap;
 }
 
 #today-icon {
-  font-size: 17px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  font-size: 16px;
   line-height: 1;
-  align-self: center;
 }
 
 #today-icon:empty {
@@ -471,19 +474,26 @@ main > .toolbar {
 
 #today-icon svg {
   display: block;
-  width: 1.12em;
-  height: 1.12em;
+  width: 1.08em;
+  height: 1.08em;
 }
 
 #today-range small {
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 11.5px;
+  line-height: 1;
   color: var(--secondary);
 }
 
 #today-range strong {
+  display: inline-flex;
+  align-items: center;
   font-size: 12px;
+  line-height: 1;
   color: var(--primary);
   font-weight: 550;
+  margin-left: 1px;
 }
 
 .hero .hero-location {
@@ -2173,8 +2183,30 @@ main > .toolbar {
 }
 
 .week-day[data-today] summary {
-  border-radius: 9px;
-  background: linear-gradient(90deg, #aceeda14, transparent);
+  position: relative;
+}
+
+.week-day[data-today] summary::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  top: 50%;
+  width: 2.5px;
+  height: 16px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: var(--mint);
+  box-shadow: 0 0 6px #bef1df66;
+  pointer-events: none;
+}
+
+.week-day[data-today] summary time {
+  color: var(--mint);
+  font-weight: 600;
+}
+
+.week-day[data-today] summary time small {
+  color: color-mix(in srgb, var(--mint) 72%, var(--caption));
 }
 
 .week-day summary .weekend-date,
