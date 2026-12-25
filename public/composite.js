@@ -1477,6 +1477,108 @@ function dailyTwilightSummary(h, daily, index) {
   return items;
 }
 
+// Balanced daily weather_code aggregation from 24h hourly data:
+// 1) High-impact weather (thunderstorm, freezing precip, moderate/heavy rain, significant snow) always surfaces.
+// 2) Light precipitation requires a meaningful daily threshold (sum >= 0.5mm, max >= 0.4mm/h, or >= 3 wet hours)
+//    so a single 0.1mm overnight drizzle hour does not label a mostly clear day as drizzle.
+// 3) Otherwise, daytime dominant sky condition (daytime fog >= 2h, else daytime mean cloud cover).
+function aggregateDailyWeatherCode(h, daily, index) {
+  const fallback = daily?.weather_code?.[index];
+  const day = daily?.time?.[index];
+  if (!h?.time?.length || !day) return fallback;
+  const ids = [];
+  for (let i = 0; i < h.time.length; i++) {
+    if (h.time[i]?.startsWith(day)) ids.push(i);
+  }
+  if (ids.length < 6) return fallback;
+
+  const isFreezing = c => c === 56 || c === 57 || c === 66 || c === 67;
+  const isHeavyRain = c => c === 63 || c === 65 || c === 81 || c === 82;
+  const isSnowCode = c => (c >= 71 && c <= 77) || c === 85 || c === 86;
+  const isLiquidPrecipCode = c => (c >= 51 && c <= 55) || c === 61 || c === 80 || isHeavyRain(c);
+
+  let thunderCode = null;
+  let freezingCode = null;
+  let heavyRainCode = null;
+  let snowSum = 0, snowHours = 0, maxSnowHour = -1, snowCode = null;
+  let precipSum = 0, maxHourlyPrecip = 0, wetHours = 0;
+  let peakWetPrecip = -1, peakWetCode = null;
+
+  for (const i of ids) {
+    const code = h.weather_code?.[i];
+    const precip = Number.isFinite(h.precipitation?.[i]) ? Math.max(0, h.precipitation[i]) : 0;
+    const snow = Number.isFinite(h.snowfall?.[i]) ? Math.max(0, h.snowfall[i]) : 0;
+
+    if (Number.isFinite(code)) {
+      if (code >= 95) thunderCode = thunderCode === null ? code : Math.max(thunderCode, code);
+      if (isFreezing(code)) freezingCode = freezingCode === null ? code : Math.max(freezingCode, code);
+      if (isHeavyRain(code) || (isLiquidPrecipCode(code) && precip >= 2.5)) {
+        const candidate = isHeavyRain(code) ? code : 63;
+        heavyRainCode = heavyRainCode === null ? candidate : Math.max(heavyRainCode, candidate);
+      }
+      if (isSnowCode(code)) {
+        snowSum += snow;
+        snowHours += 1;
+        if (snow > maxSnowHour || (snow === maxSnowHour && (snowCode === null || code > snowCode))) {
+          maxSnowHour = snow;
+          snowCode = code;
+        }
+      }
+      if (isLiquidPrecipCode(code) && precip > 0) {
+        precipSum += precip;
+        if (precip > maxHourlyPrecip) maxHourlyPrecip = precip;
+        if (precip >= 0.1) wetHours += 1;
+        if (precip > peakWetPrecip || (precip === peakWetPrecip && (peakWetCode === null || code > peakWetCode))) {
+          peakWetPrecip = precip;
+          peakWetCode = code;
+        }
+      }
+    }
+  }
+
+  // Layer 1: high-impact weather
+  if (thunderCode !== null) return thunderCode;
+  if (freezingCode !== null) return freezingCode;
+  if (heavyRainCode !== null) return heavyRainCode;
+  if (snowCode !== null && (snowSum >= 0.2 || snowHours >= 2)) return snowCode;
+
+  // Layer 2: meaningful light/moderate precipitation (balanced thresholds)
+  if (peakWetCode !== null && (precipSum >= 0.5 || maxHourlyPrecip >= 0.4 || wetHours >= 3)) {
+    return peakWetCode;
+  }
+
+  // Layer 3: daytime dominant sky condition
+  let daytime = ids.filter(i => h.is_day?.[i] === 1);
+  if (!daytime.length) {
+    daytime = ids.filter(i => {
+      const hh = Number(h.time[i].slice(11, 13));
+      return hh >= 7 && hh < 19;
+    });
+  }
+  const skyIds = daytime.length ? daytime : ids;
+
+  let fogHours = 0, fogCode = null;
+  let cloudSum = 0, cloudCount = 0;
+  for (const i of skyIds) {
+    const code = h.weather_code?.[i];
+    if (code === 45 || code === 48) {
+      fogHours += 1;
+      fogCode = fogCode === null ? code : Math.max(fogCode, code);
+    }
+    const cloud = h.cloud_cover?.[i];
+    if (Number.isFinite(cloud)) {
+      cloudSum += cloud;
+      cloudCount += 1;
+    }
+  }
+  if (fogHours >= 2) return fogCode;
+  if (cloudCount > 0) {
+    const avgCloud = cloudSum / cloudCount;
+    return avgCloud < 25 ? 0 : avgCloud <= 75 ? 2 : 3;
+  }
+  return fallback;
+}
+
 function renderWeekList(list, forecast, today, lineObserver, onJump) {
   const h = forecast.hourly, daily = forecast.daily;
   const {metrics,format,valueAt} = hourMetrics(h);
@@ -1489,8 +1591,9 @@ function renderWeekList(list, forecast, today, lineObserver, onJump) {
   const days = daily.time.flatMap((day,i) => day < today ? [] : [{day,i}]);
   list.innerHTML = `<div class="hourly-timeline-controls week-metric">${metricPicker(metrics,'未来七天指标')}</div>` +
     days.map(({day,i}) => {
-      const [, condition] = weather(daily.weather_code[i]);
-      const icon = weatherGlyph(daily.weather_code[i],true,'week-'+i);
+      const dayCode = aggregateDailyWeatherCode(h, daily, i);
+      const [, condition] = weather(dayCode);
+      const icon = weatherGlyph(dayCode,true,'week-'+i);
       const weekday = shortWeekday(day);
       const weekend = weekday === '六' || weekday === '日';
       const twilights = dailyTwilightSummary(h, daily, i);

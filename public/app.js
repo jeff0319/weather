@@ -459,7 +459,9 @@ function render() {
   const low = d.temperature_2m_min?.[today], high = d.temperature_2m_max?.[today];
   const hasRange = Number.isFinite(low) && Number.isFinite(high);
   $('today-range').hidden = !hasRange;
-  const dailyCondition = d.weather_code?.[today];
+  const dailyCondition = typeof aggregateDailyWeatherCode === 'function'
+    ? aggregateDailyWeatherCode(data.hourly, d, today)
+    : d.weather_code?.[today];
   $('today-icon').innerHTML = weatherGlyph(dailyCondition, true, 'daily');
   $('today-condition').textContent = Number.isFinite(dailyCondition) ? `今日 ${weather(dailyCondition)[1]}` : '今日';
   $('today-range-value').textContent = hasRange ? `${num(low)}–${num(high)}°C` : '';
