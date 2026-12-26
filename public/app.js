@@ -572,10 +572,6 @@ function render(view = null) {
   };
   s2.append(windBtn);
   feelsEl.replaceChildren(s1, s2);
-  const yesterday = yesterdayComparison(c, data.hourly);
-  $('yesterday').hidden = !yesterday;
-  $('yesterday').textContent = yesterday?.text || '';
-  $('yesterday').title = yesterday?.title || '';
 
   const hour = Math.max(0, (nextHour < 0 ? data.hourly.time.length : nextHour) - 1);
   const pressure = c.pressure_msl ?? data.hourly.pressure_msl?.[hour];

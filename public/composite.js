@@ -1375,11 +1375,11 @@ function updateHourlyValues(rows, values, key, format, count, domain = values.sl
   return `${format(minimum,key).split(' ')[0]} – ${format(maximum,key)}`;
 }
 
-function metricPicker(metrics,name) {
-  return `<div class="metric-control">指标<details class="metric-picker">
+function metricPicker(metrics,name,caption='指标') {
+  return `<div class="metric-control"><span>${caption}</span><details class="metric-picker">
     <summary aria-label="${name}"></summary>
-    <div class="metric-options" role="group" aria-label="${name}">${Object.entries(metrics).map(([key,[label]])=>
-      `<button type="button" data-value="${key}">${label}</button>`).join('')}</div>
+    <div class="metric-options" role="group" aria-label="${name}">${Object.entries(metrics).map(([key,metric])=>
+      `<button type="button" data-value="${key}">${Array.isArray(metric) ? metric[0] : metric}</button>`).join('')}</div>
   </details></div>`;
 }
 

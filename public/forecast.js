@@ -309,10 +309,12 @@ function mountForecastTools(root,forecast,location,now,onChange) {
   range.after(bar);
   const state={picker,readModels,series:null,brief:'',paint:()=>{}};
   if (!settings.enabled) return state;
-  bar.innerHTML=`<div class="compare-controls"><strong>多模型</strong>
-    <select aria-label="主图对比指标">${Object.entries(comparisonFields).map(([key,label])=>
-      `<option value="${key}" ${settings.metric===key?'selected':''}>${label}</option>`).join('')}</select>
-    <button type="button" data-lines>分线</button><button type="button" data-exit>退出对比</button></div>
+  bar.innerHTML=`<div class="compare-controls">
+    ${metricPicker(comparisonFields,'主图对比指标','多模型')}
+    <button type="button" data-lines>分线</button>
+    <button type="button" data-exit>
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg>退出对比
+    </button></div>
     <div class="compare-legend"></div><div class="compare-status" role="status"></div>`;
   const lineBtn=bar.querySelector('[data-lines]');
   const info=bar.querySelector('.compare-status');
@@ -346,7 +348,7 @@ function mountForecastTools(root,forecast,location,now,onChange) {
     onChange();
   }
   state.paint=paint;
-  bar.querySelector('select').onchange=e=>{settings.metric=e.target.value;update()};
+  bindMetricPicker(bar,settings.metric,value=>{settings.metric=value;update()});
   lineBtn.onclick=()=>{
     settings.lines=!settings.lines;
     if (!settings.lines&&!settings.band) settings.mean=true;

@@ -8,13 +8,6 @@ const ctx = vm.createContext({
 });
 for (const file of ['sky', 'atmosphere', 'composite', 'insights', 'models']) vm.runInContext(read(file), ctx);
 
-const current = { time: '2027-01-01T00:30', temperature_2m: 10 };
-const yesterday = { time: ['2026-12-31T00:00','2026-12-31T01:00'], temperature_2m: [5, 7] };
-assert.match(ctx.yesterdayComparison(current, yesterday).text, /高 4.0°/);
-assert.match(ctx.yesterdayComparison({...current, temperature_2m: 6}, yesterday).text, /相近/);
-assert.equal(ctx.yesterdayComparison(current, {...yesterday, temperature_2m:[5,null]}), null);
-assert.equal(ctx.yesterdayComparison(current, {...yesterday, time:[]}), null);
-
 function timeline(rain, options = {}) {
   const values = [0, ...rain];
   const zero = values.map(() => 0);
@@ -25,7 +18,7 @@ function timeline(rain, options = {}) {
   };
 }
 function brief(h, overrides = {}) {
-  return ctx.weatherBrief(h, 0, {...current, time:'2026-12-31T22:30', ...overrides}, ctx.precipitationHours(h,0));
+  return ctx.weatherBrief(h, 0, {temperature_2m:10, time:'2026-12-31T22:30', ...overrides}, ctx.precipitationHours(h,0));
 }
 const night = timeline([0,2,1,0,0,0]);
 assert.match(brief(night), /23:00 起有雨，预计明天 01:00 前后结束。6 小时累计降水 3.0 mm/);
@@ -70,4 +63,4 @@ assert.match(ctx.modelSpread(rows,2,'temperature_2m_max'),/暂无数据/);
 assert.match(ctx.modelSpread(rows,0,'precipitation_sum'),/无降水/);
 assert.match(ctx.modelTable(rows,0),/36.0/);
 assert.doesNotMatch(ctx.modelChart(rows,dates,0,'temperature_2m_min'),/NaN|Infinity|undefined/);
-console.log('Yesterday, cross-midnight rain, missing values, gusts and model comparison passed');
+console.log('Cross-midnight rain, missing values, gusts and model comparison passed');

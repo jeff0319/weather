@@ -1,27 +1,3 @@
-// Local forecast timestamps are wall clocks. Compare the same local minute
-// yesterday even if the browser is in a different time zone.
-function yesterdayComparison(current, h) {
-  if (!Number.isFinite(current.temperature_2m)) return null;
-  const previous = Date.parse(current.time + 'Z') - 86400000;
-  if (!Number.isFinite(previous)) return null;
-  const stamp = new Date(previous).toISOString().slice(0, 16);
-  const i = h.time.indexOf(stamp.slice(0, 13) + ':00');
-  if (i < 0) return null;
-  const a = h.temperature_2m?.[i], b = h.temperature_2m?.[i + 1];
-  const minute = Number(stamp.slice(14));
-  let value = a;
-  if (!Number.isFinite(a)) return null;
-  if (minute) {
-    if (!Number.isFinite(b) || Date.parse(h.time[i + 1] + 'Z') - Date.parse(h.time[i] + 'Z') !== 3600000) return null;
-    value += (b - a) * minute / 60;
-  }
-  const diff = current.temperature_2m - value;
-  return {
-    text: Math.abs(diff) < .5 ? '与昨天此时相近' : `比昨天此时${diff > 0 ? '高' : '低'} ${Math.abs(diff).toFixed(1)}°`,
-    title: `昨日 ${stamp.slice(11)} 约 ${value.toFixed(1)}°C（历史模型估算）`
-  };
-}
-
 function windReading(speed, gust) {
   const scaled = value => (value * windFactor()).toFixed(1);
   const normal = Number.isFinite(speed) ? scaled(speed) : '—';
