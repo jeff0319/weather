@@ -477,18 +477,20 @@ function renderAir() {
 }
 
 function render() {
-  const c = data.current, d = data.daily;
+  const forecast = solarForecast(data, place);
+  const c = forecast.current, d = forecast.daily;
   const today = todayIndex();
-  updateSky(c, place, data);
+  updateSky(c, place, forecast);
 
   const low = d.temperature_2m_min?.[today], high = d.temperature_2m_max?.[today];
   const hasRange = Number.isFinite(low) && Number.isFinite(high);
   $('today-range').hidden = !hasRange;
   const dailyCondition = typeof aggregateDailyWeatherCode === 'function'
-    ? aggregateDailyWeatherCode(data.hourly, d, today)
+    ? aggregateDailyWeatherCode(forecast.hourly, d, today)
     : d.weather_code?.[today];
-  $('today-icon').innerHTML = weatherGlyph(dailyCondition, true, 'daily');
-  $('today-condition').textContent = Number.isFinite(dailyCondition) ? `今日 ${weather(dailyCondition)[1]}` : '今日';
+  const dayLabel = d.polar?.[today] || '今日';
+  $('today-icon').innerHTML = weatherGlyph(dailyCondition, dayLabel !== '极夜', 'daily');
+  $('today-condition').textContent = Number.isFinite(dailyCondition) ? `${dayLabel} ${weather(dailyCondition)[1]}` : dayLabel;
   $('today-range-value').textContent = hasRange ? `${num(low)}–${num(high)}°C` : '';
 
   const nextHour = data.hourly.time.findIndex(time => time > c.time);
@@ -630,7 +632,7 @@ function render() {
   if (data.air) renderAir();
 
   $('weather').hidden = false;
-  renderComposite(data, place);
+  renderComposite(forecast, place);
 }
 
 $('back-today').onclick = () => {

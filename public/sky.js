@@ -49,6 +49,67 @@ function skyPosition(date, observer, body) {
   };
 }
 
+// The API encodes polar night as two identical midnights and polar day as
+// consecutive midnights. Neither pair represents actual horizon crossings.
+function solarEvents(daily) {
+  if (daily?.solarEvents) return daily.solarEvents;
+  const events = [];
+  const sunrise = daily?.sunrise || [], sunset = daily?.sunset || [];
+  for (let i = 0; i < Math.max(sunrise.length, sunset.length); i++) {
+    if (sunrise[i]?.slice(11, 16) === '00:00' && sunset[i]?.slice(11, 16) === '00:00') continue;
+    if (sunrise[i]) events.push({ kind: 'sunrise', time: sunrise[i] });
+    if (sunset[i]) events.push({ kind: 'sunset', time: sunset[i] });
+  }
+  return events;
+}
+
+// Near the polar circles a calendar day can have only one crossing, or a
+// sunset before sunrise. Search the whole forecast, not paired daily slots.
+function solarForecast(forecast, { latitude, longitude }) {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) < 65) return forecast;
+  const { daily, hourly } = forecast;
+  const observer = new Astronomy.Observer(latitude, longitude, 0);
+  const offset = (forecast.utc_offset_seconds || 0) * 1000;
+  const day = 86400000;
+  const midnight = date => Date.parse(date + 'T00:00Z') - offset;
+  const local = ms => new Date(ms + offset).toISOString().slice(0, 19);
+  const start = midnight(daily.time[0]), end = midnight(daily.time.at(-1)) + day;
+  const clearance = ms => skyPosition(new Date(ms), observer, 'Sun').clearance;
+  const events = [];
+  for (const direction of [1, -1]) {
+    let cursor = start;
+    while (cursor < end) {
+      const event = Astronomy.SearchRiseSet('Sun', observer, direction, new Date(cursor), (end - cursor) / day);
+      if (!event || +event.date >= end) break;
+      const ms = +event.date;
+      events.push({ kind: direction === 1 ? 'sunrise' : 'sunset', time: local(ms), ms });
+      cursor = ms + 1000;
+    }
+  }
+  events.sort((a, b) => a.ms - b.ms);
+  const polar = daily.time.map(date => {
+    if (events.some(event => event.time.startsWith(date))) return null;
+    return clearance(midnight(date) + day / 2) > 0 ? '极昼' : '极夜';
+  });
+
+  // A brief day or night can fit entirely between two hourly samples.
+  const solarSamples = [];
+  for (let i = 1; i < events.length; i++) {
+    const a = events[i - 1].ms, b = events[i].ms;
+    if (b - a >= 2 * 3600000) continue;
+    const mid = (a + b) / 2;
+    solarSamples.push({ time: local(mid), height: Math.sin(clearance(mid)) });
+  }
+  let up = clearance(start) > 0, next = 0;
+  const is_day = hourly.time.map(time => {
+    const ms = Date.parse(time + 'Z') - offset;
+    while (next < events.length && events[next].ms <= ms) up = events[next++].kind === 'sunrise';
+    return Number(up);
+  });
+  return { ...forecast, daily: { ...daily, solarEvents: events, solarSamples, polar },
+    hourly: { ...hourly, is_day } };
+}
+
 const passageCache = new Map();
 
 // Follow the current passage above the horizon, including a Moon that rose yesterday.
@@ -798,11 +859,10 @@ function updateSky(current, location, forecast) {
   const { mode, rain, snow, storm, wet, low, mid, high, cover, haze, visibility, clarity, sunlight, wind, drift, strength } = weather;
   const canvas = document.getElementById('sky');
   const { latitude, longitude } = location;
-  const twilightEvents = ['sunrise', 'sunset'].flatMap(kind =>
-    (forecast.daily?.[kind] || []).filter(Boolean).map(time => ({
-      kind, date: Date.parse(time + 'Z') - (forecast.utc_offset_seconds || 0) * 1000,
-      score: twilightQuality(forecast.hourly, time)
-    })));
+  const twilightEvents = solarEvents(forecast.daily).map(({ kind, time }) => ({
+    kind, date: Date.parse(time + 'Z') - (forecast.utc_offset_seconds || 0) * 1000,
+    score: twilightQuality(forecast.hourly, time)
+  }));
   const key = [latitude, longitude, ...Object.values(weather),
     ...twilightEvents.flatMap(event => [event.date, event.score])].join('/');
   if (canvas.dataset.weather === key) return;

@@ -256,23 +256,27 @@ function daylightLayer(h,daily,clouds,angles,daylightX,width,base,id,mini) {
   const step=width/h.time.length;
   const stops=[];
   const days=new Map();
-  for (const [i,date] of (daily?.time || []).entries()) {
-    const rise=daylightX(daily.sunrise?.[i]), set=daylightX(daily.sunset?.[i]);
-    if (rise===null || set===null || set<=rise) continue;
-    days.set(date,{rise,set});
-    stops.push({x:rise,color:'#ffda9d',opacity:0},{x:set,color:'#ffba90',opacity:0});
+  for (const {kind,time} of solarEvents(daily)) {
+    const x=daylightX(time);
+    if (x===null || x>width) continue;
+    stops.push({x,color:kind==='sunrise'?'#ffda9d':'#ffba90',opacity:0});
+    // High-latitude days can have more than one daylight interval.
+    if (!daily.solarEvents) {
+      const date=time.slice(0,10);
+      if (!days.has(date)) days.set(date,{});
+      days.get(date)[kind]=x;
+    }
   }
   for (let i=0;i<h.time.length;i++) {
     const x=(i+.5)*step;
     const day=days.get(h.time[i].slice(0,10));
     let angle=angles[i];
-    if (day) {
-      const t=(x-day.rise)/(day.set-day.rise);
+    if (day && day.sunset>day.sunrise) {
+      const t=(x-day.sunrise)/(day.sunset-day.sunrise);
       if (t<=0 || t>=1) continue;
       if (!angle) angle={altitude:45*Math.sin(Math.PI*t),afternoon:t>.5};
     }
     if (!angle || !Number.isFinite(angle.altitude)) continue;
-    if (angle.altitude<=0 && day) continue;
     stops.push({x,...ambientLight(h,i,clouds[i],angle.altitude,angle.afternoon)});
   }
   if (!stops.some(stop=>stop.opacity>0)) return '';
@@ -310,17 +314,23 @@ function solarTransmission(h,i,cloud) {
 // intervals on either side of the published sunrise and sunset minutes.
 function solarCurve(angles,daily,daylightX,step,mini) {
   const knots=angles.map(({clearance},i)=>({x:(i+.5)*step,height:Math.sin(clearance)}));
-  addHorizonCrossings(knots,[...(daily?.sunrise||[]),...(daily?.sunset||[])],daylightX,step);
+  // Locally computed crossings have second precision. Keep nearby hourly
+  // samples to preserve very short polar dawns and dusks.
+  addHorizonCrossings(knots,solarEvents(daily).map(event=>event.time),daylightX,step,daily?.solarEvents ? 1/3600 : .06);
+  for (const {time,height} of daily?.solarSamples || []) {
+    const x=daylightX(time);
+    if (x!==null && !knots.some(p=>p.x===x)) knots.push({x,height});
+  }
   return elevationCurve(knots,mini);
 }
 
-function addHorizonCrossings(knots,times,daylightX,step) {
+function addHorizonCrossings(knots,times,daylightX,step,tolerance=.06) {
   for (const time of times) {
     const x=daylightX(time);
     if (x===null) continue;
     const i=Math.round(x/step-.5);
     // A minute-rounded event very near an hour should replace that sample.
-    if (knots[i] && Math.abs(knots[i].x-x)<.06*step) knots[i]={x,height:0};
+    if (knots[i] && Math.abs(knots[i].x-x)<tolerance*step) knots[i]={x,height:0};
     else knots.push({x,height:0});
   }
 }
@@ -809,16 +819,14 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
   }
   let stacked=false;
   if (showTimes) {
-    const solarEvents=[];
-    for (const key of ['sunrise','sunset']) {
+    const sunMarks=[];
+    for (const {kind:key,time} of solarEvents(daily)) {
       const rising=key==='sunrise';
       const color=rising ? '#ffe395' : '#ffb28c';
-      for (const time of daily?.[key] || []) {
-        const x=daylightX(time);
-        if (x!==null && x>=0 && x<=width) solarEvents.push({x,time,key,rising,color});
-      }
+      const x=daylightX(time);
+      if (x!==null && x>=0 && x<=width) sunMarks.push({x,time,key,rising,color});
     }
-    solarEvents.sort((a,b)=>a.x-b.x);
+    sunMarks.sort((a,b)=>a.x-b.x);
     const lunarEvents=[];
     const seenLunar = new Set();
     for (const period of periods || []) {
@@ -844,7 +852,7 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
     let lastSolarHighX = -Infinity;
     let lastLunarTopX = -Infinity;
     let lastLunarLowX = -Infinity;
-    solarEvents.forEach(({x,time,key,rising,color})=>{
+    sunMarks.forEach(({x,time,key,rising,color})=>{
       const clock=time.slice(11,16);
       const labelText = rising ? '日出' : '日落';
       if (mini) {
@@ -947,7 +955,8 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   function daylightX(time) {
     if (!time) return null;
     const index = timeIndices.get(time.slice(0,13) + ':00');
-    return index === undefined ? null : (index + Number(time.slice(14,16)) / 60 + 0.5) * step;
+    const seconds = Number(time.slice(17,19)) || 0;
+    return index === undefined ? null : (index + Number(time.slice(14,16)) / 60 + seconds / 3600 + 0.5) * step;
   }
   if (mini) s += `<rect width="${width}" height="${base}" fill="#0a1934" opacity=".25"/>`;
   s += daylightLayer(h,daily,clouds,angles,daylightX,width,base,id,mini);
@@ -1471,11 +1480,11 @@ function twilightBand(score) {
 }
 
 function dailyTwilightSummary(h, daily, index) {
-  if (!h || !daily || index < 0) return [];
+  if (!h || !daily?.time?.[index]) return [];
   const items = [];
-  for (const [key, label] of [['sunrise', '朝霞'], ['sunset', '晚霞']]) {
-    const time = daily[key]?.[index];
-    if (!time) continue;
+  for (const {kind:key, time} of solarEvents(daily)) {
+    if (!time.startsWith(daily.time[index])) continue;
+    const label = key === 'sunrise' ? '朝霞' : '晚霞';
     const score = twilightQuality(h, time);
     const band = twilightBand(score);
     if (!band) continue;
@@ -1556,7 +1565,7 @@ function aggregateDailyWeatherCode(h, daily, index) {
 
   // Layer 3: daytime dominant sky condition
   let daytime = ids.filter(i => h.is_day?.[i] === 1);
-  if (!daytime.length) {
+  if (!daytime.length && !daily.polar?.[index]) {
     daytime = ids.filter(i => {
       const hh = Number(h.time[i].slice(11, 13));
       return hh >= 7 && hh < 19;
@@ -1600,11 +1609,14 @@ function renderWeekList(list, forecast, today, lineObserver, onJump) {
     days.map(({day,i}) => {
       const dayCode = aggregateDailyWeatherCode(h, daily, i);
       const [, condition] = weather(dayCode);
-      const icon = weatherGlyph(dayCode,true,'week-'+i);
+      const polar = daily.polar?.[i];
+      const icon = weatherGlyph(dayCode,polar !== '极夜','week-'+i);
       const weekday = shortWeekday(day);
       const weekend = weekday === '六' || weekday === '日';
       const twilights = dailyTwilightSummary(h, daily, i);
-      const twilightBar = twilights.length
+      const twilightBar = polar
+        ? `<div class="week-twilight">${polar} · 太阳全天在地平线${polar === '极昼' ? '上' : '下'}方</div>`
+        : twilights.length
         ? `<div class="week-twilight">${twilights.map(item =>
             `<span class="week-twilight-item" title="${item.label} ${item.clock} · 评分 ${item.pct}/100（${item.grade}）"><small>${item.label}</small><b style="color:${item.color}">${item.pct}</b><em>${item.grade} · ${item.clock}</em></span>`
           ).join('')}</div>`
