@@ -184,7 +184,7 @@ console.log('Overview mouse drags suppress text selection and retain handle focu
 
 async function checkAirNotice(){
   const notice={classList:{toggle(){}}};let timer;
-  const app=vm.createContext({requestId:0,data:null,URLSearchParams,$:id=>id==='status'?notice:{hidden:true,classList:{add(){},remove(){}}},recordRecentPlace(){},render(){},renderAir(){},scrollToNow(){},clearTimeout(){},setTimeout(fn,delay){timer={fn,delay};},async api(url){if(url.startsWith('/api/air?'))throw Error('unavailable');return {hourly:{time:['2026-12-20T10:00']},daily:{time:['2026-12-20']}};}});
+  const app=vm.createContext({requestId:0,data:null,URLSearchParams,$:id=>id==='status'?notice:{hidden:true,classList:{add(){},remove(){}}},recordRecentPlace(){},render(){},renderAir(){},scrollToNow(){},clearTimeout(){},setTimeout(fn,delay){timer={fn,delay};},async api(url){if(url.startsWith('/api/air?'))throw Error('unavailable');return {current:{time:'2026-12-20T10:00'},hourly:{time:['2026-12-20T10:00']},daily:{time:['2026-12-20']}};}});
   vm.runInContext(section(appSource,'const statusTimers','async function api(')+section(appSource,'function mergeAir(',"$('search').addEventListener"),app);
   await app.load({latitude:32,longitude:118});
   assert.equal(notice.textContent,'空气质量暂时不可用');assert.equal(timer.delay,3000);timer.fn();assert.equal(notice.textContent,'');

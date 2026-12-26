@@ -199,7 +199,21 @@ function saveWeatherSnapshot(loc, forecast, air) {
   } catch {}
 }
 
-async function load(next = place) {
+const REFRESH_INTERVAL = 15 * 60 * 1000;
+let lastWeatherCheck = 0;
+
+function deferRefresh() {
+  return document.hidden || !navigator.onLine || !$('search').hidden ||
+    $('locate').disabled || $('composite')._interacting?.();
+}
+
+function refreshIfDue() {
+  if (Date.now() - lastWeatherCheck < REFRESH_INTERVAL || $('refresh').disabled || deferRefresh()) return;
+  load(place, Boolean(data));
+}
+
+async function load(next = place, background = false) {
+  lastWeatherCheck = Date.now();
   const id = ++requestId;
   let hydrated = false;
   if (!data) {
@@ -214,43 +228,55 @@ async function load(next = place) {
       $('updated').textContent = `缓存于 ${new Date(cached.savedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`;
     }
   }
-  status(hydrated ? '正在更新天气…' : '正在获取天气…');
+  if (!background) status(hydrated ? '正在更新天气…' : '正在获取天气…');
   $('refresh').disabled = true;
-  $('weather').classList.add('is-refreshing');
+  if (!background) $('weather').classList.add('is-refreshing');
   try {
     const coord = `lat=${next.latitude}&lon=${next.longitude}`;
     const hasAddress = next.addressProvider === 'amap' ||
       (next.addressProvider === 'geoapify' && next.addressVersion === 2);
-    const needsReverse = Boolean(next.autoLocated && !hasAddress);
+    const needsReverse = Boolean(!background && next.autoLocated && !hasAddress);
     const airEarly = needsReverse ? null : api('/api/air?' + airQuery(next)).catch(() => null);
     const [forecast, address] = await Promise.allSettled([
       api(`/api/weather?${coord}`),
       needsReverse ? api(`/api/reverse?${coord}`) : Promise.resolve(null)
     ]);
+    // Swap both sets of readings together during a silent refresh. First loads
+    // still show the forecast immediately even if the air service is slow.
+    const backgroundAir = background ? await airEarly : null;
     if (id !== requestId) return;
+    // An interaction may have started while the network was in flight.
+    if (background && deferRefresh()) {
+      lastWeatherCheck = 0;
+      return;
+    }
     if (forecast.status === 'rejected') throw forecast.reason;
     const result = forecast.value;
-    if (!result.hourly?.time?.length || !result.daily?.time?.length) {
+    if (!result.hourly?.time?.length || !result.daily?.time?.length || !result.current?.time) {
       throw Error('天气数据不完整，请重试');
     }
     place = address.status === 'fulfilled' && address.value
       ? { ...next, ...address.value, addressResolved: true }
       : next;
-    try { localStorage.setItem('weather-place', JSON.stringify(place)); } catch {}
-    recordRecentPlace(place);
+    if (!background) {
+      try { localStorage.setItem('weather-place', JSON.stringify(place)); } catch {}
+      recordRecentPlace(place);
+    }
     const notices = [];
     if (address.status === 'rejected') {
       notices.push(address.reason?.message || '地址解析暂不可用，已保留定位坐标');
     }
-    status(notices.join(' · '), notices.length > 0);
+    if (!background) status(notices.join(' · '), notices.length > 0);
     // Show weather immediately. A slow observation must not block the chart or replace a newer location.
+    const view = background ? $('composite')._viewState?.() : null;
     data = result;
-    mergeAir(data, null);
-    render();
+    mergeAir(data, backgroundAir);
+    render(view);
     $('weather').hidden = false;
     $('weather').classList.remove('is-refreshing');
     $('updated').textContent = `更新于 ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`;
-    saveWeatherSnapshot(place, data, null);
+    saveWeatherSnapshot(place, data, backgroundAir);
+    if (background) return;
     const air = await (airEarly || api('/api/air?' + airQuery(place, data.timezone)).catch(() => null));
     if (id !== requestId) return;
     mergeAir(data, air);
@@ -258,7 +284,12 @@ async function load(next = place) {
     saveWeatherSnapshot(place, data, air);
     if (!air) status(['空气质量暂时不可用', ...notices].join(' · '), true);
   } catch (e) {
-    if (id === requestId) status(`${e.message || '获取天气失败'}。可点击刷新重试。`, true);
+    if (id !== requestId) return;
+    if (background) {
+      lastWeatherCheck = Date.now() - REFRESH_INTERVAL + 3 * 60000;
+      const updated = $('updated');
+      updated.textContent = updated.textContent.split(' · ')[0] + ' · 更新失败，稍后重试';
+    } else status(`${e.message || '获取天气失败'}。可点击刷新重试。`, true);
   } finally {
     if (id === requestId) {
       $('refresh').disabled = false;
@@ -476,7 +507,7 @@ function renderAir() {
   row.append(note);
 }
 
-function render() {
+function render(view = null) {
   const forecast = solarForecast(data, place);
   const c = forecast.current, d = forecast.daily;
   const today = todayIndex();
@@ -525,10 +556,9 @@ function render() {
   windBtn.type = 'button';
   windBtn.className = 'wind-unit-toggle';
   function syncHeroWind() {
-    const val = Number.isFinite(c.wind_speed_10m) ? c.wind_speed_10m * windFactor() : null;
-    windBtn.textContent = `风速 ${fmt(val, 1, ' ' + windUnit)}`;
+    windBtn.textContent = '风速 ' + windReading(c.wind_speed_10m, c.wind_gusts_10m);
     windBtn.title = `点击切换风速单位（当前 ${windUnit}）`;
-    windBtn.setAttribute('aria-label', `风速 ${fmt(val, 1, ' ' + windUnit)}，点击切换单位`);
+    windBtn.setAttribute('aria-label', windBtn.textContent + '，点击切换单位');
   }
   syncHeroWind();
   windBtn.onclick = () => {
@@ -539,6 +569,10 @@ function render() {
   };
   s2.append(windBtn);
   feelsEl.replaceChildren(s1, s2);
+  const yesterday = yesterdayComparison(c, data.hourly);
+  $('yesterday').hidden = !yesterday;
+  $('yesterday').textContent = yesterday?.text || '';
+  $('yesterday').title = yesterday?.title || '';
 
   const hour = Math.max(0, (nextHour < 0 ? data.hourly.time.length : nextHour) - 1);
   const pressure = c.pressure_msl ?? data.hourly.pressure_msl?.[hour];
@@ -632,7 +666,8 @@ function render() {
   if (data.air) renderAir();
 
   $('weather').hidden = false;
-  renderComposite(forecast, place);
+  renderComposite(forecast, place, view);
+  if (view) window.scrollTo({ top: view.scrollY, behavior: 'instant' });
 }
 
 $('back-today').onclick = () => {
@@ -644,4 +679,8 @@ document.addEventListener('click', e => {
   if (picker && !e.composedPath().includes(picker)) picker.open = false;
 });
 
+document.addEventListener('visibilitychange', refreshIfDue);
+window.addEventListener('online', refreshIfDue);
+window.addEventListener('pageshow', refreshIfDue);
+setInterval(refreshIfDue, 60000);
 load();

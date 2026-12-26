@@ -129,16 +129,22 @@ def upstream_url(path, query):
         if not 2 <= len(name) <= 100:
             raise ValueError('请输入至少两个字符的城市名')
         return 'https://restapi.amap.com/v3/geocode/geo?' + urlencode(dict(key=amap_key(), address=name, output='JSON'))
-    if path not in ('/api/weather', '/api/air', '/api/reverse'):
+    if path not in ('/api/weather', '/api/air', '/api/reverse', '/api/models'):
         raise ValueError('未知接口')
     lat, lon = float(query.get('lat', [''])[0]), float(query.get('lon', [''])[0])
     if not math.isfinite(lat) or not math.isfinite(lon) or not (-90 <= lat <= 90 and -180 <= lon <= 180):
         raise ValueError('无效的经纬度')
+    if path == '/api/models':
+        # Independent from the main forecast: only fetched when the panel opens.
+        return 'https://api.open-meteo.com/v1/forecast?' + urlencode(dict(
+            latitude=round(lat, 4), longitude=round(lon, 4), timezone='auto',
+            forecast_days=7, wind_speed_unit='ms', models='ecmwf_ifs025,gfs_global,icon_global',
+            daily='temperature_2m_max,temperature_2m_min,precipitation_sum,wind_gusts_10m_max'))
     if path == '/api/air':
         return 'https://air-quality-api.open-meteo.com/v1/air-quality?' + urlencode(dict(latitude=round(lat, 4), longitude=round(lon, 4), timezone='auto', past_days=3, forecast_days=7, hourly=','.join(AIR_POLLUTANTS), current=','.join(AIR_POLLUTANTS)))
     if path == '/api/reverse':
         return 'https://restapi.amap.com/v3/assistant/coordinate/convert?' + urlencode(dict(key=amap_key(), locations=f'{lon:.6f},{lat:.6f}', coordsys='gps', output='JSON'))
-    return 'https://api.open-meteo.com/v1/forecast?' + urlencode(dict(latitude=round(lat, 4), longitude=round(lon, 4), timezone='auto', forecast_days=7, past_days=3, wind_speed_unit='ms', hourly=HOURLY, current='temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m,precipitation,rain,showers,snowfall,cloud_cover', daily='temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum,precipitation_probability_max,sunrise,sunset,sunshine_duration,uv_index_max,wind_direction_10m_dominant'))
+    return 'https://api.open-meteo.com/v1/forecast?' + urlencode(dict(latitude=round(lat, 4), longitude=round(lon, 4), timezone='auto', forecast_days=7, past_days=3, wind_speed_unit='ms', hourly=HOURLY, current='temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,wind_gusts_10m,relative_humidity_2m,precipitation,rain,showers,snowfall,cloud_cover', daily='temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum,precipitation_probability_max,sunrise,sunset,sunshine_duration,uv_index_max,wind_direction_10m_dominant,wind_gusts_10m_max'))
 
 
 def cached_fetch(url, reverse=False, *, ttl=600, timeout=20):

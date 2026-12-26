@@ -58,10 +58,27 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(query['past_days'], ['3'])
         self.assertEqual(query['forecast_days'], ['7'])
         self.assertEqual(query['wind_speed_unit'], ['ms'])
+        self.assertIn('wind_gusts_10m', query['current'][0].split(','))
+        self.assertIn('wind_gusts_10m', query['hourly'][0].split(','))
+        self.assertNotIn('models', query)
         self.assertTrue({'direct_radiation_instant', 'shortwave_radiation_instant',
                          'terrestrial_radiation_instant'}.issubset(query['hourly'][0].split(',')))
         self.assertTrue({'sunshine_duration', 'pressure_msl', 'relative_humidity_2m', 'wind_direction_10m', 'rain', 'showers', 'snowfall'}.issubset(query['hourly'][0].split(',')))
-        self.assertTrue({'sunshine_duration', 'uv_index_max', 'wind_direction_10m_dominant'}.issubset(query['daily'][0].split(',')))
+        self.assertTrue({'sunshine_duration', 'uv_index_max', 'wind_direction_10m_dominant', 'wind_gusts_10m_max'}.issubset(query['daily'][0].split(',')))
+
+    def test_model_comparison_contract(self):
+        url = upstream_url('/api/models', {'lat': ['69.9689'], 'lon': ['23.2717'],
+                                           'models': ['custom'], 'forecast_days': ['99']})
+        self.assertEqual(urlsplit(url).hostname, 'api.open-meteo.com')
+        query = parse_qs(urlsplit(url).query)
+        self.assertEqual(query['models'], ['ecmwf_ifs025,gfs_global,icon_global'])
+        self.assertEqual(query['timezone'], ['auto'])
+        self.assertEqual(query['forecast_days'], ['7'])
+        self.assertEqual(query['wind_speed_unit'], ['ms'])
+        self.assertEqual(set(query['daily'][0].split(',')), {
+            'temperature_2m_max', 'temperature_2m_min', 'precipitation_sum', 'wind_gusts_10m_max'})
+        with self.assertRaises(ValueError):
+            upstream_url('/api/models', {'lat': ['nan'], 'lon': ['0']})
 
     def test_search_is_encoded(self):
         with patch.dict('os.environ', {'AMAP_KEY': 'test-key'}):
