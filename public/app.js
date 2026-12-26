@@ -308,6 +308,7 @@ async function searchCities(globalOnly = false) {
     if (result.results[0].source === 'amap') {
       const more = document.createElement('button');
       more.type = 'button';
+      more.className = 'global-search';
       more.textContent = '搜索全球地点';
       more.onclick = () => searchCities(true);
       $('results').append(more);
