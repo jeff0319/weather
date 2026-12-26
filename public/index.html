@@ -5,14 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0c1828">
   <title>晴间 · Weather Canvas</title>
-  <link rel="stylesheet" href="/style.css?v=179">
-  <script defer src="/composite.js?v=165"></script>
+  <link rel="stylesheet" href="/style.css?v=180">
+  <script defer src="/composite.js?v=166"></script>
   <script defer src="/vendor/astronomy-2.1.19.min.js"></script>
   <script defer src="/atmosphere.js?v=7"></script>
   <script defer src="/sky.js?v=44"></script>
   <script defer src="/insights.js?v=1"></script>
-  <script defer src="/models.js?v=1"></script>
-  <script defer src="/app.js?v=62"></script>
+  <script defer src="/models.js?v=2"></script>
+  <script defer src="/forecast.js?v=1"></script>
+  <script defer src="/app.js?v=63"></script>
 </head>
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
@@ -55,6 +56,7 @@
   </section>
   <footer>
     <span class="footer-credits">天气 <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a><span id="air-credit" hidden> · 空气 <a id="air-source" target="_blank" rel="noreferrer"></a><span id="air-detail"></span></span> · <a href="https://lbs.amap.com/" target="_blank" rel="noreferrer">高德地图</a> · <a href="https://www.geonames.org/">GeoNames</a> · <a href="https://www.geoapify.com/">Powered by Geoapify</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></span>
+    <span id="weather-credits" hidden></span>
     <span id="updated" class="footer-updated"></span>
   </footer>
 </main>

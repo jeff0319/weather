@@ -177,10 +177,13 @@ function airQuery(location, timezone) {
 }
 
 const SNAPSHOT_KEY = 'weather-snapshot';
+function preferredSource() {
+  return typeof forecastOptions === 'undefined' ? 'auto' : forecastOptions.source;
+}
 const SNAPSHOT_TTL = 15 * 60 * 1000;
 function snapshotKeyFor(loc) {
   return loc && Number.isFinite(loc.latitude) && Number.isFinite(loc.longitude)
-    ? `${Number(loc.latitude).toFixed(3)},${Number(loc.longitude).toFixed(3)}` : '';
+    ? `${Number(loc.latitude).toFixed(3)},${Number(loc.longitude).toFixed(3)}/${preferredSource()}` : '';
 }
 function readWeatherSnapshot(loc) {
   try {
@@ -194,7 +197,7 @@ function readWeatherSnapshot(loc) {
 function saveWeatherSnapshot(loc, forecast, air) {
   try {
     const key = snapshotKeyFor(loc);
-    if (!key || !forecast?.hourly?.time?.length) return;
+    if (!key || forecast?.fallback_from || !forecast?.hourly?.time?.length) return;
     localStorage.setItem(SNAPSHOT_KEY, JSON.stringify({ key, savedAt: Date.now(), data: forecast, air: air || null }));
   } catch {}
 }
@@ -212,7 +215,7 @@ function refreshIfDue() {
   load(place, Boolean(data));
 }
 
-async function load(next = place, background = false) {
+async function load(next = place, background = false, keepView = false) {
   lastWeatherCheck = Date.now();
   const id = ++requestId;
   let hydrated = false;
@@ -238,7 +241,7 @@ async function load(next = place, background = false) {
     const needsReverse = Boolean(!background && next.autoLocated && !hasAddress);
     const airEarly = needsReverse ? null : api('/api/air?' + airQuery(next)).catch(() => null);
     const [forecast, address] = await Promise.allSettled([
-      api(`/api/weather?${coord}`),
+      api(`/api/weather?${coord}&source=${preferredSource()}`),
       needsReverse ? api(`/api/reverse?${coord}`) : Promise.resolve(null)
     ]);
     // Swap both sets of readings together during a silent refresh. First loads
@@ -268,7 +271,7 @@ async function load(next = place, background = false) {
     }
     if (!background) status(notices.join(' · '), notices.length > 0);
     // Show weather immediately. A slow observation must not block the chart or replace a newer location.
-    const view = background ? $('composite')._viewState?.() : null;
+    const view = background || keepView ? $('composite')._viewState?.() : null;
     data = result;
     mergeAir(data, backgroundAir);
     render(view);
@@ -663,6 +666,7 @@ function render(view = null) {
   }
 
   $('air-credit').hidden = true;
+  showWeatherCredits(data.qweather_credits);
   if (data.air) renderAir();
 
   $('weather').hidden = false;
@@ -675,8 +679,9 @@ $('back-today').onclick = () => {
 };
 
 document.addEventListener('click', e => {
-  const picker = document.querySelector('.composite-layer-picker[open]');
-  if (picker && !e.composedPath().includes(picker)) picker.open = false;
+  for (const picker of document.querySelectorAll('.range-tools details[open]')) {
+    if (!e.composedPath().includes(picker)) picker.open = false;
+  }
 });
 
 document.addEventListener('visibilitychange', refreshIfDue);

@@ -2993,3 +2993,114 @@ main footer #updated:empty {
     }
   }
 }
+
+/* Forecast selection stays on the date row. Comparison controls are opt-in. */
+.range-tools { gap: 5px; }
+.range-tools:has(.forecast-picker[open]) { z-index: 28; }
+.composite:has(.forecast-picker[open]) { overflow: visible; }
+.forecast-picker { margin-inline-start: auto; flex: none; }
+.forecast-picker summary,
+.compare-controls button, .compare-status button,
+.forecast-options select, .compare-controls select,
+.forecast-buttons button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 0;
+  padding: 4px 8px;
+  background: #d7edff10;
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 500;
+  min-height: 30px;
+  border-radius: 9px;
+  cursor: pointer;
+  list-style: none;
+}
+.forecast-picker summary::-webkit-details-marker { display: none; }
+.forecast-picker summary span { line-height: 1; padding-bottom: 4px; }
+.forecast-picker[open] summary, .forecast-picker summary:hover,
+.compare-controls [aria-pressed=true] {
+  background: var(--selected);
+  color: #fff;
+}
+.forecast-options {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 5px);
+  right: 0;
+  width: min(302px, 100%);
+  max-height: 75svh;
+  overflow-y: auto;
+  padding: 12px;
+  font-size: 13px;
+  color: var(--primary);
+  background: linear-gradient(150deg,#213c56f5,#0b2137f5);
+  border: 1px solid #cceaff4d;
+  border-radius: 14px;
+  box-shadow: 0 10px 28px #020e1e59, var(--highlight);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.forecast-options, .forecast-options fieldset { display: grid; gap: 8px; }
+.forecast-options fieldset { margin: 0; padding: 0; min-width: 0; border: 0; }
+.forecast-options legend, .forecast-options small { font-size: 11px; color: var(--secondary); }
+.forecast-options label, .forecast-buttons, .compare-controls, .compare-legend,
+.compare-legend span, .compare-values { display: flex; align-items: center; gap: 6px; }
+.forecast-field, .forecast-buttons { justify-content: space-between; }
+.forecast-options select, .compare-controls select { color: var(--primary); }
+.forecast-options option, .compare-controls option { background: #16304a; }
+.forecast-options label { min-height: 33px; cursor: pointer; }
+.forecast-options input[type=checkbox] {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  margin: 0;
+  accent-color: #97e1d6;
+}
+.forecast-switch { border-top: 1px solid var(--edge); padding-top: 8px; }
+.forecast-checks { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 12px; }
+.forecast-checks + .forecast-checks { border-top: 1px solid var(--edge); }
+.forecast-buttons button { flex: 1; min-height: 34px; }
+.forecast-buttons button[type=submit] { color: #16342f; background: var(--mint); font-weight: 600; }
+.forecast-options [role=alert], .source-note { color: #ffcf95; font-size: 12px; }
+.compare-bar { margin: 4px 0 8px; font-size: 12px; }
+.compare-controls { gap: 5px; flex-wrap: wrap; }
+.compare-controls strong { font-weight: 600; color: var(--mint); }
+.compare-controls [data-exit] { margin-left: auto; }
+.compare-controls [aria-pressed=true] { box-shadow: inset 0 0 0 1px #aff5e362; }
+.compare-legend { margin-top: 7px; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--secondary); }
+.compare-legend i { width: 14px; height: 0; border-top: 2px solid var(--ink); }
+.compare-legend i.dash { border-top-style: dashed; }
+.compare-legend i.block { height: 8px; background: var(--ink); border: 0; border-radius: 2px; opacity: .6; }
+.compare-status:not(:empty) { margin-top: 5px; color: var(--secondary); }
+.compare-axis { position: absolute; inset: 0; pointer-events: none; }
+.compare-axis span {
+  position: absolute;
+  left: 3px;
+  transform: translateY(-50%);
+  background: #0b2036dc;
+  padding-inline: 3px;
+  line-height: 1.2;
+  border-radius: 3px;
+  font-size: 10px;
+}
+.compare-hour {
+  margin-top: 6px;
+  padding: 5px 7px;
+  background: #0b22399e;
+  color: #d7edff;
+  border-radius: 8px;
+  font-size: 11px;
+}
+.compare-hour b { color: var(--mint); }
+.compare-values { flex-wrap: wrap; gap: 1px 10px; }
+@media(max-width: 370px) {
+  .range-tools .composite-layer-picker summary span { display: none; }
+  .range-tools .composite-readout { font-size: 10px; }
+  .forecast-picker summary { font-size: 11px; padding-inline: 6px; }
+  .compare-legend { column-gap: 8px; }
+  .forecast-checks { column-gap: 8px; }
+}

@@ -1,7 +1,7 @@
 // Compare the same local calendar day across models. A blank value is not a zero.
 const forecastModels = [
   { id: 'ecmwf_ifs025', name: 'ECMWF', color: '#83deff' },
-  { id: 'gfs_global', name: 'GFS', color: '#ffca87' },
+  { id: 'gfs_global', name: 'GFS', color: '#ff9eae' },
   { id: 'icon_global', name: 'ICON', color: '#bdabff' },
 ];
 const comparisonMetrics = {
@@ -9,9 +9,9 @@ const comparisonMetrics = {
   precipitation_sum: '降水量', wind_gusts_10m_max: '最大阵风'
 };
 
-function modelRows(daily, days) {
+function modelRows(daily, days, models = forecastModels) {
   const indices = days.map(date => daily?.time?.indexOf(date) ?? -1);
-  return forecastModels.map(model => {
+  return models.map(model => {
     const row = { ...model };
     for (const metric of Object.keys(comparisonMetrics)) {
       const values = daily?.[metric + '_' + model.id];
@@ -77,7 +77,7 @@ function modelTable(rows, index) {
   </table>`;
 }
 
-function mountModelPanel(root, location, dates, previous) {
+function mountModelPanel(root, readModels, dates, previous) {
   const days = dates.filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day));
   const details = document.createElement('details');
   details.className = 'model-comparison';
@@ -105,11 +105,12 @@ function mountModelPanel(root, location, dates, previous) {
   async function loadModels() {
     if (!details.open || rows || loading) return;
     loading = true;
-    panel.innerHTML = '<p role="status">正在获取三个模型的预报…</p>';
+    panel.innerHTML = '<p role="status">正在获取各模型预报…</p>';
     try {
-      const result = await api(`/api/models?lat=${location.latitude}&lon=${location.longitude}`);
+      const result = await readModels();
       if (!details.isConnected) return;
-      const next = modelRows(result.daily, days);
+      const next = modelRows(result.daily, days, result.daily?.temperature_2m_max_qweather
+        ? [...forecastModels, qweatherModel] : forecastModels);
       if (!next.some(row => Object.keys(comparisonMetrics).some(key => row[key].some(Number.isFinite)))) {
         throw Error('没有可比较的预报');
       }

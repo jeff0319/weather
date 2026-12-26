@@ -4,6 +4,8 @@ services:
     environment:
       GEOAPIFY_KEY: ${GEOAPIFY_KEY:-}
       AMAP_KEY: ${AMAP_KEY:-}
+      QWEATHER_HOST: ${QWEATHER_HOST:-}
+      QWEATHER_KEY: ${QWEATHER_KEY:-}
     volumes:
       - type: bind
         source: ./public
@@ -14,6 +16,12 @@ services:
       - type: bind
         source: ./server.py
         target: /app/server.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./forecasts.py
+        target: /app/forecasts.py
         read_only: true
         bind:
           create_host_path: false

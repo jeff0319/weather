@@ -889,7 +889,8 @@ function chartSky(h,daily,periods,daylightX,width,dayWidth,visibleHours,lunar,sk
   return {marks,stacked,currentMoon:''};
 }
 
-function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h.time.length,daily=null,layers=new Set(Object.keys(chartLayers)),moonPeriods=[],angles=[],liveSky=null,clouds=cloudProfile(h)){
+function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h.time.length,daily=null,layers=new Set(Object.keys(chartLayers)),moonPeriods=[],angles=[],liveSky=null,clouds=cloudProfile(h),comparison=null){
+  if (comparison) layers = new Set();
   const n=h.time.length, step=width/n, dayWidth=step*24;
   const datesOnly = mini || visibleHours>=144 || dayWidth<74;
   const showPhases = layers.has('daylight');
@@ -923,7 +924,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   ).join('');
   const air = layers.has('temperature') ? hourlyCurve(h.temperature_2m,tx,ty,base) : null;
   const feels = layers.has('feels') ? hourlyCurve(h.apparent_temperature || [],tx,ty) : null;
-  const id=mini?'mini':'main';let s=`<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="none" role="img" aria-label="${mini?'全部日期缩略图':'日月高度、云量、日照、气温、雨雪与风向趋势'}"><defs><linearGradient id="${id}-temp" gradientUnits="userSpaceOnUse" x1="0" y1="${ty(coldest)}" x2="0" y2="${ty(hottest)}">${gradientStops}</linearGradient><linearGradient id="${id}-fade" gradientUnits="userSpaceOnUse" x1="0" y1="${top}" x2="0" y2="${base}">
+  const id=mini?'mini':'main';let s=`<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="none" role="img" aria-label="${mini?'全部日期缩略图':comparison?comparisonFields[comparison.metric]+'多模型对比及降雨时段':'日月高度、云量、日照、气温、雨雪与风向趋势'}"><defs><linearGradient id="${id}-temp" gradientUnits="userSpaceOnUse" x1="0" y1="${ty(coldest)}" x2="0" y2="${ty(hottest)}">${gradientStops}</linearGradient><linearGradient id="${id}-fade" gradientUnits="userSpaceOnUse" x1="0" y1="${top}" x2="0" y2="${base}">
     <stop stop-color="white" stop-opacity=".19"/>
     <stop offset=".4" stop-color="white" stop-opacity=".09"/>
     <stop offset=".7" stop-color="white" stop-opacity=".035"/>
@@ -986,6 +987,36 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     }
 
   });
+  function timeGuide(x) {
+    let s = '';
+    const marker = `M${x} 0V${base+3}`;
+    const lineGradId = `${id}-now-line`;
+    s += `<defs><linearGradient id="${lineGradId}" x1="0" y1="0" x2="0" y2="${base+3}" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#c8f7f2" stop-opacity="${mini ? .28 : .42}"/>
+      <stop offset=".12" stop-color="#d8fbf7" stop-opacity="${mini ? .86 : .92}"/>
+      <stop offset=".84" stop-color="#c8f7f2" stop-opacity="${mini ? .76 : .82}"/>
+      <stop offset="1" stop-color="#c8f7f2" stop-opacity=".12"/>
+    </linearGradient></defs>`;
+    s += `<g data-now-guide><title>现在 ${nowTime.slice(11,16)}</title>`;
+    if (!mini) {
+      s += `<path d="${marker}" stroke="#081a2c" stroke-width="2.4" stroke-opacity=".28"/>`;
+    }
+    s += `<path d="${marker}" stroke="url(#${lineGradId})" stroke-width="${mini ? .9 : 1.05}" stroke-dasharray="${mini ? 'none' : '3 2.5'}"/>`;
+    if (!mini) {
+      s += `<g data-now-cap transform="translate(${x} 3.5)"><g data-now-anchor>
+        <circle r="4.8" fill="#a8f5ec" opacity=".18"/>
+        <circle r="2.2" fill="#e6fffc" stroke="#5ad8ce" stroke-width="1"/>
+      </g></g>`;
+    }
+    s += '</g>';
+    return s;
+  }
+  if (comparison) {
+    const overlay = comparisonPlot(comparison,tx,step,base,mini);
+    const markerX = daylightX(nowTime);
+    const svg = s + overlay.svg + (markerX===null?'':timeGuide(markerX)) + '</svg>';
+    return {...overlay, svg, step, comparison:true};
+  }
   const solar=layers.has('sunshine') && angles.length ? solarCurve(angles,daily,daylightX,step,mini) : null;
   const lunar=layers.has('moon') && angles.length ? lunarCurve(angles,moonPeriods,daylightX,step,mini) : null;
   const sky=showSky ? chartSky(h,daily,moonPeriods,daylightX,width,dayWidth,visibleHours,lunar,liveSky,nowTime,id,showPhases,showTimes) : {marks:'',stacked:false,currentMoon:''};
@@ -1169,26 +1200,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     const fraction = Number(nowTime.slice(14,16))/60;
     const x = tx(nowIndex + fraction);
     const y = air?.at(nowIndex,fraction);
-    const marker = `M${x} 0V${base+3}`;
-    const lineGradId = `${id}-now-line`;
-    s += `<defs><linearGradient id="${lineGradId}" x1="0" y1="0" x2="0" y2="${base+3}" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#c8f7f2" stop-opacity="${mini ? .28 : .42}"/>
-      <stop offset=".12" stop-color="#d8fbf7" stop-opacity="${mini ? .86 : .92}"/>
-      <stop offset=".84" stop-color="#c8f7f2" stop-opacity="${mini ? .76 : .82}"/>
-      <stop offset="1" stop-color="#c8f7f2" stop-opacity=".12"/>
-    </linearGradient></defs>`;
-    s += `<g data-now-guide><title>现在 ${nowTime.slice(11,16)}</title>`;
-    if (!mini) {
-      s += `<path d="${marker}" stroke="#081a2c" stroke-width="2.4" stroke-opacity=".28"/>`;
-    }
-    s += `<path d="${marker}" stroke="url(#${lineGradId})" stroke-width="${mini ? .9 : 1.05}" stroke-dasharray="${mini ? 'none' : '3 2.5'}"/>`;
-    if (!mini) {
-      s += `<g data-now-cap transform="translate(${x} 3.5)"><g data-now-anchor>
-        <circle r="4.8" fill="#a8f5ec" opacity=".18"/>
-        <circle r="2.2" fill="#e6fffc" stroke="#5ad8ce" stroke-width="1"/>
-      </g></g>`;
-    }
-    s += '</g>';
+    s += timeGuide(x);
     if (Number.isFinite(y) && y>=top && y<=temperatureBottom) {
       nowPoint = {x,y};
       s += `<g transform="translate(${x} ${y})"><g data-now-dot>
@@ -1959,7 +1971,20 @@ function renderComposite(forecast,location=forecast,view=null){
   root.querySelector('.range-tools').insertAdjacentHTML('beforebegin',
     rainOutlook(h, now, precipHours.slice(0, 6)) || upcomingWeather(h, now));
   const brief = root.querySelector('.forecast-brief');
-  const updateBrief = () => { brief.textContent = weatherBrief(h, now, forecast.current, precipHours); };
+  const comparison = mountForecastTools(root,forecast,location,now,()=>{
+    updateBrief();
+    refreshChart();
+    if (detailsOpen && selectedHour!==null) {
+      hourCard.dataset.hour='';
+      showHour(selectedHour);
+    }
+  });
+  const updateBrief = () => {
+    brief.textContent = weatherBrief(h, now, forecast.current, precipHours);
+    if (comparison.brief) {
+      brief.textContent = brief.textContent.replace('预计无降水。','') + comparison.brief;
+    }
+  };
   updateBrief();
   const daily = forecast.daily;
   const angles = celestialAngles(h,location.latitude,location.longitude,forecast.utc_offset_seconds ?? 0);
@@ -1973,7 +1998,7 @@ function renderComposite(forecast,location=forecast,view=null){
     return local>=h.time[0] && local.slice(0,13)<=h.time.at(-1).slice(0,13) ? local : forecast.current.time;
   };
   const today = forecast.current.time.slice(0,10);
-  const modelPanel = mountModelPanel(root, location, daily.time.filter(date => date >= today), view?.models);
+  const modelPanel = mountModelPanel(root, comparison.readModels, daily.time.filter(date => date >= today), view?.models);
   root._hourlyLineObserver?.disconnect();
   const lineObserver = new ResizeObserver(entries => entries.forEach(({target}) => alignHourlyLines(target)));
   root._hourlyLineObserver = lineObserver;
@@ -2099,7 +2124,7 @@ function renderComposite(forecast,location=forecast,view=null){
         if (Number.isFinite(airRatio)) {
           cursorAirDot.hidden = false;
           cursorAirDot.style.top = `${(airRatio * 100).toFixed(2)}%`;
-          cursorAirDot.style.color = temperatureColor(h.temperature_2m[selectedHour]);
+          cursorAirDot.style.color = mainChart.comparison ? '#ffbd7c' : temperatureColor(h.temperature_2m[selectedHour]);
         } else {
           cursorAirDot.hidden = true;
         }
@@ -2107,7 +2132,7 @@ function renderComposite(forecast,location=forecast,view=null){
         if (Number.isFinite(feelsRatio)) {
           cursorFeelsDot.hidden = false;
           cursorFeelsDot.style.top = `${(feelsRatio * 100).toFixed(2)}%`;
-          cursorFeelsDot.style.color = temperatureColor(h.apparent_temperature?.[selectedHour]);
+          cursorFeelsDot.style.color = mainChart.comparison ? '#67f7e5' : temperatureColor(h.apparent_temperature?.[selectedHour]);
         } else {
           cursorFeelsDot.hidden = true;
         }
@@ -2182,8 +2207,11 @@ function renderComposite(forecast,location=forecast,view=null){
     }
     renderedLayout = layoutKey;
     renderedWidth = viewport;
-    mainChart = compositeSvg(h, width, false, chartTime(), position, span, daily, layers,moonPeriods,angles,celestialCanvas.astronomy,clouds);
+    mainChart = compositeSvg(h, width, false, chartTime(), position, span, daily, layers,moonPeriods,angles,celestialCanvas.astronomy,clouds,comparison.series);
     scroll.innerHTML = mainChart.svg;
+    comparisonAxis.innerHTML = (mainChart.labels || []).map(mark=>
+      `<span style="top:${100*mark.y/405}%;color:${mark.color || '#c4dcf1'}">${mark.value}</span>`
+    ).join('');
     cacheMainNodes();
     const scale = chartTextScale(scroll);
     updateZeroBadge();
@@ -2195,12 +2223,12 @@ function renderComposite(forecast,location=forecast,view=null){
     syncScrollEdges();
   }
   function draw(updateMini=true) {
-    if (layers.has('clouds') && clouds.some(c=>c.cover) && !root.querySelector('#trend-clouds')) {
+    if (!comparison.series && layers.has('clouds') && clouds.some(c=>c.cover) && !root.querySelector('#trend-clouds')) {
       defineTrendClouds(root,clouds,angles);
     }
     drawMain();
     if (updateMini) {
-      const small = compositeSvg(h,mini.clientWidth || scroll.clientWidth || 700,true,chartTime(),0,n,daily,layers,moonPeriods,angles,celestialCanvas.astronomy,clouds);
+      const small = compositeSvg(h,mini.clientWidth || scroll.clientWidth || 700,true,chartTime(),0,n,daily,layers,moonPeriods,angles,celestialCanvas.astronomy,clouds,comparison.series);
       mini.querySelector('svg')?.remove();
       mini.insertAdjacentHTML('afterbegin',small.svg);
       mini._svg = mini.querySelector('svg');
@@ -2307,6 +2335,7 @@ function renderComposite(forecast,location=forecast,view=null){
       </div>
       <time class="composite-hour-time" data-h="time"><strong data-h="clock"></strong><span data-h="date"></span></time>
     </div>
+    <div class="compare-hour" data-h="comparison" hidden></div>
     <div class="composite-hour-celestial" data-h="celestialRow" hidden>
       <div class="hour-celestial-item hour-celestial-sun">
         <span class="hour-celestial-icon" aria-hidden="true"><canvas class="hour-sun-canvas" data-size="40" width="80" height="80" style="width:40px;height:40px"></canvas></span>
@@ -2340,7 +2369,10 @@ function renderComposite(forecast,location=forecast,view=null){
   chartFrame = document.createElement('div');
   chartFrame.className = 'composite-chart-frame';
   scroll.before(chartFrame);
-  chartFrame.append(scroll, zeroBadge, cursor, hourCard);
+  const comparisonAxis = document.createElement('div');
+  comparisonAxis.className = 'compare-axis';
+  comparisonAxis.setAttribute('aria-hidden','true');
+  chartFrame.append(scroll, comparisonAxis, zeroBadge, cursor, hourCard);
   function positionHourCard(opening=false, lockTop=false) {
     if (!detailsOpen || hourCard.hidden) return;
     const chart = chartFrame.getBoundingClientRect();
@@ -2464,6 +2496,9 @@ function renderComposite(forecast,location=forecast,view=null){
     hRefs.time.setAttribute('datetime', time);
     hRefs.clock.textContent = time.slice(11, 16);
     hRefs.date.textContent = `${dayLabel} ${time.slice(5, 10).replace('-', '/')}`;
+
+    hRefs.comparison.hidden = !comparison.series || i < comparison.series.first;
+    if (!hRefs.comparison.hidden) hRefs.comparison.innerHTML = comparisonDetail(comparison.series,i);
 
     // Update 3x2 metric grid in place
     // Row 1: humidity, pressure, UV
@@ -2815,6 +2850,10 @@ function renderComposite(forecast,location=forecast,view=null){
   });
   root._refreshWindUnit = () => {
     modelPanel.paint();
+    if (comparison.series) {
+      comparison.paint();
+      refreshChart();
+    }
     updateBrief();
     refreshHourlyWind?.();
     refreshWeekWind?.();
@@ -2866,7 +2905,7 @@ function renderComposite(forecast,location=forecast,view=null){
     draw();
   });
   root._interacting = () => Boolean(detailsOpen || touchGesture || pinch || pan || drag || returning ||
-    layerPicker.open || root.querySelector('.metric-picker[open]'));
+    layerPicker.open || comparison.picker.open || root.querySelector('.metric-picker[open]'));
   const activeMetric = panel => panel.querySelector('[data-value][aria-pressed=true]')?.dataset.value;
   root._viewState = () => ({
     span, layers: [...layers], scrollY: window.scrollY,

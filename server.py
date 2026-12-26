@@ -1,5 +1,6 @@
 """Dependency-free weather server with bounded upstream caches."""
 import cnemc
+import forecasts
 import datetime
 import email.utils
 import gzip
@@ -138,7 +139,8 @@ def upstream_url(path, query):
         # Independent from the main forecast: only fetched when the panel opens.
         return 'https://api.open-meteo.com/v1/forecast?' + urlencode(dict(
             latitude=round(lat, 4), longitude=round(lon, 4), timezone='auto',
-            forecast_days=7, wind_speed_unit='ms', models='ecmwf_ifs025,gfs_global,icon_global',
+            forecast_days=7, wind_speed_unit='ms', models=','.join(forecasts.MODELS),
+            hourly=forecasts.COMPARISON_FIELDS,
             daily='temperature_2m_max,temperature_2m_min,precipitation_sum,wind_gusts_10m_max'))
     if path == '/api/air':
         return 'https://air-quality-api.open-meteo.com/v1/air-quality?' + urlencode(dict(latitude=round(lat, 4), longitude=round(lon, 4), timezone='auto', past_days=3, forecast_days=7, hourly=','.join(AIR_POLLUTANTS), current=','.join(AIR_POLLUTANTS)))
@@ -147,7 +149,7 @@ def upstream_url(path, query):
     return 'https://api.open-meteo.com/v1/forecast?' + urlencode(dict(latitude=round(lat, 4), longitude=round(lon, 4), timezone='auto', forecast_days=7, past_days=3, wind_speed_unit='ms', hourly=HOURLY, current='temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,wind_gusts_10m,relative_humidity_2m,precipitation,rain,showers,snowfall,cloud_cover', daily='temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum,precipitation_probability_max,sunrise,sunset,sunshine_duration,uv_index_max,wind_direction_10m_dominant,wind_gusts_10m_max'))
 
 
-def cached_fetch(url, reverse=False, *, ttl=600, timeout=20):
+def cached_fetch(url, reverse=False, *, ttl=600, timeout=20, headers=None):
     global REVERSE_LAST
     if reverse:
         ttl = 86400
@@ -162,8 +164,14 @@ def cached_fetch(url, reverse=False, *, ttl=600, timeout=20):
     if result is not None:
         return result
     def fetch():
-        with urlopen(Request(url, headers={'User-Agent': USER_AGENT}), timeout=timeout) as response:
-            data = json.load(response)
+        request = Request(url, headers={'User-Agent': USER_AGENT})
+        for key, value in (headers or {}).items():
+            request.add_unredirected_header(key, value)
+        with urlopen(request, timeout=timeout) as response:
+            if headers and response.headers.get('Content-Encoding', '').lower() == 'gzip':
+                data = json.loads(gzip.decompress(response.read()))
+            else:
+                data = json.load(response)
         if isinstance(data, dict) and data.get('status') == '0':
             code = data.get('infocode')
             message = {'10001': '高德 Key 无效，请检查 Web 服务 API Key', '10003': '高德接口调用额度已用完', '10004': '高德接口调用过于频繁，请稍后重试', '10005': '高德 Key 的 IP 白名单限制了当前服务器', '10009': '高德 Key 的服务类型不匹配，请使用 Web 服务 API Key'}.get(code, '高德地址服务请求失败，请检查 Key、权限及配额')
@@ -537,6 +545,8 @@ class Handler(SimpleHTTPRequestHandler):
             query = parse_qs(parsed.query)
             if parsed.path in ('/api/search', '/api/reverse'):
                 return self.respond(200, location_lookup(parsed.path, query))
+            if parsed.path == '/api/weather' and query.get('source', ['auto'])[0] not in ('auto', 'qweather', *forecasts.MODELS):
+                return self.respond(400, {'error': '不支持的天气来源'})
             url = upstream_url(parsed.path, query)
         except AddressServiceError as error:
             return self.respond(503, {'error': str(error)})
@@ -545,6 +555,10 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             if parsed.path == '/api/air':
                 payload = air_quality(query, url)
+            elif parsed.path == '/api/weather':
+                payload = forecasts.primary(url, query.get('source', ['auto'])[0], cached_fetch)
+            elif parsed.path == '/api/models':
+                payload = forecasts.comparison(url, query.get('qweather') == ['1'], cached_fetch)
             else:
                 payload = cached_fetch(url)
         except AddressServiceError as error:

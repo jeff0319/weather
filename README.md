@@ -4,7 +4,15 @@
 
 [下载主分支源码](https://github.com/jeff0319/weather/archive/refs/heads/main.zip) · [快速启动](#快速启动) · [主图操作](#主图操作) · [图例与数据口径](#图例与数据口径) · [空气质量](#空气质量) · [升级与维护](#升级与维护)
 
-## v3.1.0 更新
+## v3.2.0 多源天气预报
+
+- **切换主预报**　点趋势图日期旁的「自动优选」，可选 ECMWF IFS、GFS Global 或 ICON Global。配置[和风天气](#配置和风天气可选)后，也可以选用和风逐小时预报。
+- **主图对比**　在同一菜单中开启「多模型对比」，勾选至少两项预报，点「应用」。主图和缩略图共用时间轴，支持查看均值线、分歧带和每个来源的曲线。点「退出对比」恢复原有图层和时间范围。
+- **降雨时段**　各行的亮条表示相应来源预报有雨的时段。短期摘要显示预报降雨的来源数，以及对同一轮雨停雨时间的估计范围。
+
+[查看版本差异](https://github.com/jeff0319/weather/compare/v3.1.0...v3.2.0) · [从旧版升级](#升级与维护)
+
+### v3.1.0 更新
 
 - **天气摘要与昨日对比**　当前气温下方显示与昨天同一时间的温差。趋势图上方沿用原有的六小时提示栏，概括天气变化、雨雪起止、明显升降温或较强阵风。
 - **阵风**　当前天气、小时详情、七天和逐小时列表都能查看阵风。打开「图层」可单独启用阵风曲线。
@@ -105,6 +113,7 @@ python3 server.py
 | 精确调整起止时间 | 拖动选区左右两侧的竖条。键盘聚焦竖条后，按左右方向键每次调整 1 小时 |
 | 查看某一小时 | 电脑上点击主图打开详情，再移动鼠标或用左右方向键切换时刻。手机上轻点打开，左右拖动切换时刻 |
 | 关闭详情 | 再点一次主图、点击外部或按 Esc。详情卡优先放在主图上方，空间不足时自动换位，内容较多时可在卡片内滚动 |
+| 切换预报和对比 | 在日期右侧的来源菜单中选择主预报、参与对比的来源和显示方式。对比中可切换气温、体感、风速、阵风、气压和降水量，点「分线」显示各来源曲线 |
 | 精简图表 | 点「图层」选择「精简 / 降水 / 全部」预设或单独勾选要看的内容，主图和缩略图会同步更新。打开小时详情时，图层面板会自动收起 |
 | 切换风速单位 | 点击当前天气中的「风速」即可在 `m/s` 与 `km/h` 之间切换，阵风和多模型对比同步换算 |
 | 快速切换常用城市 | 打开右上角搜索框后，下方会展示最近查看过的最多 5 个城市胶囊，点击即可切换或移除 |
@@ -112,7 +121,7 @@ python3 server.py
 
 小时详情卡顶部显示所选时间、天气、气温、体感和风况，中间显示太阳和月亮的高度、月相及亮面比例。底部列出湿度、气压、紫外线和降水概率，另外两格优先显示雨量和雪量，空余位置显示能见度或露点。
 
-浏览器会记住上次选择的地点、最近查看城市、风速单位、主图图层和七天预报指标。
+浏览器会记住上次选择的地点、最近查看城市、风速单位、主图图层、主预报来源、多模型显示偏好和七天预报指标。
 
 ## 图例与数据口径
 
@@ -157,7 +166,13 @@ python3 server.py
 
 **昨天此时的气温从哪里来？** 取预报地点当地时间前一天的模型气温。非整点按相邻两个整点线性插值，缺测时不显示温差。温差小于 0.5°C 显示「相近」。
 
-**如何比较预报模型？** 「多模型对比」通过 [Open-Meteo](https://open-meteo.com/en/docs) 查询 ECMWF IFS、GFS Global 和 ICON Global 的七天预报。曲线颜色与表格中的模型名称对应。按当地日期对齐，降水量按雨雪水当量合计，阵风按日最大值比较。差值取当天所选指标可用值的最大值减最小值，至少需要两个模型。缺测显示「—」。首页继续使用默认预报，比较结果不改变首页的数值。
+**切换主预报会改变什么？** [Open-Meteo 自动优选](https://open-meteo.com/en/docs)提供基础时间轴、当前天气、历史、日月和缺失字段。切换来源会改变未来逐小时预报、摘要和七天列表。和风的天气代码会映射至相近的 WMO 类别，日值由逐小时数据汇总，今天已经过去的时段使用自动优选。和风未提供的积雪深度不会用降水量推算。所选来源异常时页面标明回退，下一次刷新重试原选择。基础服务也不可用时保留已显示的天气。
+
+**如何读多模型主图？** 橙色虚线是主预报。青色实线是所选来源在同一时刻的等权平均，半透明带连接各小时最低值和最高值。自动优选已经综合多个模型，只作为参考，不参与平均。选择某一模型作为主预报时，它在统计中最多出现一次。分歧带描述各家预报差距，无法据此推断实际天气落入带内的概率。历史时段及有效数值不足两项的小时不画统计线和分歧带。点未来的某一小时，可查看主预报、各来源数值、天气、均值和极差。
+
+**如何比较降雨？** 降水量用分组柱表示，单位为 mm，含雨雪水当量。图底每一行单独标出该来源的降雨时段，亮色表示有雨，暗色表示无雨，缺测留空。摘要统计未来 6 小时雨量完整的来源。只有至少两项预报的首轮降雨时段重叠，并且都能找到随后的无雨时段，才给出停雨时间范围。预报有雨的来源占比不代表降雨概率。
+
+**七天多模型对比**　下方「多模型对比」按当地日期展示三个全球模型。选择和风作为主预报或将其纳入主图对比时，表格也包含可用的和风数据。和风缺少完整一天的小时数据时，相关日值留空。差值取所选指标的最高值减最低值，至少需要两项有效数据。主图与表格按需共享请求。
 
 **七天预报如何汇总？** 七天和逐小时列表都提供 10 个指标。七天列表对气温、体感、湿度和气压显示每日范围，对雨量和雪量显示每日累计，对降水概率、风速、阵风和紫外线显示每日最高值。逐小时阵风是该时刻之前一小时的最大阵风。
 
@@ -210,27 +225,38 @@ python3 server.py
 
 Key 由后端读取，请勿写入前端或提交到仓库。浏览器只在请求定位时获取设备坐标，不持续跟踪。天气和境外空气质量查询使用所选地点的经纬度，向总站查询实测值时只发送城市代码。配置高德后，常规搜索词和定位坐标会发送给高德。自动切换或手动选择全球搜索时，搜索词会发送给 Open-Meteo。启用 Geoapify 后，备用地址解析会将原始 GPS 坐标发送给 Geoapify。地址解析失败时仍可按已取得的坐标查看天气。
 
-## 升级与维护
+## 配置和风天气（可选）
 
-**从 v3.0.x 升级到 v3.1.0**　更新完整的 `public/` 和 `server.py`，保留 `.env`。多模型对比沿用现有天气服务，无需新增密钥或依赖。直接运行 Python 时重启服务，默认 Compose 部署使用下方命令重新创建容器。
+默认不需要和风账号。要启用和风，在[控制台](https://console.qweather.com/)取得[专属 API Host](https://dev.qweather.com/docs/configuration/api-host/) 和项目的 [API KEY](https://dev.qweather.com/docs/configuration/authentication/)，将以下两项填入项目根目录的 `.env`。保留已有的高德和 Geoapify 配置。
 
-**从 v2.1.x 至 v2.3.x 升级到 v3.1.0**　请同步更新 `public/`、`server.py` 和 `compose.yaml`。如需海外 GPS 地址解析，可按[配置定位服务](#配置定位服务)添加 `GEOAPIFY_KEY`。保留已有的 `.env`。直接运行 Python 时，更新后重启 `python3 server.py`。使用默认 Compose 挂载并跟踪 `main` 时，在项目目录执行以下命令，容器会重新加载后端文件，无需重新构建镜像。
-
-```sh
-git pull --ff-only
-docker compose up -d --force-recreate weather
+```dotenv
+QWEATHER_HOST=你的专属域名
+QWEATHER_KEY=你的项目API_KEY
 ```
 
-使用源码压缩包部署时，解压后更新上述文件，再按对应方式重启。服务启动后刷新浏览器。
+Host 形如 `abc.xy.qweatherapi.com`，无需填写接口路径。两项都配置后，重启 Python 服务或执行 `docker compose up -d`。打开主图的来源菜单即可选择「和风天气」，也可以单独勾选「和风」参与统计。
 
-**从 v2.0.1 或更早版本升级**　请同时更新 `public/`、`server.py` 和 `cnemc.py`，以启用中国环境监测总站城市实测数据。使用 Docker 的部署还需更新 `Dockerfile` 和 `compose.yaml`，重新构建镜像。使用默认 Compose 配置、跟踪 `main` 的部署可执行以下命令。
+后端通过请求头认证，密钥不下发给浏览器。只有选择和风或将其加入正在使用的对比时，后端才向该域名发送保留两位小数的坐标，查询[逐小时预报](https://dev.qweather.com/docs/api/weather/weather-hourly-forecast/)。切换城市和自动刷新可能消耗接口额度，公开部署前请确认账户配额、访问控制和服务条款。服务器缓存同一地点的和风响应 10 分钟。
+
+## 升级与维护
+
+**从 v2.1.x 至 v3.1.x 升级到 v3.2.0**　更新完整的 `public/`、`server.py`、`cnemc.py` 和新增的 `forecasts.py`，保留 `.env`。直接运行 Python 时重启服务即可。使用 Docker 时同步更新 `Dockerfile` 和 `compose.yaml`。在跟踪最新主分支的部署目录执行以下命令。
 
 ```sh
 git pull --ff-only
 docker compose up -d --build
 ```
 
-默认配置将 [public/](public/)、[server.py](server.py) 和 [cnemc.py](cnemc.py) 只读挂载进容器。请保留这三个路径。后续更新可按改动范围选择操作。
+使用源码压缩包部署时，解压后更新上述文件，再按对应方式重启。服务启动后刷新浏览器。
+
+**从 v2.0.1 或更早版本升级**　请同时更新 `public/`、`server.py`、`forecasts.py` 和 `cnemc.py`，以启用中国环境监测总站城市实测数据。使用 Docker 的部署还需更新 `Dockerfile` 和 `compose.yaml`，重新构建镜像。使用默认 Compose 配置、跟踪 `main` 的部署可执行以下命令。
+
+```sh
+git pull --ff-only
+docker compose up -d --build
+```
+
+默认配置将 [public/](public/)、[server.py](server.py)、[forecasts.py](forecasts.py) 和 [cnemc.py](cnemc.py) 只读挂载进容器。请保留这四个路径。后续更新可按改动范围选择操作。
 
 | 改动 | 拉取代码后的操作 |
 | --- | --- |
@@ -254,6 +280,7 @@ python3 -m unittest discover -s tests
 node --check public/app.js
 node --check public/insights.js
 node --check public/models.js
+node --check public/forecast.js
 node --check public/composite.js
 node --check public/sky.js
 node --check public/atmosphere.js
@@ -264,10 +291,12 @@ node tests/chart-interaction.cjs
 node tests/location-search.cjs
 node tests/insights.cjs
 node tests/refresh.cjs
+node tests/forecast.cjs
 ```
 
 ## 数据来源与致谢
 
+- 可选的全球逐小时预报由[和风天气](https://www.qweather.com/)提供。使用时请遵守其[数据归因要求](https://developer.qweather.com/attribution.html)。
 - 国内空气质量实测值来自[中国环境监测总站](https://air.cnemc.cn:18007/)。使用公开发布平台，接口可能变更。请遵守[总站法律声明](https://www.cnemc.cn/flsm/)，商业使用请事先确认授权。
 - 天气与其他地区的空气质量数据来自 [Open-Meteo](https://open-meteo.com/) 和 [CAMS](https://atmosphere.copernicus.eu/)。页面保留 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 署名链接。部署前请核对数据提供方的使用条件与配额。
 - 国内地点搜索、坐标转换和地址解析优先使用[高德地图](https://lbs.amap.com/)。搜索结果的坐标转换参考 [wandergis/coordtransform](https://github.com/wandergis/coordtransform)，许可声明见 [server.py](server.py)。
