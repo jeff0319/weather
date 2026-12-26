@@ -47,13 +47,35 @@ class ForecastTests(unittest.TestCase):
         with patch.dict('os.environ', self.config):
             self.assertEqual(forecasts.qweather_host(), 'example.xy.qweatherapi.com')
             fetch = Mock(return_value=self.base)
-            self.assertTrue(forecasts.primary(self.url, 'auto', fetch)['qweather_enabled'])
+            result = forecasts.primary(self.url, 'auto', fetch)
+            self.assertTrue(result['qweather_enabled'])
+            self.assertNotIn('qweather_issue', result)
             fetch.assert_called_once()
         fetch = Mock(return_value=self.base)
         auto = forecasts.primary(self.url, 'qweather', fetch)
         self.assertFalse(auto['qweather_enabled'])
+        self.assertNotIn('qweather_issue', auto)
         self.assertEqual(auto['fallback_from'], 'qweather')
         fetch.assert_called_once()
+
+    def test_misconfiguration_explained_without_sending_or_exposing_credentials(self):
+        for host, key, issue in (
+            ('weather.example.org', 'private-test-key', 'invalid_host'),
+            ('', 'private-test-key', 'missing_host'),
+            ('example.xy.qweatherapi.com', '', 'missing_key'),
+        ):
+            with self.subTest(issue=issue), patch.dict('os.environ', QWEATHER_HOST=host, QWEATHER_KEY=key):
+                for source in ('auto', 'qweather'):
+                    fetch = Mock(return_value=self.base)
+                    result = forecasts.primary(self.url, source, fetch)
+                    self.assertFalse(result['qweather_enabled'])
+                    self.assertEqual(result['qweather_issue'], issue)
+                    self.assertEqual(result['source'], 'auto')
+                    self.assertNotIn('private-test-key', json.dumps(result))
+                    if host:
+                        self.assertNotIn(host, json.dumps(result))
+                    fetch.assert_called_once()
+                    self.assertEqual(fetch.call_args.args[0], self.url)
 
     def test_untrusted_url_never_receives_auth(self):
         for host in ('bad.host', 'evil.org/path.qweatherapi.com', 'evil.org?q.qweatherapi.com',

@@ -236,6 +236,11 @@ function mountForecastTools(root,forecast,location,now,onChange) {
   const picker=document.createElement('details');
   picker.className='forecast-picker';
   const choices=['auto',...available.map(m=>m.id)];
+  const setupHint = {
+    missing_key: '和风天气未启用。请在 .env 填写 QWEATHER_KEY，然后重启服务。',
+    missing_host: '和风天气未启用。请在 .env 填写 QWEATHER_HOST，然后重启服务。',
+    invalid_host: '和风天气未启用。请将 QWEATHER_HOST 改为和风控制台「设置」中的专属 API Host（以 .qweatherapi.com 结尾），然后重启服务。'
+  }[forecast.qweather_issue];
   const checked=b=>b?'checked':'';
   picker.innerHTML=`<summary aria-label="预报来源和多模型设置">${forecastNames[source]}<span aria-hidden="true">⌄</span></summary>
     <form class="forecast-options">
@@ -255,6 +260,12 @@ function mountForecastTools(root,forecast,location,now,onChange) {
     </form>`;
   layer.before(picker);
   const form=picker.querySelector('form'), fields=form.elements;
+  if (setupHint) {
+    const hint=document.createElement('span');
+    hint.className='source-note';
+    hint.textContent=setupHint;
+    form.querySelector('.forecast-switch').before(hint);
+  }
   const error=form.querySelector('[role=alert]');
   function configure() {
     form.querySelector('fieldset').hidden=!fields.enabled.checked;

@@ -234,7 +234,9 @@ QWEATHER_HOST=你的专属域名
 QWEATHER_KEY=你的项目API_KEY
 ```
 
-Host 形如 `abc.xy.qweatherapi.com`，无需填写接口路径。两项都配置后，重启 Python 服务或执行 `docker compose up -d`。打开主图的来源菜单即可选择「和风天气」，也可以单独勾选「和风」参与统计。
+在[和风控制台的设置页](https://console.qweather.com/setting)复制账号专属的 API Host，形如 `abc.xy.qweatherapi.com`。请勿填写本天气网页的访问域名、项目 ID 或接口路径。两项都配置后，重启 Python 服务或执行 `docker compose up -d`，刷新页面，点趋势图日期旁的「自动优选」，在「主预报」中选择「和风天气」并应用。也可以单独勾选「和风」参与统计。
+
+两项都留空时隐藏和风选项。缺少一项或域名不符合要求时，来源菜单会说明原因。后端只向 `.qweatherapi.com` 下的专属域名发送和风密钥。
 
 后端通过请求头认证，密钥不下发给浏览器。只有选择和风或将其加入正在使用的对比时，后端才向该域名发送保留两位小数的坐标，查询[逐小时预报](https://dev.qweather.com/docs/api/weather/weather-hourly-forecast/)。切换城市和自动刷新可能消耗接口额度，公开部署前请确认账户配额、访问控制和服务条款。服务器缓存同一地点的和风响应 10 分钟。
 

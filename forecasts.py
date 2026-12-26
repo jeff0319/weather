@@ -13,11 +13,22 @@ COMPARISON_FIELDS = ('temperature_2m,apparent_temperature,wind_speed_10m,wind_gu
 OPTIONAL_ERRORS = (OSError, HTTPException, ValueError, EOFError, KeyError, TypeError, AttributeError, IndexError)
 
 
+def _qweather_config():
+    """Return the trusted destination and a public diagnostic without credentials."""
+    raw = os.getenv('QWEATHER_HOST', '').strip()
+    key = os.getenv('QWEATHER_KEY', '').strip()
+    if not raw:
+        return '', 'missing_host' if key else None
+    host = raw.lower().removeprefix('https://').rstrip('/')
+    if not re.fullmatch(r'(?:[a-z0-9-]+\.)+qweatherapi\.com', host):
+        return '', 'invalid_host'
+    if not key:
+        return '', 'missing_key'
+    return host, None
+
+
 def qweather_host():
-    host = os.getenv('QWEATHER_HOST', '').strip().lower().removeprefix('https://').rstrip('/')
-    if os.getenv('QWEATHER_KEY', '').strip() and re.fullmatch(r'(?:[a-z0-9-]+\.)+qweatherapi\.com', host):
-        return host
-    return ''
+    return _qweather_config()[0]
 
 
 def _finite(value):
@@ -186,7 +197,10 @@ def _overlay(base, extra, start):
 
 def primary(url, source, fetch):
     base = fetch(url, timeout=14 if source != 'auto' else 20)
-    result = dict(base, source='auto', qweather_enabled=bool(qweather_host()))
+    host, issue = _qweather_config()
+    result = dict(base, source='auto', qweather_enabled=bool(host))
+    if issue:
+        result['qweather_issue'] = issue
     if source == 'auto':
         return result
     try:
