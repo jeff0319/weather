@@ -128,6 +128,7 @@ const statusTimers = new Map();
 function status(message, error = false, target = 'status') {
   clearTimeout(statusTimers.get(target));
   const notice = $(target);
+  delete notice.dataset?.search;
   notice.textContent = message;
   notice.classList.toggle('error', error);
   if (error && message) {
@@ -271,22 +272,27 @@ $('search').addEventListener('submit', e => {
   searchCities();
 });
 
+function searchStatus(message, error = false) {
+  status(message, error);
+  $('status').dataset.search = 'true';
+}
+
 async function searchCities(globalOnly = false) {
   const q = $('city-input').value.trim();
   if (q.length < 2) return;
   const id = ++searchId;
   const button = $('search').querySelector('button');
   button.disabled = true;
-  status('正在搜索城市…');
+  searchStatus('正在搜索城市…');
   $('results').replaceChildren();
   try {
     const result = await api(`/api/search?name=${encodeURIComponent(q)}${globalOnly ? '&scope=global' : ''}`);
     if (id !== searchId) return;
     if (!result.results?.length) {
-      status('未找到地点，请尝试完整城市名或英文名。');
+      searchStatus('未找到地点，请尝试完整城市名或英文名。');
       return;
     }
-    status('请选择城市');
+    searchStatus('请选择城市');
     for (const item of result.results) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -307,15 +313,17 @@ async function searchCities(globalOnly = false) {
       $('results').append(more);
     }
   } catch (e) {
-    if (id === searchId) status(e.message || '城市搜索失败', true);
+    if (id === searchId) searchStatus(e.message || '城市搜索失败', true);
   } finally {
-    button.disabled = false;
+    if (id === searchId) button.disabled = false;
   }
 }
 
 function closeLocationSearch() {
   if ($('search').hidden) return;
   searchId++;
+  $('search').querySelector('button').disabled = false;
+  if ($('status').dataset.search) status('');
   $('search').hidden = true;
   $('toggle-search').setAttribute('aria-expanded', 'false');
   $('results').replaceChildren();
@@ -334,7 +342,8 @@ $('city-input').addEventListener('input', () => {
 });
 
 document.addEventListener('click', e => {
-  if (!e.target.closest('.toolbar')) closeLocationSearch();
+  // A search action can remove its own button before the click reaches document.
+  if (!e.composedPath().includes(document.querySelector('.toolbar'))) closeLocationSearch();
 });
 
 $('search').addEventListener('keydown', e => {
