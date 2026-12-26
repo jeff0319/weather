@@ -40,6 +40,8 @@ function recordRecentPlace(p) {
     latitude: p.latitude,
     longitude: p.longitude,
     adcode: p.adcode || '',
+    district: p.district || '',
+    street: p.street || '',
   };
   const key = placeKey(entry);
   const next = [entry, ...loadRecentPlaces().filter(item => placeKey(item) !== key)].slice(0, 5);
@@ -216,7 +218,9 @@ async function load(next = place) {
   $('weather').classList.add('is-refreshing');
   try {
     const coord = `lat=${next.latitude}&lon=${next.longitude}`;
-    const needsReverse = Boolean(next.autoLocated && next.addressProvider !== 'amap');
+    const hasAddress = next.addressProvider === 'amap' ||
+      (next.addressProvider === 'geoapify' && next.addressVersion === 2);
+    const needsReverse = Boolean(next.autoLocated && !hasAddress);
     const airEarly = needsReverse ? null : api('/api/air?' + airQuery(next)).catch(() => null);
     const [forecast, address] = await Promise.allSettled([
       api(`/api/weather?${coord}`),
@@ -262,20 +266,24 @@ async function load(next = place) {
   }
 }
 
-$('search').addEventListener('submit', async e => {
+$('search').addEventListener('submit', e => {
   e.preventDefault();
+  searchCities();
+});
+
+async function searchCities(globalOnly = false) {
   const q = $('city-input').value.trim();
   if (q.length < 2) return;
   const id = ++searchId;
-  const button = e.submitter || $('search').querySelector('button');
+  const button = $('search').querySelector('button');
   button.disabled = true;
   status('正在搜索城市…');
   $('results').replaceChildren();
   try {
-    const result = await api(`/api/search?name=${encodeURIComponent(q)}`);
+    const result = await api(`/api/search?name=${encodeURIComponent(q)}${globalOnly ? '&scope=global' : ''}`);
     if (id !== searchId) return;
     if (!result.results?.length) {
-      status('没有找到地点，请尝试省、市或区县的完整名称。');
+      status('未找到地点，请尝试完整城市名或英文名。');
       return;
     }
     status('请选择城市');
@@ -291,12 +299,19 @@ $('search').addEventListener('submit', async e => {
       };
       $('results').append(b);
     }
+    if (result.results[0].source === 'amap') {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.textContent = '搜索全球地点';
+      more.onclick = () => searchCities(true);
+      $('results').append(more);
+    }
   } catch (e) {
     if (id === searchId) status(e.message || '城市搜索失败', true);
   } finally {
     button.disabled = false;
   }
-});
+}
 
 function closeLocationSearch() {
   if ($('search').hidden) return;

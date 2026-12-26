@@ -2,9 +2,17 @@
 
 晴间是一款适合手机和桌面浏览器的天气网页。把气温、云量、日照、雨雪和风放在同一条时间轴上，可以看出一场雨会持续多久、雨停后何时放晴，以及入夜后会降温多少。
 
-[下载 v2.3.1 源码](https://github.com/jeff0319/weather/archive/refs/tags/v2.3.1.zip) · [快速启动](#快速启动) · [主图操作](#主图操作) · [图例与数据口径](#图例与数据口径) · [空气质量](#空气质量) · [升级与维护](#升级与维护)
+[下载 v3.0.0 源码](https://github.com/jeff0319/weather/archive/refs/tags/v3.0.0.zip) · [快速启动](#快速启动) · [主图操作](#主图操作) · [图例与数据口径](#图例与数据口径) · [空气质量](#空气质量) · [升级与维护](#升级与维护)
 
-## v2.3.1 更新
+## v3.0.0 更新
+
+- **全球城市搜索**　高德无结果或不可用时自动切换到 Open-Meteo。遇到国内同名地点，可在候选列表中选择「搜索全球地点」。
+- **海外自动定位**　可选配 Geoapify，在高德无法解析地址时接手。未配置时仍可按 GPS 坐标查看天气。
+- **中文城市名**　东京、伦敦等城市优先显示中文名，区和街道放在详细地址里。
+
+[查看版本差异](https://github.com/jeff0319/weather/compare/v2.3.1...v3.0.0) · [从旧版升级](#升级与维护)
+
+### v2.3.1 更新
 
 - **手机小时详情**　修复打开详情后左右滑动偶尔停在某一小时的问题。滑动时遇到整分钟刷新或窗口大小变化，主图会等手指松开后再重绘。手势被系统中断后，可以直接继续滑动。
 - **日落光晕**　修复晴天临近日落时，宽屏上太阳右侧和下方出现矩形边缘的问题。光晕向外自然淡出，日月轨迹和大小保持不变。
@@ -30,9 +38,9 @@
 
 ## 快速启动
 
-后端只依赖 Python 标准库，前端无需安装依赖或构建。默认显示南京天气，**查看天气和空气质量无需配置 Key**。城市搜索和定位后的详细地址解析需要[配置高德服务](#配置高德服务)。
+后端只依赖 Python 标准库，前端无需安装依赖或构建。默认显示南京天气，**查看天气和空气质量无需配置 Key**。全球城市搜索也无需 Key。国内地址搜索和 GPS 地址解析可按需[配置定位服务](#配置定位服务)。
 
-可以[下载 v2.3.1 源码](https://github.com/jeff0319/weather/archive/refs/tags/v2.3.1.zip)并解压，进入项目目录。也可以用 Git 克隆主分支，方便后续更新。
+可以[下载 v3.0.0 源码](https://github.com/jeff0319/weather/archive/refs/tags/v3.0.0.zip)并解压，进入项目目录。也可以用 Git 克隆主分支，方便后续更新。
 
 ```sh
 git clone https://github.com/jeff0319/weather.git
@@ -55,7 +63,7 @@ docker compose up -d --build
 python3 server.py
 ```
 
-两种方式启动后都可打开 [http://localhost:8080](http://localhost:8080)。同一局域网的手机可访问 `http://电脑局域网IP:8080`。浏览器定位通常需要 HTTPS 或 `localhost`，手机通过局域网 HTTP 访问时可以使用已配置的城市搜索。
+两种方式启动后都可打开 [http://localhost:8080](http://localhost:8080)。同一局域网的手机可访问 `http://电脑局域网IP:8080`。浏览器定位通常需要 HTTPS 或 `localhost`，手机通过局域网 HTTP 访问时可以使用城市搜索。
 
 如需更换端口，直接运行时使用 `PORT=9000 python3 server.py`。使用 Docker 时，将 [compose.yaml](compose.yaml) 中的端口映射改为 `"9000:8080"`，再执行 `docker compose up -d`。
 
@@ -141,7 +149,11 @@ python3 server.py
 
 **缺测时显示什么？** 总站接口暂时不可用时，可沿用监测时间距今不超过 3 小时的缓存实测值。没有可用数据时显示「—」。中国大陆只显示实际监测时刻的数据，不用模型补齐历史或未来时段。其他地区继续使用 Open-Meteo / CAMS，并标注「估算」。
 
-## 配置高德服务
+## 配置定位服务
+
+城市搜索优先使用高德。未配置高德、没有有效结果或请求失败时，自动使用 [Open-Meteo / GeoNames](https://open-meteo.com/en/docs/geocoding-api)。如果高德返回国内同名地点，可点击候选列表末尾的「搜索全球地点」。部分城市的简体中文别名不完整，可尝试英文名。全球搜索会将「东京」按 Tokyo 查询。
+
+GPS 定位优先使用高德。若要在高德不可用或未返回有效地址时解析海外地址，可在 `.env` 增加 `GEOAPIFY_KEY=你的Geoapify密钥`，在 [Geoapify](https://myprojects.geoapify.com/) 申请。未配置或解析失败时仍按原始 GPS 坐标查询天气。修改配置后重启 Python 服务，或运行 `docker compose up -d` 更新容器。
 
 在[高德开放平台](https://console.amap.com/dev/key/app)申请 **Web 服务** 类型的 Key。页面右上角的搜索支持城市和区县名称，至少输入两个字符。定位按钮会请求浏览器位置权限，取得坐标后再查询详细地址。
 
@@ -160,13 +172,11 @@ export AMAP_KEY='替换为你的高德 Web 服务 Key'
 python3 server.py
 ```
 
-Key 由后端读取，请勿写入前端或提交到仓库。浏览器只在请求定位时获取设备坐标，不持续跟踪。天气和境外空气质量查询使用所选地点的经纬度，向总站查询实测值时只发送城市代码。地点搜索与地址解析会把搜索词或坐标发送给高德。地址解析失败时仍可按已取得的坐标查看天气。
+Key 由后端读取，请勿写入前端或提交到仓库。浏览器只在请求定位时获取设备坐标，不持续跟踪。天气和境外空气质量查询使用所选地点的经纬度，向总站查询实测值时只发送城市代码。配置高德后，常规搜索词和定位坐标会发送给高德。自动切换或手动选择全球搜索时，搜索词会发送给 Open-Meteo。启用 Geoapify 后，备用地址解析会将原始 GPS 坐标发送给 Geoapify。地址解析失败时仍可按已取得的坐标查看天气。
 
 ## 升级与维护
 
-**从 v2.3.0 升级到 v2.3.1**　本次只需更新 `public/` 目录下的文件。跟踪 `main` 的部署可执行 `git pull --ff-only`，使用源码包的部署可[下载 v2.3.1 源码](https://github.com/jeff0319/weather/archive/refs/tags/v2.3.1.zip)并覆盖对应文件。直接运行 Python 或使用默认 Compose 挂载时，刷新页面即可，无需重启服务或重新构建镜像。
-
-**从 v2.1.0 或 v2.2.0 升级到 v2.3.1**　请同步更新 `public/` 和 `server.py`，保留已有的 `.env`。直接运行 Python 时，更新后重启 `python3 server.py`。使用默认 Compose 挂载并跟踪 `main` 时，在项目目录执行以下命令，容器会重新加载后端文件，无需重新构建镜像。
+**从 v2.1.x 至 v2.3.x 升级到 v3.0.0**　请同步更新 `public/`、`server.py` 和 `compose.yaml`。如需海外 GPS 地址解析，可按[配置定位服务](#配置定位服务)添加 `GEOAPIFY_KEY`。保留已有的 `.env`。直接运行 Python 时，更新后重启 `python3 server.py`。使用默认 Compose 挂载并跟踪 `main` 时，在项目目录执行以下命令，容器会重新加载后端文件，无需重新构建镜像。
 
 ```sh
 git pull --ff-only
@@ -193,7 +203,7 @@ docker compose up -d --build
 
 使用 `docker compose logs -f weather` 查看日志，使用 `docker compose down` 停止服务。直接运行 Python 时，后端更新后请重启进程。
 
-天气需要访问 `api.open-meteo.com`。国内空气质量需要访问 `air.cnemc.cn:18007`（HTTPS），其他地区使用 `air-quality-api.open-meteo.com`。启用高德服务还需访问 `restapi.amap.com`。天气、空气质量和地点搜索结果缓存在服务进程中，缓存期为 10 分钟，总站城市目录、定位坐标转换和逆地理编码结果缓存 24 小时。刷新页面时可能命中缓存。
+天气需要访问 `api.open-meteo.com`。国内空气质量需要访问 `air.cnemc.cn:18007`（HTTPS），其他地区使用 `air-quality-api.open-meteo.com`。全球搜索需要访问 `geocoding-api.open-meteo.com`，备用地址解析需要访问 `api.geoapify.com`。启用高德服务还需访问 `restapi.amap.com`。天气、空气质量和地点搜索结果缓存在服务进程中，缓存期为 10 分钟，总站城市目录、定位坐标转换和逆地理编码结果缓存 24 小时。刷新页面时可能命中缓存。
 
 ## 开发检查
 
@@ -214,7 +224,7 @@ node tests/chart-interaction.cjs
 
 - 国内空气质量实测值来自[中国环境监测总站](https://air.cnemc.cn:18007/)。使用公开发布平台，接口可能变更。请遵守[总站法律声明](https://www.cnemc.cn/flsm/)，商业使用请事先确认授权。
 - 天气与其他地区的空气质量数据来自 [Open-Meteo](https://open-meteo.com/) 和 [CAMS](https://atmosphere.copernicus.eu/)。页面保留 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 署名链接。部署前请核对数据提供方的使用条件与配额。
-- 地点搜索、坐标转换和地址解析使用[高德地图](https://lbs.amap.com/)。搜索结果的坐标转换参考 [wandergis/coordtransform](https://github.com/wandergis/coordtransform)，许可声明见 [server.py](server.py)。
+- 国内地点搜索、坐标转换和地址解析优先使用[高德地图](https://lbs.amap.com/)。搜索结果的坐标转换参考 [wandergis/coordtransform](https://github.com/wandergis/coordtransform)，许可声明见 [server.py](server.py)。
 - 日月位置、升落与月相计算使用 [Astronomy Engine 2.1.19](https://github.com/cosinekitty/astronomy)，MIT 许可见[本地库文件](public/vendor/astronomy-2.1.19.min.js)。
 - [月球表面颜色贴图](public/vendor/lroc_color_poles_1k.jpg)来自 [NASA Scientific Visualization Studio · CGI Moon Kit](https://science.nasa.gov/svs/cgi-moon-kit/)，由 Ernie Wright 制作，使用 LRO 任务的 LROC WAC 和 LOLA 数据。
 - 朝霞和晚霞评分算法改编自 [r-ayin/sunset-prediction](https://github.com/r-ayin/sunset-prediction)，参见[许可声明](public/vendor/sunset-prediction-LICENSE.txt)。

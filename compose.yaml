@@ -2,6 +2,7 @@ services:
   weather:
     build: .
     environment:
+      GEOAPIFY_KEY: ${GEOAPIFY_KEY:-}
       AMAP_KEY: ${AMAP_KEY:-}
     volumes:
       - type: bind

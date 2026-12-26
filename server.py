@@ -236,10 +236,13 @@ def amap_reverse(converted):
     except (ValueError, AttributeError):
         raise AddressServiceError('高德坐标转换失败，请稍后重试') from None
     url = 'https://restapi.amap.com/v3/geocode/regeo?' + urlencode(dict(key=amap_key(), location=f'{lon:.6f},{lat:.6f}', extensions='base', radius=1000, output='JSON'))
-    data = cached_fetch(url, reverse=True)
+    data = cached_fetch(url, reverse=True, timeout=4)
     if not isinstance(data.get('regeocode'), dict):
         raise AddressServiceError('高德未返回地址，请稍后重试')
-    return address_fields(data)
+    address = address_fields(data)
+    if address['name'] == '我的位置':
+        raise AddressServiceError('高德未返回有效地址')
+    return address
 
 
 def gcj_to_wgs(lon, lat):
@@ -303,6 +306,131 @@ def search_fields(data):
         if len(results) >= 8:
             break
     return {'results': results}
+
+
+def location_text(item, key):
+    value = item.get(key)
+    return value.strip() if isinstance(value, str) else ''
+
+
+CITY_NAMES = {
+    'jp': {'東京': '东京', 'tokyo': '东京', 'ōsaka': '大阪', 'osaka': '大阪', 'kyoto': '京都'},
+    'gb': {'london': '伦敦', '倫敦': '伦敦', 'greater london': '伦敦', '大伦敦': '伦敦'},
+    'us': {'new york': '纽约', 'new york city': '纽约', '紐約': '纽约',
+           'los angeles': '洛杉矶', 'san francisco': '旧金山'},
+    'fr': {'paris': '巴黎'},
+    'de': {'berlin': '柏林'},
+    'kr': {'seoul': '首尔', '서울': '首尔'},
+    'sg': {'singapore': '新加坡'},
+}
+
+
+def city_name(code, name):
+    return CITY_NAMES.get(code, {}).get(name.casefold(), name)
+
+
+def global_search(name):
+    # GeoNames indexes Japan's capital as 東京. Simplified 东京 only matches villages in China.
+    if name == '东京':
+        name = 'Tokyo'
+    url = 'https://geocoding-api.open-meteo.com/v1/search?' + urlencode(
+        dict(name=name, count=8, language='zh', format='json'))
+    data = cached_fetch(url, timeout=6)
+    results = []
+    for item in data.get('results', []):
+        if not isinstance(item, dict):
+            continue
+        city = city_name(location_text(item, 'country_code').lower(), location_text(item, 'name'))
+        try:
+            lat, lon = float(item['latitude']), float(item['longitude'])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not city or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            continue
+        region = location_text(item, 'admin1')
+        country = location_text(item, 'country') or location_text(item, 'country_code')
+        label = ' · '.join(dict.fromkeys(filter(None, [city, region, country])))
+        results.append(dict(name=city, admin1=region, country=country, label=label,
+                            latitude=lat, longitude=lon, source='open-meteo',
+                            district='', street='', adcode=''))
+    return {'results': results}
+
+
+def geoapify_reverse(query, key):
+    # Always use the original GPS coordinates, never AMap's converted values.
+    url = 'https://api.geoapify.com/v1/geocode/reverse?' + urlencode(dict(
+        lat=f"{float(query['lat'][0]):.6f}", lon=f"{float(query['lon'][0]):.6f}",
+        lang='zh', format='json', limit=1, apiKey=key))
+    data = cached_fetch(url, reverse=True, timeout=6)
+    for item in data.get('results', []):
+        if not isinstance(item, dict):
+            continue
+        address = geoapify_address(item)
+        if address:
+            return address
+    raise AddressServiceError('未找到地址，已保留定位坐标')
+
+
+def geoapify_address(item):
+    def field(key):
+        return location_text(item, key)
+
+    code = field('country_code').lower()
+    city, state, county = field('city'), field('state'), field('county')
+    district = field('district') or field('suburb')
+    name = city_name(code, city or county or district or state)
+    if not name:
+        return None
+
+    # Tokyo's special wards and London's boroughs can occupy the city field.
+    if code == 'jp' and state in ('東京都', '东京都', 'Tokyo', 'Tokyo Metropolis'):
+        state = '东京都'
+        if city.endswith(('区', '區', '-ku', ' Ward')):
+            name = '东京'
+            ward = city.replace('區', '区')
+            district = ' · '.join(dict.fromkeys(filter(None, [ward, district.replace('區', '区')])))
+    elif code == 'gb' and city_name(code, county) == '伦敦':
+        name = '伦敦'
+        if city_name(code, city) != name:
+            district = field('district') or city or field('suburb')
+
+    return dict(name=name, admin1=state, country=field('country'),
+                district=district if district != name else '',
+                street=' '.join(filter(None, [field('street'), field('housenumber')])),
+                adcode='', addressProvider='geoapify', addressVersion=2)
+
+
+LOCATION_ERRORS = (AddressServiceError, OSError, HTTPException, ValueError, TypeError, AttributeError)
+
+
+def location_lookup(path, query):
+    # Validate input before handling upstream failures (including a missing key).
+    try:
+        url = upstream_url(path, query)
+    except AddressServiceError:
+        url = None
+    reverse = path == '/api/reverse'
+    force_global = not reverse and query.get('scope') == ['global']
+    if url and not force_global:
+        try:
+            data = cached_fetch(url, reverse=reverse, timeout=4)
+            if reverse:
+                return amap_reverse(data)
+            result = search_fields(data)
+            if result['results']:
+                return result
+        except LOCATION_ERRORS:
+            pass
+    try:
+        if not reverse:
+            return global_search(query['name'][0].strip())
+        key = os.environ.get('GEOAPIFY_KEY', '').strip()
+        if key:
+            return geoapify_reverse(query, key)
+    except LOCATION_ERRORS:
+        if not reverse:
+            raise AddressServiceError('地点搜索暂不可用，请稍后重试') from None
+    raise AddressServiceError('地址解析暂不可用，已保留定位坐标')
 
 
 def air_quality(query, model_url):
@@ -401,6 +529,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return
         try:
             query = parse_qs(parsed.query)
+            if parsed.path in ('/api/search', '/api/reverse'):
+                return self.respond(200, location_lookup(parsed.path, query))
             url = upstream_url(parsed.path, query)
         except AddressServiceError as error:
             return self.respond(503, {'error': str(error)})
@@ -410,13 +540,7 @@ class Handler(SimpleHTTPRequestHandler):
             if parsed.path == '/api/air':
                 payload = air_quality(query, url)
             else:
-                data = cached_fetch(url, reverse=parsed.path == '/api/reverse')
-                if parsed.path == '/api/search':
-                    payload = search_fields(data)
-                elif parsed.path == '/api/reverse':
-                    payload = amap_reverse(data)
-                else:
-                    payload = data
+                payload = cached_fetch(url)
         except AddressServiceError as error:
             return self.respond(503, {'error': str(error)})
         except (URLError, TimeoutError, OSError, HTTPException, ValueError):
