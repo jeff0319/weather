@@ -2670,7 +2670,7 @@ main > .toolbar {
   color: var(--primary);
 }
 
-.metric-picker summary {
+:is(.metric-picker, .forecast-picker) > summary {
   list-style: none;
   border: 1px solid var(--edge);
   background: var(--glass);
@@ -2682,11 +2682,11 @@ main > .toolbar {
   white-space: nowrap;
 }
 
-.metric-picker summary::-webkit-details-marker {
+:is(.metric-picker, .forecast-picker) > summary::-webkit-details-marker {
   display: none;
 }
 
-.metric-picker summary::after {
+:is(.metric-picker, .forecast-picker) > summary::after {
   content: "";
   display: inline-block;
   width: 5px;
@@ -2702,7 +2702,7 @@ main > .toolbar {
   z-index: 35;
 }
 
-.metric-picker[open] summary::after {
+:is(.metric-picker, .forecast-picker)[open] > summary::after {
   transform: rotate(225deg);
   margin-bottom: 0;
 }
@@ -2771,7 +2771,7 @@ main > .toolbar {
 }
 
 @media (max-width: 365px) {
-  .metric-picker summary {
+  :is(.metric-picker, .forecast-picker) > summary {
     font-size: 11px;
     padding-inline: 4px;
   }
@@ -2956,7 +2956,7 @@ main footer #updated:empty {
   }
   .day-actions summary::after,
   .week-day summary::after,
-  .metric-picker summary::after {
+  :is(.metric-picker, .forecast-picker) > summary::after {
     transition: transform .2s;
   }
   @keyframes weather-pop {
@@ -2988,36 +2988,15 @@ main footer #updated:empty {
   }
 }
 
-/* Forecast selection stays on the date row. Comparison controls are opt-in. */
+/* The source and metric menus share their trigger and option styles. */
 .range-tools { gap: 5px; }
 .range-tools:has(.forecast-picker[open]) { z-index: 28; }
 .composite:has(.forecast-picker[open]) { overflow: visible; }
 .forecast-picker { margin-inline-start: auto; flex: none; }
-.forecast-picker summary,
-.compare-controls > button, .compare-status button,
-.forecast-options select,
-.forecast-buttons button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  border: 0;
-  padding: 4px 8px;
-  background: #d7edff10;
-  color: var(--secondary);
-  font-size: 12px;
-  font-weight: 500;
-  min-height: 30px;
-  border-radius: 9px;
-  cursor: pointer;
-  list-style: none;
-}
-.forecast-picker summary::-webkit-details-marker { display: none; }
-.forecast-picker summary span { line-height: 1; padding-bottom: 4px; }
-.forecast-picker[open] summary, .forecast-picker summary:hover,
-.compare-controls > [aria-pressed=true] {
+.forecast-picker > summary { color: var(--primary); }
+.forecast-picker[open] > summary, .forecast-picker > summary:hover {
   background: var(--selected);
-  color: #fff;
+  color: var(--primary);
 }
 .forecast-options {
   position: absolute;
@@ -3037,56 +3016,147 @@ main footer #updated:empty {
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
-.forecast-options, .forecast-options fieldset { display: grid; gap: 8px; }
+.forecast-options, .forecast-options fieldset { display: grid; gap: 10px; }
+.forecast-options:has(.metric-picker[open]) { overflow: visible; max-height: none; }
+.forecast-options .metric-options { background-color: #122b43; }
 .forecast-options fieldset { margin: 0; padding: 0; min-width: 0; border: 0; }
 .forecast-options legend, .forecast-options small { font-size: 11px; color: var(--secondary); }
+.forecast-options legend { padding: 0 0 6px; }
 .forecast-options label, .forecast-buttons, .compare-controls, .compare-legend,
-.compare-legend span, .compare-values { display: flex; align-items: center; gap: 6px; }
-.forecast-field, .forecast-buttons { justify-content: space-between; }
-.forecast-options select { color: var(--primary); }
-.forecast-options option { background: #16304a; }
-.forecast-options label { min-height: 33px; cursor: pointer; }
+.compare-legend span, .compare-values, .compare-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.forecast-options .metric-control, .forecast-switch, .compare-meta {
+  margin: 0;
+  justify-content: space-between;
+}
+.forecast-options label { min-height: 32px; cursor: pointer; }
 .forecast-options input[type=checkbox] {
   flex: none;
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   padding: 0;
   margin: 0;
   accent-color: #97e1d6;
 }
-.forecast-switch { border-top: 1px solid var(--edge); padding-top: 8px; }
-.forecast-checks { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 12px; }
-.forecast-checks + .forecast-checks { border-top: 1px solid var(--edge); }
-.forecast-buttons button { flex: 1; min-height: 34px; }
-.forecast-buttons button[type=submit] { color: #16342f; background: var(--mint); font-weight: 600; }
+.forecast-switch { border-top: 1px solid var(--edge); padding-top: 9px; }
+.forecast-switch input[role=switch] {
+  appearance: none;
+  width: 34px;
+  height: 20px;
+  border-radius: 10px;
+  background: #c9e7ff38;
+  cursor: pointer;
+}
+.forecast-switch input::before {
+  content: "";
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 3px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+.forecast-switch input:checked { background: #5abbaa; }
+.forecast-switch input:checked::before { transform: translateX(14px); }
+.forecast-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 12px; }
+.forecast-checks label {
+  gap: 7px;
+  padding: 0 9px;
+  background: #d7edff0c;
+  border-radius: 8px;
+  color: var(--caption);
+}
+.forecast-checks label:has(:checked) { background: #d7edff18; color: var(--ink,var(--primary)); }
+.forecast-checks input:checked + span { color: var(--ink); }
+.forecast-layers { grid-template-columns: repeat(3, auto); border-top: 1px solid var(--edge); padding-top: 8px; }
+.forecast-layers label { padding-inline: 3px; justify-content: center; }
+.forecast-buttons button { flex: 1; padding: 6px 8px; font-size: 12px; min-height: 34px; }
+.forecast-buttons [data-cancel] {
+  color: var(--secondary);
+  background: #d7edff10;
+}
 .forecast-options [role=alert], .source-note { color: #ffcf95; font-size: 12px; }
-.compare-bar { margin: 4px 0 8px; font-size: 12px; }
-.compare-controls { gap: 5px; flex-wrap: wrap; }
+
+/* Keep all comparison actions on one line, even with longer source names. */
+.range-tools.is-comparing { gap: 7px; margin-top: 8px; }
+.is-comparing .forecast-picker { margin-inline-start: 0; }
+.is-comparing .forecast-options { left: 0; right: auto; }
+.is-comparing .forecast-picker > summary::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  height: 10px;
+  background: radial-gradient(circle, #102a41 1.5px, var(--primary-line) 2px 3.5px, transparent 4px),
+    linear-gradient(var(--primary-line),var(--primary-line)) center / 100% 2px no-repeat;
+  margin: 0 6px 0 1px;
+}
+.is-comparing.is-bars .forecast-picker > summary::before {
+  height: 8px;
+  width: 9px;
+  background: var(--primary-line);
+  border-radius: 2px;
+  margin-bottom: 0;
+}
+.compare-controls { flex: 1; gap: 7px; }
 .compare-controls .metric-control { margin-left: 0; }
-.compare-controls .metric-control > span { font-weight: 600; color: var(--mint); }
 .compare-controls .metric-options { left: 0; right: auto; }
-.compare-controls [data-exit] {
-  margin-left: auto;
-  min-height: 32px;
-  padding-inline: 9px 11px;
+.compare-controls > button, .compare-status button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: 4px;
+  padding: 4px 8px;
+  min-height: 31px;
+  color: var(--secondary);
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--glass);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.compare-controls > [aria-pressed=true] {
+  color: var(--mint);
+  background: #75e2c521;
+  border-color: #95ead85c;
+}
+.compare-controls [data-exit] {
+  position: relative;
+  margin-left: auto;
+  min-height: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
   color: #ffe1c7;
-  font-weight: 600;
-  background: #ffb6791c;
-  border: 1px solid #ffc18e59;
+  background: #ffb67917;
+  border-color: #ffc18e55;
+}
+.compare-controls [data-exit]::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
 }
 @media (hover: hover) {
   .compare-controls [data-exit]:hover { background: #ffb67930; }
 }
 .compare-controls [data-exit]:active { background: #ffb67940; }
-.compare-controls > [aria-pressed=true] { box-shadow: inset 0 0 0 1px #aff5e362; }
-.compare-legend { margin-top: 7px; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--secondary); }
-.compare-legend i { width: 14px; height: 0; border-top: 2px solid var(--ink); }
-.compare-legend i.dash { border-top-style: dashed; }
-.compare-legend i.block { height: 8px; background: var(--ink); border: 0; border-radius: 2px; opacity: .6; }
+.compare-bar { margin: 0 0 3px; font-size: 12px; }
+.compare-legend { gap: 10px; white-space: nowrap; font-size: 11px; color: var(--secondary); }
+.compare-legend span { gap: 4px; }
+.compare-legend i { width: 13px; height: 0; border-top: 2px solid var(--ink); }
+.compare-legend i.block { height: 8px; background: var(--ink); border: 0; border-radius: 2px; opacity: .55; }
 .compare-status:not(:empty) { margin-top: 5px; color: var(--secondary); }
 .compare-axis { position: absolute; inset: 0; pointer-events: none; }
-.compare-axis span {
+.composite-scroll svg:has([data-curves]) { min-height: 350px; }
+.compare-axis svg, .model-table svg {
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.compare-axis > * {
   position: absolute;
   left: 3px;
   transform: translateY(-50%);
@@ -3095,6 +3165,21 @@ main footer #updated:empty {
   line-height: 1.2;
   border-radius: 3px;
   font-size: 10px;
+}
+.compare-axis button {
+  z-index: 2;
+  pointer-events: auto;
+  height: 24px;
+  min-width: 78px;
+  text-align: left;
+  padding: 0 5px;
+  font-weight: 500;
+  border-radius: 6px;
+  background: linear-gradient(#0b2036ec,#0b2036ec) center / 100% 80% no-repeat;
+}
+.compare-axis button[aria-pressed=true] {
+  box-shadow: inset 0 0 0 1px currentColor;
+  background: #0b2036;
 }
 .compare-hour {
   margin-top: 6px;
@@ -3109,7 +3194,10 @@ main footer #updated:empty {
 @media(max-width: 370px) {
   .range-tools .composite-layer-picker summary span { display: none; }
   .range-tools .composite-readout { font-size: 10px; }
-  .forecast-picker summary { font-size: 11px; padding-inline: 6px; }
-  .compare-legend { column-gap: 8px; }
-  .forecast-checks { column-gap: 8px; }
+  .compare-meta .composite-readout, .compare-legend { font-size: 10px; }
+  .compare-legend { gap: 5px; }
+  .compare-legend i { width: 10px; }
+  .compare-controls > button { font-size: 11px; }
+  .is-comparing .forecast-picker > summary::before { width: 15px; }
+  .composite:has(.is-comparing) .composite-heading h2 { font-size: 14px; }
 }

@@ -14,6 +14,22 @@ const members=['ecmwf_ifs025','gfs_global','icon_global'];
 const settings=ctx.validateForecastOptions({enabled:true,lines:true,members:[...members,'auto','unknown',members[0]]});
 assert.deepEqual([...settings.members],members);
 assert.equal(ctx.validateForecastOptions({source:'garbage',metric:'toString'}).source,'auto');
+const withQ=ctx.validateForecastOptions(settings,true);
+assert.deepEqual([...withQ.members],[...members,'qweather'],'Select newly configured QWeather');
+const legacy=ctx.validateForecastOptions({source:members[0],members},true);
+assert.deepEqual([...legacy.members],['auto',...members.slice(1),'qweather']);
+const optOut=ctx.validateForecastOptions({...legacy,members:['auto',members[1]]},true);
+assert.deepEqual([...optOut.members],['auto',members[1]],'Keep explicit deselections');
+assert.deepEqual([...ctx.switchPrimary(optOut,'auto').members],members.slice(0,2));
+for (const initial of [settings,withQ]) {
+  const ids=['auto',...initial.members];
+  let options=initial;
+  for (const source of [...ids.slice(1),'auto']) {
+    options=ctx.switchPrimary(options,source);
+    assert.deepEqual([...options.members],ids.filter(id=>id!==source));
+    assert.deepEqual(Array.from(ctx.eligibleModels(source,initial.hasQ),m=>m.id),[...options.members]);
+  }
+}
 ctx.saveForecastOptions({...settings,source:'icon_global'});
 assert.equal(JSON.parse(storage.get('weather-forecast-options')).source,'icon_global');
 
@@ -31,6 +47,20 @@ members.forEach((id,n)=>{
 raw.temperature_2m_gfs_global[2]=null;
 raw.temperature_2m_ecmwf_ifs025[2]=null;
 raw.temperature_2m_icon_global[3]=null;
+const switched=ctx.switchPrimary(settings,'ecmwf_ifs025');
+const autoHourly={temperature_2m:time.map((_,i)=>i+3)};
+const alternative=ctx.comparisonSeries(h,time[1],raw,switched,autoHourly);
+assert.deepEqual(Array.from(alternative.members,m=>m.id),['auto','gfs_global','icon_global']);
+assert.equal(alternative.members[0].values[0],null);
+assert.equal(alternative.primary[1],99);
+assert.equal(alternative.stats[1].mean,4,'Average Best Match (4), GFS (0) and ICON (8) only');
+assert.equal(alternative.stats[1].count,3);
+assert.equal(ctx.comparisonSeries(h,time[1],raw,switched).stats[1].count,2,'Missing Best Match cannot use the primary');
+const days=['2026-12-31','2027-01-01'];
+const rows=ctx.modelRows({time:days,temperature_2m_max_gfs_global:[11,12]},days,alternative.members,
+  {time:[...days].reverse(),temperature_2m_max:[2,1]});
+assert.deepEqual([...rows[0].temperature_2m_max],[1,2]);
+assert.deepEqual([...rows[1].temperature_2m_max],[11,12]);
 const series = ctx.comparisonSeries(h,time[0],raw,settings);
 assert.equal(series.stats[0],null);
 assert.equal(series.stats[1].mean,2,'The primary reference is not an extra vote');
@@ -44,19 +74,33 @@ assert.match(ctx.comparisonBrief(series,time,0),/明天 00:00 至 明天 02:00/)
 const late=ctx.comparisonSeries(h,time[2],raw,settings);
 assert.equal(late.stats[1],null,'Earlier forecasts are not history');
 late.members[0].rain[3]=null;
-assert.doesNotMatch(ctx.comparisonBrief(late,time,2),/3 个来源/);
+assert.match(ctx.comparisonBrief(late,time,2),/^2 项预报/);
 const separated=ctx.comparisonSeries(h,time[0],raw,settings);
 separated.members[0].rain=[0,0,0,0,0,1,0];
-assert.doesNotMatch(ctx.comparisonBrief(separated,time,0),/结束/,'Non-overlapping spells cannot share an end window');
+assert.doesNotMatch(ctx.comparisonBrief(separated,time,0),/雨停/,'Non-overlapping spells cannot share an end window');
 
+const styles=[...ctx.eligibleModels('auto',true),alternative.members[0]];
+assert.equal(new Set(styles.map(m=>m.dash)).size,5,'Each source has a stable dash pattern');
+assert.equal(new Set(styles.map(m=>m.color)).size,5);
+const lines=ctx.comparisonPlot(alternative,i=>i*10,10,351,false);
+assert.deepEqual(Array.from(lines.labels.filter(l=>l.model),l=>l.model.id),[...switched.members]);
+for (const model of alternative.members) {
+  const path=lines.svg.match(new RegExp(`<path data-curve="${model.id}"[^>]*>`))[0];
+  assert.ok(path.includes(`stroke-dasharray="${model.dash}"`));
+  assert.ok(path.includes(`stroke="${model.color}"`));
+  assert.ok(ctx.modelLineKey(model.dash).includes(`stroke-dasharray="${model.dash}"`));
+}
+assert.match(lines.svg,/<circle /,'The reference has point markers');
+assert.doesNotMatch(ctx.comparisonPlot({...alternative,settings:{...switched,lines:false}},i=>i,1,351,false).svg,/data-curve/);
 for (const mini of [false,true]) {
   const plot=s=>ctx.compositeSvg(h,420,mini,time[0],0,10,null,new Set(),[],[],null,ctx.cloudProfile(h),s);
   const svg=plot(series).svg;
   assert.match(svg,/data-now-guide/);
   assert.equal(svg.match(/data-spread/g).length,2);
+  assert.equal(svg.includes('data-curves'),!mini);
   assert.doesNotMatch(svg,/NaN|Infinity|undefined/);
   const rain=ctx.comparisonSeries(h,time[0],raw,{...settings,metric:'precipitation'});
-  assert.doesNotMatch(plot(rain).svg,/data-spread|NaN|Infinity/);
+  assert.doesNotMatch(plot(rain).svg,/data-spread|data-curve|NaN|Infinity/);
   assert.match(plot(rain).svg,/data-comparison="precipitation"/);
   const wind=ctx.comparisonSeries(h,time[0],raw,{...settings,metric:'wind_gusts_10m'});
   ctx.windUnit='km/h';

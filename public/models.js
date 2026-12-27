@@ -1,20 +1,25 @@
 // Compare the same local calendar day across models. A blank value is not a zero.
 const forecastModels = [
-  { id: 'ecmwf_ifs025', name: 'ECMWF', color: '#83deff' },
-  { id: 'gfs_global', name: 'GFS', color: '#ff9eae' },
-  { id: 'icon_global', name: 'ICON', color: '#bdabff' },
+  { id: 'ecmwf_ifs025', name: 'ECMWF', color: '#76bbff', dash: '5 4' },
+  { id: 'gfs_global', name: 'GFS', color: '#ff8fa5', dash: '0.6 4' },
+  { id: 'icon_global', name: 'ICON', color: '#c5a6ff', dash: '8 4 1 4' },
 ];
 const comparisonMetrics = {
   temperature_2m_max: '最高温', temperature_2m_min: '最低温',
   precipitation_sum: '降水量', wind_gusts_10m_max: '最大阵风'
 };
 
-function modelRows(daily, days, models = forecastModels) {
-  const indices = days.map(date => daily?.time?.indexOf(date) ?? -1);
+function modelLineKey(dash) {
+  return `<svg aria-hidden="true" width="24" height="8" viewBox="0 0 24 8"><path d="M1 4H23" stroke="currentColor" stroke-linecap="round" stroke-width="1.85" stroke-dasharray="${dash}"/></svg>`;
+}
+
+function modelRows(daily, days, models = forecastModels, autoDaily) {
   return models.map(model => {
+    const data = model.id === 'auto' ? autoDaily : daily;
+    const indices = days.map(date => data?.time?.indexOf(date) ?? -1);
     const row = { ...model };
     for (const metric of Object.keys(comparisonMetrics)) {
-      const values = daily?.[metric + '_' + model.id];
+      const values = data?.[model.id === 'auto' ? metric : metric + '_' + model.id];
       row[metric] = indices.map(i => {
         const value = values?.[i];
         return Number.isFinite(value) ? value : null;
@@ -52,7 +57,7 @@ function modelChart(rows, days, selected, metric) {
   const lines = rows.map(row => {
     const path = row[metric].map((v, i, series) => !Number.isFinite(v) ? '' :
       `${Number.isFinite(series[i-1]) ? 'L' : 'M'}${x(i)} ${y(v)}`).join('');
-    return `<path d="${path}" fill="none" stroke="${row.color}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+    return `<path d="${path}" fill="none" stroke="${row.color}" stroke-width="1.8" stroke-dasharray="${row.dash}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
   }).join('');
   const buttons = days.map((day, i) => {
     const points = rows.map(row => {
@@ -70,14 +75,14 @@ function modelTable(rows, index) {
     <thead><tr><th>模型</th><th>低 / 高 °C</th><th>降水 mm</th><th>阵风 ${windUnit}</th></tr></thead>
     <tbody>${rows.map(row => {
       const value = key => modelNumber(row[key][index], key);
-      return `<tr><th scope="row" style="color:${row.color}">${row.name}</th>
+      return `<tr><th scope="row" style="color:${row.color}">${modelLineKey(row.dash)}${row.name}</th>
         <td>${value('temperature_2m_min')} / ${value('temperature_2m_max')}</td>
         <td>${value('precipitation_sum')}</td><td>${value('wind_gusts_10m_max')}</td></tr>`;
     }).join('')}</tbody>
   </table>`;
 }
 
-function mountModelPanel(root, readModels, dates, previous) {
+function mountModelPanel(root, comparison, dates, previous, autoDaily) {
   const days = dates.filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day));
   const details = document.createElement('details');
   details.className = 'model-comparison';
@@ -107,10 +112,11 @@ function mountModelPanel(root, readModels, dates, previous) {
     loading = true;
     panel.innerHTML = '<p role="status">正在获取各模型预报…</p>';
     try {
-      const result = await readModels();
+      const result = await comparison.readModels();
       if (!details.isConnected) return;
-      const next = modelRows(result.daily, days, result.daily?.temperature_2m_max_qweather
+      const models = comparison.members || (result.daily?.temperature_2m_max_qweather
         ? [...forecastModels, qweatherModel] : forecastModels);
+      const next = modelRows(result.daily, days, models, autoDaily);
       if (!next.some(row => Object.keys(comparisonMetrics).some(key => row[key].some(Number.isFinite)))) {
         throw Error('没有可比较的预报');
       }

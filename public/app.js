@@ -191,6 +191,7 @@ function readWeatherSnapshot(loc) {
     if (!raw || raw.key !== snapshotKeyFor(loc) || !Number.isFinite(raw.savedAt)) return null;
     if (Date.now() - raw.savedAt > SNAPSHOT_TTL) return null;
     if (!raw.data?.hourly?.time?.length || !raw.data?.daily?.time?.length) return null;
+    if (preferredSource() !== 'auto' && !raw.data.auto_hourly) return null;
     return raw;
   } catch { return null; }
 }

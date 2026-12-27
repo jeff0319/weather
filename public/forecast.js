@@ -1,7 +1,9 @@
-// A provider may also be the primary forecast. Only explicitly selected
-// members participate in the statistics, never Open-Meteo Best Match.
-const qweatherModel = {id:'qweather', name:'和风', color:'#cae78c'};
-const allModels = [...forecastModels, qweatherModel];
+// The primary is a reference. Only the other selected sources enter statistics.
+const autoModel = {id:'auto', name:'自动优选', color:'#79e69c', dash:'10 5'};
+const qweatherModel = {id:'qweather', name:'和风', color:'#e3ee76', dash:'2.5 3.5'};
+const primaryColor = '#ffc161';
+const meanColor = '#59f1f1';
+const allModels = [autoModel, ...forecastModels, qweatherModel];
 const forecastNames = {
   auto:'自动优选', ecmwf_ifs025:'ECMWF', gfs_global:'GFS', icon_global:'ICON', qweather:'和风天气'
 };
@@ -10,16 +12,32 @@ const comparisonFields = {
   wind_gusts_10m:'阵风', pressure_msl:'气压', precipitation:'降水量'
 };
 const preferenceKey = 'weather-forecast-options';
-function validateForecastOptions(p) {
-  const members = allModels.filter(m => Array.isArray(p?.members) && p.members.includes(m.id));
+function eligibleModels(source, hasQ) {
+  return allModels.filter(m=>m.id!==source && (hasQ || m.id!=='qweather'));
+}
+
+function validateForecastOptions(p, hasQ=p?.hasQ===true) {
+  const source = typeof p?.source==='string' && Object.hasOwn(forecastNames,p.source) ? p.source : 'auto';
+  const eligible = eligibleModels(source,hasQ).map(m=>m.id);
+  // Old preferences had no Best Match option and couldn't record whether
+  // QWeather was available. Select newly offered sources once.
+  const members = eligible.filter(id=>!Array.isArray(p?.members) || p.members.includes(id) ||
+    (id==='auto' && p.hasQ===undefined) || (id==='qweather' && !p.hasQ));
   const lines = p?.lines === true, band = p?.band !== false;
   return {
-    source: typeof p?.source==='string' && Object.hasOwn(forecastNames,p.source) ? p.source : 'auto',
+    source, hasQ,
     enabled: p?.enabled === true,
-    members: (members.length >= 2 ? members : forecastModels).map(m=>m.id),
+    members: members.length>=2 ? members : eligible,
     metric: typeof p?.metric==='string' && Object.hasOwn(comparisonFields,p.metric) ? p.metric : 'temperature_2m',
     mean: p?.mean !== false || !(lines || band), band, lines
   };
+}
+
+function switchPrimary(options, source) {
+  if (source===options.source) return options;
+  const selected = new Set([...options.members,options.source]);
+  const members = eligibleModels(source,options.hasQ).filter(m=>selected.has(m.id)).map(m=>m.id);
+  return {...options,source,members};
 }
 let forecastOptions = validateForecastOptions();
 try { forecastOptions = validateForecastOptions(JSON.parse(localStorage.getItem(preferenceKey))); } catch {}
@@ -68,12 +86,16 @@ function modelLoader(forecast, location, includeQ) {
   };
 }
 
-function comparisonSeries(h, currentTime, raw, settings) {
+function comparisonSeries(h, currentTime, raw, settings, autoHourly) {
   const metric = settings.metric;
   const timeline = new Map((raw.time || []).map((t,i)=>[t,i]));
   const indices = h.time.map(t=>t >= currentTime ? timeline.get(t) : undefined);
-  const members = allModels.filter(m=>settings.members.includes(m.id)).map(m=>{
+  const members = eligibleModels(settings.source,settings.hasQ).filter(m=>settings.members.includes(m.id)).map(m=>{
     const column = key => {
+      if (m.id==='auto') {
+        const values = autoHourly?.[key] || [];
+        return h.time.map((t,i)=>t>=currentTime && Number.isFinite(values[i]) ? values[i] : null);
+      }
       const values = raw[key+'_'+m.id] || [];
       return indices.map(i=>Number.isFinite(values[i]) ? values[i] : null);
     };
@@ -137,14 +159,14 @@ function comparisonBrief(series, times, now) {
   }
   if (votes.length<2) return '';
   const count=votes.filter(Boolean).length;
-  if (!count) return `${votes.length} 个来源均预计未来 6 小时无雨。`;
-  let text=count===votes.length ? `${count} 个来源均预计未来 6 小时有雨` :
-    `未来 6 小时，${votes.length} 个来源中有 ${count} 个预计会下雨`;
+  if (!count) return `${votes.length} 项预报均无雨。`;
+  let text=count===votes.length ? `${count} 项预报均有雨` :
+    `${votes.length} 项预报中有 ${count} 项报雨`;
   if (endTimes.length>=2 && endTimes.length===count && endTimes.every(t=>t>=times[latestStart])) {
     endTimes.sort();
     const clock=t=>(t.slice(0,10)===times[now].slice(0,10)?'':'明天 ')+t.slice(11,16);
     const lo=clock(endTimes[0]), hi=clock(endTimes.at(-1));
-    text+='，首轮雨预计在 '+lo+(lo===hi?' 前后':' 至 '+hi+' 之间')+'结束';
+    text+='，预计 '+lo+(lo===hi?' 前后':' 至 '+hi+' 之间')+'雨停';
   }
   return text+'。';
 }
@@ -154,8 +176,10 @@ function comparisonBrief(series, times, now) {
 function comparisonPlot(series, tx, step, base, mini) {
   const {metric,members,stats,primary,settings}=series;
   const bars=metric==='precipitation';
+  const showLines=settings.lines && !bars && !mini;
+  const rowHeight=showLines ? 28 : 19;
   const values=[...primary,...members.flatMap(m=>m.values)].filter(Number.isFinite);
-  const top=mini?8:24, bottom=base-(mini?8:members.length*17+23);
+  const top=mini?8:24, bottom=base-(mini?8:members.length*rowHeight+35);
   const factor=isWindMetric(metric)?windFactor():1;
   const minimum=bars||isWindMetric(metric)?0:Math.min(...values)*factor;
   const maximum=Math.max(minimum+(bars ? .1 : 1), Math.max(...values)*factor);
@@ -177,12 +201,13 @@ function comparisonPlot(series, tx, step, base, mini) {
       labels.push({value,y:ty(v)});
     }
   }
-  const drawLine=(a,color,width,dash='none')=>{
+  const drawLine=(a,color,width,{dash='none',id,outline}={})=>{
     const d=a.map((v,i)=>Number.isFinite(v)?(Number.isFinite(a[i-1])?'L':'M')+point(i,v):'').join('');
-    return `<path fill="none" d="${d}" stroke="${color}" stroke-width="${mini ? .95 : width}" stroke-dasharray="${dash}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const stroke=(ink,size)=>`<path ${id ? `data-curve="${id}"` : ''} fill="none" d="${d}" stroke="${ink}" stroke-width="${size}" stroke-dasharray="${dash}" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+    return (outline && !mini ? stroke('#0b223a',width+2.4) : '') + stroke(color,mini ? 1.1 : width);
   };
   if (bars) {
-    const group=[{values:primary,color:'#ffbd7c'},...members.filter(m=>m.id!==settings.source)];
+    const group=[{values:primary,color:primaryColor},...members];
     const width=step*.88/group.length;
     group.forEach((m,j)=>{
       m.values.forEach((v,i)=>{
@@ -203,15 +228,26 @@ function comparisonPlot(series, tx, step, base, mini) {
         svg+=`<path data-spread d="${up+down}Z" fill="#54ead9" fill-opacity=".24"/>`;
       }
     }
-    if(settings.lines && !mini) members.forEach((m,j)=>{
-      if(m.id!==settings.source) svg+=drawLine(m.values,m.color,1.4,['none','6 3','2 3','8 3 2 3'][j]);
-    });
-    svg+=drawLine(primary,'#ffbd7c',1.8,'5 3');
-    if(settings.mean) svg+=drawLine(stats.map(s=>s?.mean),'#67f7e5',2.7);
+    if (showLines) {
+      svg+='<g data-curves>';
+      for (const m of members) svg+=drawLine(m.values,m.color,1.85,m);
+    }
+    if(settings.mean) svg+=drawLine(stats.map(s=>s?.mean),meanColor,2.15);
+    // Keep the reference legible above coincident members and the mean.
+    svg+=drawLine(primary,primaryColor,2.65,{outline:true});
+    if (!mini) {
+      const every=[1,2,3,6,12,24].find(n=>n*step>=52) || 48;
+      primary.forEach((v,i)=>{
+        if (i%every || !Number.isFinite(v)) return;
+        svg+=`<circle cx="${tx(i)}" cy="${ty(v)}" r="3.6" fill="#102a41" stroke="${primaryColor}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+      });
+    }
+    if (showLines) svg+='</g>';
   }
+  if(!mini) labels.push({value:'降雨时段',y:bottom+19});
   if(!mini) members.forEach((m,j)=>{
-    const y=bottom+17+j*17;
-    labels.push({value:m.name,y,color:m.color});
+    const y=bottom+19+(j+1)*rowHeight;
+    labels.push({value:m.name,y,color:m.color,model:showLines ? m : null});
     svg+=`<path d="M0 ${y}H${step*primary.length}" stroke="#b8dcfa" stroke-opacity=".08"/>`;
     m.rain.forEach((v,i)=>{
       if (!Number.isFinite(v)) return;
@@ -223,40 +259,72 @@ function comparisonPlot(series, tx, step, base, mini) {
     feelsRatios:settings.mean&&!bars?ratios(stats.map(s=>s?.mean)):null};
 }
 
+// Raise a copy of the chosen path so even identical forecasts can be inspected.
+// The original draw order and the values used for statistics stay intact.
+function bindComparisonAxis(axis,scroll) {
+  let selected='';
+  function highlight(id) {
+    const curves=scroll.querySelector('[data-curves]');
+    const line=id && curves?.querySelector(`[data-curve="${id}"]`);
+    selected=line ? id : '';
+    scroll.querySelector('[data-highlight]')?.remove();
+    if (curves) curves.setAttribute('opacity',line ? '.28' : '1');
+    if (line) {
+      const top=line.cloneNode();
+      top.removeAttribute('data-curve');
+      top.setAttribute('data-highlight',id);
+      top.setAttribute('stroke-width','2.8');
+      curves.after(top);
+    }
+    for (const button of axis.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed',String(button.dataset.model===selected));
+    }
+  }
+  axis.onclick=e=>{
+    const button=e.target.closest('button');
+    if (button) highlight(button.dataset.model===selected ? '' : button.dataset.model);
+  };
+  return labels=>{
+    axis.innerHTML=labels.map(({value,y,color,model})=>{
+      const style=`top:${100*y/405}%;color:${color || '#c4dcf1'}`;
+      if (!model) return `<span aria-hidden="true" style="${style}">${value}</span>`;
+      return `<button type="button" data-model="${model.id}" style="${style}" title="突出显示${value}曲线" aria-label="突出显示${value}曲线">${modelLineKey(model.dash)}${value}</button>`;
+    }).join('');
+    if (labels.length) highlight(selected);
+    else selected='';
+  };
+}
+
 function mountForecastTools(root,forecast,location,now,onChange) {
   const range=root.querySelector('.range-tools');
   const layer=range.querySelector('.composite-layer-picker');
-  const available=forecast.qweather_enabled ? allModels : forecastModels;
-  const members=forecastOptions.members.filter(id=>available.some(m=>m.id===id));
-  const settings=validateForecastOptions({...forecastOptions,members});
-  if (!forecast.qweather_enabled && settings.source==='qweather') settings.source='auto';
   const source=forecast.source || 'auto';
-  const includeQ=source==='qweather' || (settings.enabled && settings.members.includes('qweather'));
+  const settings=validateForecastOptions(switchPrimary(forecastOptions,source), !!forecast.qweather_enabled);
+  const includeQ=settings.enabled ? settings.members.includes('qweather') : source==='qweather';
   const readModels=modelLoader(forecast,location,includeQ);
   const picker=document.createElement('details');
   picker.className='forecast-picker';
-  const choices=['auto',...available.map(m=>m.id)];
+  const choices={...forecastNames,auto:'Open-Meteo 自动优选',ecmwf_ifs025:'ECMWF IFS'};
+  if (!settings.hasQ) delete choices.qweather;
   const setupHint = {
     missing_key: '和风天气未启用。请在 .env 填写 QWEATHER_KEY，然后重启服务。',
     missing_host: '和风天气未启用。请在 .env 填写 QWEATHER_HOST，然后重启服务。',
     invalid_host: '和风天气未启用。请将 QWEATHER_HOST 改为和风控制台「设置」中的专属 API Host（以 .qweatherapi.com 结尾），然后重启服务。'
   }[forecast.qweather_issue];
   const checked=b=>b?'checked':'';
-  picker.innerHTML=`<summary aria-label="预报来源和多模型设置">${forecastNames[source]}<span aria-hidden="true">⌄</span></summary>
+  picker.innerHTML=`<summary aria-label="主预报：${forecastNames[source]}，打开预报设置">${forecastNames[source]}</summary>
     <form class="forecast-options">
-      <label class="forecast-field">主预报<select name="source" aria-label="选择主预报">
-        ${choices.map(id=>`<option value="${id}" ${settings.source===id?'selected':''}>${id==='auto'?'Open-Meteo 自动优选':id==='ecmwf_ifs025'?'ECMWF IFS':forecastNames[id]}</option>`).join('')}
-      </select></label>
-      <small>当前天气、历史和缺失项沿用 Open-Meteo 自动优选。</small>
-      <label class="forecast-switch"><input type="checkbox" name="enabled" ${checked(settings.enabled)}>多模型对比</label>
+      ${metricPicker(choices,'选择主预报','主预报')}
+      <label class="forecast-switch">多模型对比<input type="checkbox" role="switch" name="enabled" ${checked(settings.enabled)}></label>
       <fieldset>
-        <legend>参与统计的预报（至少两项）</legend>
-        <div class="forecast-checks">${available.map(m=>`<label style="color:${m.color}"><input type="checkbox" name="members" value="${m.id}" ${checked(settings.members.includes(m.id))}>${m.name}</label>`).join('')}</div>
-        <div class="forecast-checks">${[['mean','均值线'],['band','分歧带'],['lines','各条曲线']].map(([key,label])=>`<label><input type="checkbox" name="${key}" ${checked(settings[key])}>${label}</label>`).join('')}</div>
-        <small>分歧带连接同一小时的最低和最高预报值。降水量用分组柱显示。</small>
+        <legend>参与统计的预报 · 至少两项</legend>
+        <div class="forecast-checks" data-members></div>
+        <div class="forecast-checks forecast-layers">${[['mean','均值线'],['band','分歧带'],['lines','分线']].map(([key,label])=>
+          `<label><input type="checkbox" name="${key}" ${checked(settings[key])}>${label}</label>`).join('')}</div>
+        <small>主预报仅作参照，分歧带从最低值到最高值。</small>
       </fieldset>
       <span role="alert" hidden></span>
-      <div class="forecast-buttons"><button type="button">取消</button><button type="submit">应用</button></div>
+      <div class="forecast-buttons"><button type="button" data-cancel>取消</button><button type="submit">应用</button></div>
     </form>`;
   layer.before(picker);
   const form=picker.querySelector('form'), fields=form.elements;
@@ -267,25 +335,50 @@ function mountForecastTools(root,forecast,location,now,onChange) {
     form.querySelector('.forecast-switch').before(hint);
   }
   const error=form.querySelector('[role=alert]');
+  const memberList=form.querySelector('[data-members]');
+  let draft=settings;
   function configure() {
     form.querySelector('fieldset').hidden=!fields.enabled.checked;
     error.hidden=true;
   }
-  form.onchange=configure;
-  configure();
-  picker.querySelector('summary').onclick=()=>{
+  function paintMembers() {
+    memberList.innerHTML=eligibleModels(draft.source,settings.hasQ).map(m=>
+      `<label><input type="checkbox" name="members" value="${m.id}" ${checked(draft.members.includes(m.id))}>
+        <span style="--ink:${m.color}">${forecastNames[m.id]}</span></label>`).join('');
+    configure();
+  }
+  const syncPrimary=bindMetricPicker(form,source,value=>{
+    draft=switchPrimary(draft,value);
+    paintMembers();
+  });
+  form.onchange=e=>{
+    if (e.target.name==='members') draft={...draft,members:new FormData(form).getAll('members')};
+    configure();
+  };
+  function resetForm() {
+    form.reset();
+    form.querySelector('.metric-picker').open=false;
+    draft=settings;
+    syncPrimary(source);
+    paintMembers();
+  }
+  resetForm();
+  const trigger=picker.querySelector('summary');
+  trigger.onclick=()=>{
     if (!picker.open) {
       layer.open=false;
-      form.reset();
-      configure();
+      resetForm();
     }
   };
-  picker.onkeydown=e=>{if(e.key==='Escape'){picker.open=false;picker.querySelector('summary').focus()}};
-  form.querySelector('[type=button]').onclick=()=>{picker.open=false};
+  function dismiss() {
+    picker.open=false;
+    trigger.focus({preventScroll:true});
+  }
+  picker.onkeydown=e=>{if(e.key==='Escape') dismiss()};
+  form.querySelector('[data-cancel]').onclick=dismiss;
   form.onsubmit=e=>{
     e.preventDefault();
-    const next={...settings,source:fields.source.value,enabled:fields.enabled.checked,
-      members:new FormData(form).getAll('members'),mean:fields.mean.checked,
+    const next={...draft,enabled:fields.enabled.checked,mean:fields.mean.checked,
       band:fields.band.checked,lines:fields.lines.checked};
     if (next.enabled && (next.members.length<2 || !(next.lines||next.mean||next.band))) {
       error.textContent=next.members.length<2?'请至少选择两个预报来源':'请至少保留一种显示方式';
@@ -298,64 +391,80 @@ function mountForecastTools(root,forecast,location,now,onChange) {
     if (reload) load(place,false,true);
     else render(root._viewState());
   };
-  const notice=document.createElement('div');
-  notice.className='source-note';
-  notice.hidden=!forecast.fallback_from;
-  if (!notice.hidden) notice.textContent=`${forecastNames[forecast.fallback_from]}暂不可用，已切回自动优选。`;
-  range.before(notice);
-  const bar=document.createElement('div');
-  bar.className='compare-bar';
-  bar.hidden=!settings.enabled;
-  range.after(bar);
+  if (forecast.fallback_from) {
+    const notice=document.createElement('div');
+    notice.className='source-note';
+    notice.textContent=`${forecastNames[forecast.fallback_from]}暂不可用，已切回自动优选。`;
+    range.before(notice);
+  }
   const state={picker,readModels,series:null,brief:'',paint:()=>{}};
   if (!settings.enabled) return state;
-  bar.innerHTML=`<div class="compare-controls">
-    ${metricPicker(comparisonFields,'主图对比指标','多模型')}
-    <button type="button" data-lines>分线</button>
-    <button type="button" data-exit>
-      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg>退出对比
-    </button></div>
-    <div class="compare-legend"></div><div class="compare-status" role="status"></div>`;
-  const lineBtn=bar.querySelector('[data-lines]');
+  state.members=allModels.filter(m=>settings.members.includes(m.id));
+
+  root.querySelector('.trend-title h2').textContent='多模型对比';
+  range.classList.add('is-comparing');
+  range.style.setProperty('--primary-line',primaryColor);
+  layer.hidden=true;
+  const controls=document.createElement('div');
+  controls.className='compare-controls';
+  controls.innerHTML=`${metricPicker(comparisonFields,'主图对比指标','')}
+    <button type="button" data-lines title="单独显示各来源的预报曲线">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.4" aria-hidden="true"><path d="m1.5 6 4-3 5 4 4-4M1.5 12l4-3 5 4 4-4"/></svg>分线
+    </button>
+    <button type="button" data-exit aria-label="退出对比" title="退出对比">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg>
+    </button>`;
+  range.append(controls);
+  const bar=document.createElement('div');
+  bar.className='compare-bar';
+  bar.innerHTML=`<div class="compare-meta"><div class="compare-legend"></div></div>
+    <div class="compare-status" role="status"></div>`;
+  bar.querySelector('.compare-meta').prepend(range.querySelector('.composite-readout'));
+  range.after(bar);
+  const lineBtn=controls.querySelector('[data-lines]');
   const info=bar.querySelector('.compare-status');
   const legend=bar.querySelector('.compare-legend');
   let result;
   function paint() {
     lineBtn.setAttribute('aria-pressed',String(settings.lines));
     lineBtn.hidden=settings.metric==='precipitation';
-    if(!result) return;
-    const s=comparisonSeries(forecast.hourly,forecast.current.time,result.hourly,{...settings,source});
+    range.classList.toggle('is-bars',lineBtn.hidden);
+    if (!result) return;
+    const s=comparisonSeries(forecast.hourly,forecast.current.time,result.hourly,settings,forecast.auto_hourly);
     const bars=s.metric==='precipitation';
     const usable=s.stats.some(Boolean);
     state.series=usable?s:null;
     state.brief=usable?comparisonBrief(s,forecast.hourly.time,now):'';
-    layer.hidden=usable;
     const key=(color,name,type='')=>`<span><i class="${type}" style="--ink:${color}"></i>${name}</span>`;
     legend.hidden=!usable;
-    legend.innerHTML=`<b>${comparisonUnit(s.metric)}</b>`+key('#ffbd7c',forecastNames[source],bars?'block':'dash')+
-      (!bars&&settings.mean?key('#67f7e5','均值'):'')+(!bars&&settings.band?key('#54ead9','分歧带','block'):'')+
-      (bars||settings.lines?s.members.filter(m=>m.id!==source).map(m=>key(m.color,m.name,bars?'block':'')).join(''):'')+
-      '<span>下方亮条为降雨时段</span>';
+    legend.innerHTML=`<b>${comparisonUnit(s.metric)}</b>`+
+      (!bars&&settings.mean?key(meanColor,'均值'):'')+(!bars&&settings.band?key('#54ead9','分歧带','block'):'');
     info.textContent=!usable?'有效预报不足两项，暂时显示常规趋势。':
       result.qweather_unavailable?'和风天气暂不可用，统计仅含可用预报。':'';
     if (result.qweather_unavailable) info.insertAdjacentHTML('beforeend',' <button type="button" data-retry>重试</button>');
   }
+  function saveDisplay(enabled) {
+    // Keep the requested source for the next refresh after a temporary fallback.
+    const {metric,lines,mean}=settings;
+    const preferences=forecast.fallback_from ? forecastOptions : settings;
+    saveForecastOptions({...preferences,enabled,metric,lines,mean});
+  }
   function update() {
-    saveForecastOptions(settings);
+    saveDisplay(true);
     form.elements.lines.defaultChecked=settings.lines;
     form.elements.mean.defaultChecked=settings.mean;
     paint();
     onChange();
   }
   state.paint=paint;
-  bindMetricPicker(bar,settings.metric,value=>{settings.metric=value;update()});
+  bindMetricPicker(controls,settings.metric,value=>{settings.metric=value;update()});
   lineBtn.onclick=()=>{
     settings.lines=!settings.lines;
     if (!settings.lines&&!settings.band) settings.mean=true;
     update();
   };
-  bar.querySelector('[data-exit]').onclick=()=>{
-    saveForecastOptions({...settings,enabled:false});
+  controls.querySelector('[data-exit]').onclick=()=>{
+    saveDisplay(false);
     render(root._viewState());
   };
   async function start() {
@@ -374,6 +483,7 @@ function mountForecastTools(root,forecast,location,now,onChange) {
     }
   }
   info.onclick=e=>{if(e.target.closest('[data-retry]')) start()};
+  paint();
   start();
   return state;
 }

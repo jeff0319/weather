@@ -1376,7 +1376,7 @@ function updateHourlyValues(rows, values, key, format, count, domain = values.sl
 }
 
 function metricPicker(metrics,name,caption='指标') {
-  return `<div class="metric-control"><span>${caption}</span><details class="metric-picker">
+  return `<div class="metric-control">${caption ? `<span>${caption}</span>` : ''}<details class="metric-picker">
     <summary aria-label="${name}"></summary>
     <div class="metric-options" role="group" aria-label="${name}">${Object.entries(metrics).map(([key,metric])=>
       `<button type="button" data-value="${key}">${Array.isArray(metric) ? metric[0] : metric}</button>`).join('')}</div>
@@ -1423,9 +1423,13 @@ function bindMetricPicker(panel,initial,onChange) {
     menu.scrollTop=Math.max(0,current.offsetTop-(menu.clientHeight-current.offsetHeight)/2);
   };
   picker.onkeydown=event=>{
-    if (event.key==='Escape') close();
+    if (event.key==='Escape' && picker.open) {
+      event.stopPropagation();
+      close();
+    }
   };
   sync(initial);
+  return sync;
 }
 
 function renderHourlyTimeline(panel, h, now, lineObserver, view) {
@@ -1974,6 +1978,9 @@ function renderComposite(forecast,location=forecast,view=null){
   const comparison = mountForecastTools(root,forecast,location,now,()=>{
     updateBrief();
     refreshChart();
+    const separate = comparison.series?.settings.lines && comparison.series.metric !== 'precipitation';
+    touchInstructions = separate ? '点来源名突出曲线 · 点图看详情 · 双指缩放' : '轻点查看小时天气 · 双指缩放';
+    if (!detailsOpen) touchHint.textContent = touchInstructions;
     if (detailsOpen && selectedHour!==null) {
       hourCard.dataset.hour='';
       showHour(selectedHour);
@@ -1998,7 +2005,7 @@ function renderComposite(forecast,location=forecast,view=null){
     return local>=h.time[0] && local.slice(0,13)<=h.time.at(-1).slice(0,13) ? local : forecast.current.time;
   };
   const today = forecast.current.time.slice(0,10);
-  const modelPanel = mountModelPanel(root, comparison.readModels, daily.time.filter(date => date >= today), view?.models);
+  const modelPanel = mountModelPanel(root, comparison, daily.time.filter(date => date >= today), view?.models, forecast.auto_daily);
   root._hourlyLineObserver?.disconnect();
   const lineObserver = new ResizeObserver(entries => entries.forEach(({target}) => alignHourlyLines(target)));
   root._hourlyLineObserver = lineObserver;
@@ -2209,9 +2216,7 @@ function renderComposite(forecast,location=forecast,view=null){
     renderedWidth = viewport;
     mainChart = compositeSvg(h, width, false, chartTime(), position, span, daily, layers,moonPeriods,angles,celestialCanvas.astronomy,clouds,comparison.series);
     scroll.innerHTML = mainChart.svg;
-    comparisonAxis.innerHTML = (mainChart.labels || []).map(mark=>
-      `<span style="top:${100*mark.y/405}%;color:${mark.color || '#c4dcf1'}">${mark.value}</span>`
-    ).join('');
+    drawComparisonAxis(mainChart.labels || []);
     cacheMainNodes();
     const scale = chartTextScale(scroll);
     updateZeroBadge();
@@ -2259,6 +2264,7 @@ function renderComposite(forecast,location=forecast,view=null){
   root.querySelectorAll('[data-hours]').forEach(button=>button.onclick=()=>{span=Math.min(Number(button.dataset.hours),n);root.querySelectorAll('[data-hours]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));draw(false);});
   root.querySelector('[data-now]').onclick=()=>{ clearCursor(); go(todayStart,true); };
   let pendingInspectHour = null;
+  let touchInstructions = '轻点查看小时天气 · 双指缩放';
   let inspectFrame = 0;
   function flushInspect() {
     inspectFrame = 0;
@@ -2277,7 +2283,7 @@ function renderComposite(forecast,location=forecast,view=null){
     paintCursor();
     hourCard.hidden = true;
     hourCard.dataset.hour = '';
-    touchHint.textContent = '轻点查看小时天气 · 双指缩放';
+    touchHint.textContent = touchInstructions;
   }
   const inspect=(e, immediate = false)=>{
     if (!detailsOpen) return;
@@ -2371,7 +2377,7 @@ function renderComposite(forecast,location=forecast,view=null){
   scroll.before(chartFrame);
   const comparisonAxis = document.createElement('div');
   comparisonAxis.className = 'compare-axis';
-  comparisonAxis.setAttribute('aria-hidden','true');
+  const drawComparisonAxis = bindComparisonAxis(comparisonAxis,scroll);
   chartFrame.append(scroll, comparisonAxis, zeroBadge, cursor, hourCard);
   function positionHourCard(opening=false, lockTop=false) {
     if (!detailsOpen || hourCard.hidden) return;
@@ -2584,8 +2590,8 @@ function renderComposite(forecast,location=forecast,view=null){
   }
   const touchHint = document.createElement('p');
   touchHint.className = 'composite-touch-hint';
-  touchHint.textContent = '轻点查看小时天气 · 双指缩放';
-  readout.parentElement.before(touchHint);
+  touchHint.textContent = touchInstructions;
+  root.querySelector('.range-tools').before(touchHint);
   const layerPicker = root.querySelector('.composite-layer-picker');
   function toggleHour(point, touch) {
     if (detailsOpen) {

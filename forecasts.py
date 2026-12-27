@@ -227,6 +227,11 @@ def primary(url, source, fetch):
             # Today includes the elapsed part of the day from the automatic timeline.
             daily = _overlay(daily, _daily(merged, daily['time']), start[:10])
             result['qweather_credits'] = extra['qweather_credits']
+        # A different primary replaces future values in the main timeline.
+        # Keep Best Match available as a distinct comparison without another request.
+        result['auto_hourly'] = {key: base['hourly'][key] for key in COMPARISON_FIELDS.split(',')
+                                 if key in base['hourly']}
+        result['auto_daily'] = base['daily']
         result.update(hourly=merged, daily=daily, source=source)
     except OPTIONAL_ERRORS:
         result['fallback_from'] = source
