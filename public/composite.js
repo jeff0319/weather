@@ -1012,8 +1012,8 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
     return s;
   }
   if (comparison) {
-    const overlay = comparisonPlot(comparison,tx,step,base,mini);
     const markerX = daylightX(nowTime);
+    const overlay = comparisonPlot(comparison,tx,step,base,mini,markerX);
     const svg = s + overlay.svg + (markerX===null?'':timeGuide(markerX)) + '</svg>';
     return {...overlay, svg, step, comparison:true};
   }
@@ -2422,6 +2422,7 @@ function renderComposite(forecast,location=forecast,view=null){
     </div>`;
   const hRefs = {};
   hourCard.querySelectorAll('[data-h]').forEach(el => { hRefs[el.dataset.h] = el; });
+  hRefs.grid = hourCard.querySelector('.composite-hour-grid');
   hRefs.sunCanvas = hourCard.querySelector('.hour-sun-canvas');
   hRefs.moonCanvas = hourCard.querySelector('.hour-moon-canvas');
   let cardAnchorTop = null;
@@ -2557,40 +2558,46 @@ function renderComposite(forecast,location=forecast,view=null){
     hRefs.clock.textContent = time.slice(11, 16);
     hRefs.date.textContent = `${dayLabel} ${time.slice(5, 10).replace('-', '/')}`;
 
-    hRefs.comparison.hidden = !comparison.series || i < comparison.series.first;
-    if (!hRefs.comparison.hidden) hRefs.comparison.innerHTML = comparisonDetail(comparison.series,i);
+    const inCompare = Boolean(comparison.series);
+    const showCompareTable = inCompare && i >= comparison.series.first;
+    hourCard.classList.toggle('is-compare', inCompare);
+    hRefs.comparison.hidden = !showCompareTable;
+    if (showCompareTable) hRefs.comparison.innerHTML = comparisonDetail(comparison.series,i);
+    hRefs.grid.hidden = inCompare;
 
-    // Update 3x2 metric grid in place
-    // Row 1: humidity, pressure, UV
-    // Row 2: precip probability + adaptive slots (rain / snow when active, otherwise visibility / dew point)
-    const humidityVal = h.relative_humidity_2m?.[i];
-    hRefs.humidity.textContent = fmt(humidityVal, 0, '%');
-    hRefs.pressure.textContent = fmt(h.pressure_msl?.[i], 0, ' hPa');
-    hRefs.uv.style.color = metricColor('uv_index', uv);
-    hRefs.uvVal.textContent = uvLabel ? fmt(uv, 1) : '—';
-    hRefs.uvGrade.textContent = uvLabel || '';
-    hRefs.precipProb.textContent = precipProb;
-    const visText = formatVisibility(h.visibility?.[i]);
-    const dewVal = dewPointAt(tempVal, humidityVal);
-    const dewText = fmt(dewVal, 0, '°');
-    const dewColor = Number.isFinite(dewVal) ? temperatureColor(dewVal) : '#cce6fa';
-    const slots = [];
-    if (hasRain) slots.push(['降雨量', fmt(rain, rain < .05 ? 2 : 1, ' mm'), 'hour-rain-val', '']);
-    if (hasSnow) slots.push(['降雪量', fmt(snow, snow < .05 ? 2 : 1, ' cm'), 'hour-snow-val', '']);
-    if (slots.length < 2) slots.push(['能见度', visText, 'hour-vis-val', '']);
-    if (slots.length < 2) slots.push(['露点', dewText, 'hour-dew-val', dewColor]);
-    hRefs.slot2Label.textContent = slots[0][0];
-    hRefs.slot2Val.textContent = slots[0][1];
-    hRefs.slot2Val.className = slots[0][2];
-    hRefs.slot2Val.style.color = slots[0][3];
-    hRefs.slot3Label.textContent = slots[1][0];
-    hRefs.slot3Val.textContent = slots[1][1];
-    hRefs.slot3Val.className = slots[1][2];
-    hRefs.slot3Val.style.color = slots[1][3];
+    // Update 3x2 metric grid in place when outside multi-model comparison mode
+    if (!inCompare) {
+      // Row 1: humidity, pressure, UV
+      // Row 2: precip probability + adaptive slots (rain / snow when active, otherwise visibility / dew point)
+      const humidityVal = h.relative_humidity_2m?.[i];
+      hRefs.humidity.textContent = fmt(humidityVal, 0, '%');
+      hRefs.pressure.textContent = fmt(h.pressure_msl?.[i], 0, ' hPa');
+      hRefs.uv.style.color = metricColor('uv_index', uv);
+      hRefs.uvVal.textContent = uvLabel ? fmt(uv, 1) : '—';
+      hRefs.uvGrade.textContent = uvLabel || '';
+      hRefs.precipProb.textContent = precipProb;
+      const visText = formatVisibility(h.visibility?.[i]);
+      const dewVal = dewPointAt(tempVal, humidityVal);
+      const dewText = fmt(dewVal, 0, '°');
+      const dewColor = Number.isFinite(dewVal) ? temperatureColor(dewVal) : '#cce6fa';
+      const slots = [];
+      if (hasRain) slots.push(['降雨量', fmt(rain, rain < .05 ? 2 : 1, ' mm'), 'hour-rain-val', '']);
+      if (hasSnow) slots.push(['降雪量', fmt(snow, snow < .05 ? 2 : 1, ' cm'), 'hour-snow-val', '']);
+      if (slots.length < 2) slots.push(['能见度', visText, 'hour-vis-val', '']);
+      if (slots.length < 2) slots.push(['露点', dewText, 'hour-dew-val', dewColor]);
+      hRefs.slot2Label.textContent = slots[0][0];
+      hRefs.slot2Val.textContent = slots[0][1];
+      hRefs.slot2Val.className = slots[0][2];
+      hRefs.slot2Val.style.color = slots[0][3];
+      hRefs.slot3Label.textContent = slots[1][0];
+      hRefs.slot3Val.textContent = slots[1][1];
+      hRefs.slot3Val.className = slots[1][2];
+      hRefs.slot3Val.style.color = slots[1][3];
+    }
 
-    // Dedicated two-column celestial row: Sun (left, matching chart marker) + Moon (right, textured disc)
-    const hasCoords = Number.isFinite(location.latitude) && Number.isFinite(location.longitude) && typeof drawHourlyMoonIcon === 'function';
-    const hourDate = new Date(Date.parse(time + 'Z') - (forecast.utc_offset_seconds ?? 0) * 1000);
+    // Dedicated two-column celestial row: omitted in multi-model comparison mode
+    const hasCoords = !inCompare && Number.isFinite(location.latitude) && Number.isFinite(location.longitude) && typeof drawHourlyMoonIcon === 'function';
+    const hourDate = hasCoords ? new Date(Date.parse(time + 'Z') - (forecast.utc_offset_seconds ?? 0) * 1000) : null;
     let moonMeta = null;
     if (hasCoords) {
       moonMeta = hourMoonCache.get(i);

@@ -1894,6 +1894,9 @@ main > .toolbar {
   padding-top: 6px;
   border-top: 1px solid rgba(255, 255, 255, .14);
 }
+.composite-hour-grid[hidden] {
+  display: none;
+}
 
 .composite-hour-card .hour-metric {
   display: flex;
@@ -3156,13 +3159,6 @@ main footer #updated:empty {
   background: var(--primary-line);
   margin: 0 5px 3px 1px;
 }
-.is-comparing.is-bars .forecast-picker > summary::before {
-  height: 8px;
-  width: 8px;
-  background: var(--primary-line);
-  border-radius: 2px;
-  margin-bottom: 0;
-}
 .compare-controls { flex: 1; min-width: 0; gap: 5px; flex-wrap: nowrap; }
 .compare-controls .metric-control { margin-left: 0; flex: none; }
 .compare-controls .metric-options { left: 0; right: auto; }
@@ -3274,6 +3270,20 @@ main footer #updated:empty {
   font-weight: 600;
 }
 .compare-legend .compare-count { color: var(--caption); }
+.compare-rain-scale {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--caption);
+}
+.compare-rain-scale i {
+  display: inline-block;
+  width: 34px;
+  height: 6px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #9ad3f540 0%, #9ad3f585 35%, #9ad3f5cf 70%, #bfe6ff 100%);
+  box-shadow: inset 0 0 0 1px #cce6ff24;
+}
 .compare-status:not(:empty) { margin-top: 5px; color: var(--secondary); }
 .compare-axis { position: absolute; inset: 0; pointer-events: none; }
 .compare-axis button, .compare-axis button *, .compare-controls button, .model-content button {
@@ -3365,6 +3375,9 @@ main footer #updated:empty {
   background: #f7d59ce6;
   font-weight: 700;
 }
+.composite-hour-card.is-compare {
+  padding-bottom: 8px;
+}
 .compare-hour {
   margin-top: 6px;
   padding: 6px 8px;
@@ -3404,6 +3417,9 @@ main footer #updated:empty {
   padding: 1px 4px;
   border-radius: 5px;
 }
+.compare-val-row.has-rain {
+  grid-template-columns: minmax(66px, auto) 1fr auto auto;
+}
 .compare-val-row.is-primary {
   background: #f7d59c14;
 }
@@ -3416,6 +3432,16 @@ main footer #updated:empty {
 .compare-val-num {
   text-align: right;
   color: var(--primary);
+  font-weight: 600;
+}
+.compare-val-rain {
+  text-align: right;
+  min-width: 38px;
+  font-size: 10px;
+  color: #7c9bb8;
+}
+.compare-val-rain.is-wet {
+  color: #8fd3ff;
   font-weight: 600;
 }
 .compare-val-cond {

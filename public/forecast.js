@@ -10,7 +10,7 @@ const forecastNames = {
 };
 const comparisonFields = {
   temperature_2m:'气温', apparent_temperature:'体感', wind_speed_10m:'风速',
-  wind_gusts_10m:'阵风', pressure_msl:'气压', precipitation:'降水量'
+  wind_gusts_10m:'阵风', pressure_msl:'气压'
 };
 const preferenceKey = 'weather-forecast-options';
 function eligibleModels(source, hasQ) {
@@ -75,7 +75,7 @@ function modelLoader(forecast, location, includeQ, includeAuto=false) {
   const timeline = forecast.hourly.time;
   const original = forecast.auto_hourly;
   const needsAuto = includeAuto && (!forecast.auto_daily || !original ||
-    [...Object.keys(comparisonFields),'rain','showers'].some(key =>
+    [...Object.keys(comparisonFields),'precipitation','rain','showers'].some(key =>
       original[key]?.length !== timeline.length ||
       !original[key].some((v,i)=>Number.isFinite(v) && timeline[i]>=(forecast.current?.time || ''))));
   return () => {
@@ -114,6 +114,12 @@ function comparisonSeries(h, currentTime, raw, settings, autoHourly) {
     if (Number.isFinite(r)) return r;
     return tot === 0 ? 0 : null;
   });
+  const primaryPrecip = h.time.map((t,i)=>{
+    if (t < currentTime) return null;
+    const tot = h.precipitation?.[i];
+    if (Number.isFinite(tot)) return tot;
+    return primaryRain[i];
+  });
   const primaryMember = {
     ...primaryMeta,
     color: primaryColor,
@@ -121,7 +127,8 @@ function comparisonSeries(h, currentTime, raw, settings, autoHourly) {
     isPrimary: true,
     values: h.time.map((t,i)=>t >= currentTime && Number.isFinite(h[metric]?.[i]) ? h[metric][i] : null),
     codes: h.time.map((t,i)=>t >= currentTime && Number.isFinite(h.weather_code?.[i]) ? h.weather_code[i] : null),
-    rain: primaryRain
+    rain: primaryRain,
+    precip: primaryPrecip
   };
   const otherMembers = eligibleModels(settings.source,settings.hasQ).filter(m=>settings.members.includes(m.id)).map(m=>{
     const auto=m.id==='auto';
@@ -137,7 +144,8 @@ function comparisonSeries(h, currentTime, raw, settings, autoHourly) {
       // cannot be used to infer rain when a liquid component is missing.
       return total[i]===0 ? 0 : null;
     });
-    return {...m, isPrimary:false, values:column(metric), codes:column('weather_code'), rain};
+    const precip = total.map((v,i)=>v!==null ? v : rain[i]);
+    return {...m, isPrimary:false, values:column(metric), codes:column('weather_code'), rain, precip};
   });
   const members = [primaryMember, ...otherMembers];
   const stats = h.time.map((_,i)=>{
@@ -164,18 +172,34 @@ function comparisonNumber(v,key) {
   return v.toFixed(1);
 }
 
+function comparisonPrecipText(v) {
+  if (!Number.isFinite(v) || v <= 0) return '';
+  return v < .05 ? '<0.1mm' : v.toFixed(1) + 'mm';
+}
+
+function comparisonPrecipOpacity(v, isPrimary) {
+  if (v >= 8) return 1;
+  if (v >= 2.5) return isPrimary ? .92 : .84;
+  if (v >= .5) return isPrimary ? .72 : .62;
+  return isPrimary ? .44 : .36;
+}
+
 function comparisonDetail(series, i) {
   const {members,primaryMember,metric,stats,primary}=series;
   const unit=comparisonUnit(metric);
   const fmt=v=>comparisonNumber(v,metric);
   const s=stats[i];
+  const anyPrecip=members.some(m=>Number.isFinite(m.precip?.[i]) && m.precip[i]>0);
   const rows=members.map(m=>{
     const code=m.codes[i];
     const condition=Number.isFinite(code) ? weather(code)[1] : '—';
     const badge=m.isPrimary ? '<em class="compare-primary-tag">主</em>' : '';
-    return `<div class="compare-val-row${m.isPrimary ? ' is-primary' : ''}">
+    const precip=comparisonPrecipText(m.precip?.[i]);
+    const precipCell=anyPrecip ? `<small class="compare-val-rain${precip?' is-wet':''}">${precip || '—'}</small>` : '';
+    return `<div class="compare-val-row${m.isPrimary ? ' is-primary' : ''}${anyPrecip ? ' has-rain' : ''}">
       <span class="compare-val-name" style="color:${m.color}">${m.name}${badge}</span>
       <strong class="compare-val-num">${fmt(m.values[i])}</strong>
+      ${precipCell}
       <small class="compare-val-cond">${condition}</small>
     </div>`;
   }).join('');
@@ -216,16 +240,15 @@ function comparisonBrief(series, times, now) {
 
 // Use straight segments for each bound and member. Identical interpolation
 // keeps the mean inside the band, including when individual models cross.
-function comparisonPlot(series, tx, step, base, mini) {
+function comparisonPlot(series, tx, step, base, mini, markerX=null) {
   const {metric,members,primaryMember,stats,primary,settings}=series;
-  const bars=metric==='precipitation';
   const rowHeight=21;
-  const rainHeaderGap=14;
+  const rainHeaderGap=20;
   const values=[...primary,...members.flatMap(m=>m.values)].filter(Number.isFinite);
   const top=mini?8:20, bottom=base-(mini?8:members.length*rowHeight+rainHeaderGap+12);
   const factor=isWindMetric(metric)?windFactor():1;
-  const minimum=bars||isWindMetric(metric)?0:Math.min(...values)*factor;
-  const maximum=Math.max(minimum+(bars ? .1 : 1), Math.max(...values)*factor);
+  const minimum=isWindMetric(metric)?0:Math.min(...values)*factor;
+  const maximum=Math.max(minimum+1, Math.max(...values)*factor);
   const target=(maximum-minimum)/4;
   const scale=10**Math.floor(Math.log10(target));
   const interval=([1,2,2.5,5].find(n=>n*scale>=target) || 10)*scale;
@@ -236,6 +259,9 @@ function comparisonPlot(series, tx, step, base, mini) {
   const point=(i,v)=>tx(i).toFixed(2)+' '+ty(v).toFixed(2);
   const totalWidth=step*primary.length;
   let svg='<g data-comparison="'+metric+'">';
+  if (!mini && Number.isFinite(markerX) && markerX > 0) {
+    svg+=`<rect data-past-shade x="0" y="0" width="${markerX.toFixed(2)}" height="${base}" fill="#04101d" fill-opacity=".18"/>`;
+  }
   const labels=[];
   for (let k=first;k<=last;k++) {
     const v=k*interval/factor;
@@ -254,80 +280,89 @@ function comparisonPlot(series, tx, step, base, mini) {
     return `<path ${id ? `data-curve="${id}"` : ''}${roleAttr} fill="none" d="${d}" stroke="${color}" stroke-width="${mini ? 1.15 : width}"${dashAttr}${opacityAttr} stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
   };
   const otherMembers = members.filter(m=>!m.isPrimary);
-  if (bars) {
-    const width=step*.82/members.length;
-    const barW=Math.max(1.2, width*.86);
-    if (!mini) svg+='<g data-curves>';
-    members.forEach((m,j)=>{
-      if (!mini) svg+=`<g data-curve="${m.id}"${m.isPrimary ? ' data-role="primary"' : ''}>`;
-      m.values.forEach((v,i)=>{
-        if (v>0) {
-          const h=Math.max(1.5, bottom-ty(v));
-          svg+=`<rect x="${(tx(i)+(j-members.length/2)*width).toFixed(2)}" y="${(bottom-h).toFixed(2)}" width="${barW.toFixed(2)}" height="${h.toFixed(2)}" rx="1.2" fill="${m.color}" fill-opacity="${m.isPrimary ? .95 : .82}"/>`;
-        }
-      });
-      if (!mini) svg+='</g>';
-    });
-    if (!mini) svg+='</g>';
-  } else {
-    if (settings.band) {
-      svg+='<g data-band-group>';
-      for(let i=0;i<stats.length;) {
-        if (!stats[i]) { i++; continue; }
-        const start=i;
-        let up='',down='';
-        while(stats[i]) {
-          up+=(i===start?'M':'L')+point(i,stats[i].high);
-          down='L'+point(i,stats[i].low)+down;
-          i++;
-        }
-        svg+=`<path data-spread d="${up+down}Z" fill="${bandColor}" fill-opacity="${mini ? .18 : .14}"/>`;
-        if (!mini) {
-          const lowPath=down.replace(/^L/,'M');
-          svg+=`<path d="${up}" fill="none" stroke="${bandColor}" stroke-opacity=".28" stroke-width="0.85" vector-effect="non-scaling-stroke"/>`;
-          svg+=`<path d="${lowPath}" fill="none" stroke="${bandColor}" stroke-opacity=".28" stroke-width="0.85" vector-effect="non-scaling-stroke"/>`;
-        }
+  if (settings.band) {
+    svg+='<g data-band-group>';
+    for(let i=0;i<stats.length;) {
+      if (!stats[i]) { i++; continue; }
+      const start=i;
+      let up='',down='';
+      while(stats[i]) {
+        up+=(i===start?'M':'L')+point(i,stats[i].high);
+        down='L'+point(i,stats[i].low)+down;
+        i++;
       }
-      svg+='</g>';
+      svg+=`<path data-spread d="${up+down}Z" fill="${bandColor}" fill-opacity="${mini ? .18 : .14}"/>`;
+      if (!mini) {
+        const lowPath=down.replace(/^L/,'M');
+        svg+=`<path d="${up}" fill="none" stroke="${bandColor}" stroke-opacity=".28" stroke-width="0.85" vector-effect="non-scaling-stroke"/>`;
+        svg+=`<path d="${lowPath}" fill="none" stroke="${bandColor}" stroke-opacity=".28" stroke-width="0.85" vector-effect="non-scaling-stroke"/>`;
+      }
     }
-    if (settings.mean) {
-      svg+=`<g data-mean-group>${drawLine(stats.map(s=>s?.mean),meanColor,1.55,{dash:'2.5 2.5',opacity:.82,role:'mean'})}</g>`;
-    }
-    // Keep every member selectable, including when overview hides individual lines.
-    if (!mini) {
-      svg+='<g data-curves>';
-      svg+=`<g data-member-lines opacity="${settings.lines ? .86 : 0}">`;
-      for (const m of otherMembers) svg+=drawLine(m.values,m.color,1.65,{dash:m.dash,id:m.id});
-      svg+='</g>';
-      svg+=drawLine(primary,primaryColor,2.2,{id:primaryMember?.id || settings.source,role:'primary'});
-      svg+='</g>';
-    } else {
-      svg+=drawLine(primary,primaryColor,1.15);
-    }
+    svg+='</g>';
+  }
+  if (settings.mean) {
+    svg+=`<g data-mean-group>${drawLine(stats.map(s=>s?.mean),meanColor,1.55,{dash:'2.5 2.5',opacity:.82,role:'mean'})}</g>`;
+  }
+  // Keep every member selectable, including when overview hides individual lines.
+  if (!mini) {
+    svg+='<g data-curves>';
+    svg+=`<g data-member-lines opacity="${settings.lines ? .86 : 0}">`;
+    for (const m of otherMembers) svg+=drawLine(m.values,m.color,1.65,{dash:m.dash,id:m.id});
+    svg+='</g>';
+    svg+=drawLine(primary,primaryColor,2.2,{id:primaryMember?.id || settings.source,role:'primary'});
+    svg+='</g>';
+  } else {
+    svg+=drawLine(primary,primaryColor,1.15);
   }
   if(!mini) {
-    const rainTop = bottom + 7;
+    const rainTop = bottom + 11;
     svg+=`<path d="M0 ${rainTop}H${totalWidth}" stroke="#c7e3ff" stroke-opacity=".16"/>`;
-    labels.push({value:'降雨时段',y:bottom+rainHeaderGap,kind:'section'});
+    labels.push({value:'降水量',y:bottom+rainHeaderGap,kind:'section'});
+    const bandH=7;
+    const drawDry=(x0,x1,y,color)=>`<rect x="${x0.toFixed(2)}" y="${y-1}" width="${Math.max(0,x1-x0).toFixed(2)}" height="2" fill="${color}" opacity=".12"/>`;
+    const drawWetSegment=(m,start,end,y)=>{
+      const clipId=`cmp-precip-${m.id}-${start}`;
+      const x0=tx(start-1), x1=tx(end-1);
+      const segW=Math.max(2,x1-x0);
+      let out=`<clipPath id="${clipId}"><rect x="${x0.toFixed(2)}" y="${y-bandH/2}" width="${segW.toFixed(2)}" height="${bandH}" rx="3.2"/></clipPath>`;
+      out+=`<g clip-path="url(#${clipId})">`;
+      for (let i=start;i<end;i++) {
+        const v=m.precip[i];
+        const op=comparisonPrecipOpacity(v,m.isPrimary);
+        const rx0=tx(i-1), rw=step+(i+1<end?0.35:0);
+        out+=`<rect x="${rx0.toFixed(2)}" y="${y-bandH/2}" width="${rw.toFixed(2)}" height="${bandH}" fill="${m.color}" fill-opacity="${op}"/>`;
+        if (v>=8) {
+          out+=`<rect x="${rx0.toFixed(2)}" y="${y-bandH/2}" width="${rw.toFixed(2)}" height="1.4" fill="#ffffff" fill-opacity=".42"/>`;
+        }
+      }
+      out+='</g>';
+      return out;
+    };
     members.forEach((m,j)=>{
       const y=bottom+rainHeaderGap+11+j*rowHeight;
-      labels.push({value:m.name,y,color:m.color,model:m,bars});
+      labels.push({value:m.name,y,color:m.color,model:m});
       svg+=`<g data-rain="${m.id}"${m.isPrimary ? ' data-primary-rain="true"' : ''}>`;
       svg+=`<path d="M0 ${y}H${totalWidth}" stroke="#b8dcfa" stroke-opacity="${m.isPrimary ? .14 : .08}"/>`;
-      m.rain.forEach((v,i)=>{
-        if (!Number.isFinite(v)) return;
+      const seriesPrecip=m.precip || m.rain;
+      for (let i=0;i<seriesPrecip.length;) {
+        const v=seriesPrecip[i];
+        if (!Number.isFinite(v)) { i++; continue; }
         if (v>0) {
-          svg+=`<rect x="${(tx(i-1)+0.6).toFixed(2)}" y="${y-3.5}" width="${Math.max(2, step-1.2).toFixed(2)}" height="7" rx="3" fill="${m.color}" opacity="${m.isPrimary ? .95 : .88}"/>`;
+          const start=i;
+          while (i<seriesPrecip.length && Number.isFinite(seriesPrecip[i]) && seriesPrecip[i]>0) i++;
+          svg+=drawWetSegment({...m,precip:seriesPrecip},start,i,y);
         } else {
-          svg+=`<rect x="${tx(i-1).toFixed(2)}" y="${y-1}" width="${step.toFixed(2)}" height="2" fill="${m.color}" opacity=".14"/>`;
+          const start=i;
+          while (i<seriesPrecip.length && seriesPrecip[i]===0) i++;
+          svg+=drawDry(tx(start-1),tx(i-1),y,m.color);
         }
-      });
+      }
       svg+='</g>';
     });
   }
   const ratios=arr=>arr.map(v=>Number.isFinite(v)?ty(v)/(mini?144:405):null);
   return {svg:svg+'</g>',labels, airRatios:ratios(primary),
-    feelsRatios:settings.mean&&!bars?ratios(stats.map(s=>s?.mean)):null};
+    feelsRatios:settings.mean?ratios(stats.map(s=>s?.mean)):null};
 }
 
 // Raise a copy of the chosen path while preserving its dash pattern and keeping the primary visible as reference.
@@ -390,12 +425,12 @@ function bindComparisonAxis(axis,scroll) {
     if (button) highlight(button.dataset.model===selected ? '' : button.dataset.model);
   };
   return labels=>{
-    axis.innerHTML=labels.map(({value,y,color,model,bars,kind})=>{
+    axis.innerHTML=labels.map(({value,y,color,model,kind})=>{
       const style=`top:${100*y/405}%;color:${color || '#b8d4ec'}`;
       if (!model) return `<span class="${kind==='section'?'compare-axis-section':'compare-axis-tick'}" aria-hidden="true" style="${style}">${value}</span>`;
       const available=model.values.some(Number.isFinite);
       const label=available ? '突出显示'+value+(model.isPrimary?'（主预报）':'') : value+'暂无数据';
-      const key=bars ? '<i></i>' : modelLineKey(model.dash, model.isPrimary);
+      const key=modelLineKey(model.dash, model.isPrimary);
       const badge=model.isPrimary ? '<em class="compare-primary-tag">主</em>' : '';
       return `<button type="button" data-model="${model.id}"${model.isPrimary?' data-primary="true"':''} style="${style}" title="${label}" aria-label="${label}" ${available?'':'disabled'}>${available?key:'— '}<span>${value}</span>${badge}</button>`;
     }).join('');
@@ -542,9 +577,6 @@ function mountForecastTools(root,forecast,location,now,onChange) {
   const legend=bar.querySelector('.compare-legend');
   let result;
   function paint() {
-    const isBars=settings.metric==='precipitation';
-    toggleGroup.hidden=isBars;
-    range.classList.toggle('is-bars',isBars);
     for (const [k,btn] of Object.entries(toggleButtons)) {
       btn.setAttribute('aria-pressed',String(settings[k]));
     }
@@ -554,7 +586,7 @@ function mountForecastTools(root,forecast,location,now,onChange) {
     state.series=usable?s:null;
     state.brief=usable?comparisonBrief(s,forecast.hourly.time,now):'';
     legend.hidden=!usable;
-    legend.innerHTML=`<span class="compare-unit">${comparisonUnit(s.metric)}</span><span class="compare-count">含主预报共 ${s.members.length} 项</span>`;
+    legend.innerHTML=`<span class="compare-unit">${comparisonUnit(s.metric)}</span><span class="compare-count">含主预报 ${s.members.length} 项</span><span class="compare-rain-scale" title="底部连续色带深浅表示每小时降水量（浅为小雨，深为大雨）"><span>雨量</span><i aria-hidden="true"></i></span>`;
     info.textContent=!usable?'有效预报不足两项，暂时显示常规趋势。':
       result.qweather_unavailable?'和风天气暂不可用，统计仅含可用预报。':'';
     const missingAuto=s.members.some(m=>m.id==='auto' && (!m.values.some(Number.isFinite) || !m.rain.some(Number.isFinite)));
