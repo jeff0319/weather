@@ -1,8 +1,9 @@
-// The primary is a reference. Only the other selected sources enter statistics.
-const autoModel = {id:'auto', name:'自动优选', color:'#79e69c', dash:'10 5'};
-const qweatherModel = {id:'qweather', name:'和风', color:'#e3ee76', dash:'2.5 3.5'};
-const primaryColor = '#f6cb8f';
-const meanColor = '#59f1f1';
+// The primary forecast participates in comparison statistics and always appears first.
+const autoModel = {id:'auto', name:'自动优选', color:'#7fd8a6', dash:'6.5 2.5'};
+const qweatherModel = {id:'qweather', name:'和风', color:'#e8d67d', dash:'2.4 2.4'};
+const primaryColor = '#f7d59c';
+const meanColor = '#b4e4f7';
+const bandColor = '#7ec8e3';
 const allModels = [autoModel, ...forecastModels, qweatherModel];
 const forecastNames = {
   auto:'自动优选', ecmwf_ifs025:'ECMWF', gfs_global:'GFS', icon_global:'ICON', qweather:'和风天气'
@@ -14,6 +15,9 @@ const comparisonFields = {
 const preferenceKey = 'weather-forecast-options';
 function eligibleModels(source, hasQ) {
   return allModels.filter(m=>m.id!==source && (hasQ || m.id!=='qweather'));
+}
+function findModel(id) {
+  return allModels.find(m=>m.id===id) || autoModel;
 }
 
 function validateForecastOptions(p, hasQ=p?.hasQ===true) {
@@ -27,9 +31,9 @@ function validateForecastOptions(p, hasQ=p?.hasQ===true) {
   return {
     source, hasQ,
     enabled: p?.enabled === true,
-    members: members.length>=2 ? members : eligible,
+    members: members.length>=1 ? members : eligible,
     metric: typeof p?.metric==='string' && Object.hasOwn(comparisonFields,p.metric) ? p.metric : 'temperature_2m',
-    mean: p?.mean !== false || !(lines || band), band, lines
+    mean: p?.mean !== false, band, lines
   };
 }
 
@@ -97,12 +101,29 @@ function modelLoader(forecast, location, includeQ, includeAuto=false) {
 
 function comparisonSeries(h, currentTime, raw, settings, autoHourly) {
   const metric = settings.metric;
+  const primaryMeta = findModel(settings.source);
   function align(times) {
     const timeline = new Map(times.map((t,i)=>[t,i]));
     return h.time.map(t=>t >= currentTime ? timeline.get(t) : undefined);
   }
   const indices = align(raw.time || []);
-  const members = eligibleModels(settings.source,settings.hasQ).filter(m=>settings.members.includes(m.id)).map(m=>{
+  const primaryRain = h.time.map((t,i)=>{
+    if (t < currentTime) return null;
+    const r = h.rain?.[i], sh = h.showers?.[i], tot = h.precipitation?.[i];
+    if (Number.isFinite(r) && Number.isFinite(sh)) return r + sh;
+    if (Number.isFinite(r)) return r;
+    return tot === 0 ? 0 : null;
+  });
+  const primaryMember = {
+    ...primaryMeta,
+    color: primaryColor,
+    dash: 'none',
+    isPrimary: true,
+    values: h.time.map((t,i)=>t >= currentTime && Number.isFinite(h[metric]?.[i]) ? h[metric][i] : null),
+    codes: h.time.map((t,i)=>t >= currentTime && Number.isFinite(h.weather_code?.[i]) ? h.weather_code[i] : null),
+    rain: primaryRain
+  };
+  const otherMembers = eligibleModels(settings.source,settings.hasQ).filter(m=>settings.members.includes(m.id)).map(m=>{
     const auto=m.id==='auto';
     const positions=auto ? align(autoHourly?.time || h.time) : indices;
     const column = key => {
@@ -116,15 +137,16 @@ function comparisonSeries(h, currentTime, raw, settings, autoHourly) {
       // cannot be used to infer rain when a liquid component is missing.
       return total[i]===0 ? 0 : null;
     });
-    return {...m, values:column(metric), codes:column('weather_code'), rain};
+    return {...m, isPrimary:false, values:column(metric), codes:column('weather_code'), rain};
   });
-  const stats = indices.map((_,i)=>{
+  const members = [primaryMember, ...otherMembers];
+  const stats = h.time.map((_,i)=>{
     const values = members.map(m=>m.values[i]).filter(Number.isFinite);
     if (values.length<2) return null;
     const low=Math.min(...values), high=Math.max(...values);
     return {low,high,count:values.length,mean:values.reduce((a,b)=>a+b,0)/values.length};
   });
-  return {members, stats, metric, primary:h[metric] || h.time.map(()=>null), settings,
+  return {members, primaryMember, stats, metric, primary:h[metric] || h.time.map(()=>null), settings,
     first: h.time.findIndex(t=>t >= currentTime)};
 }
 
@@ -143,18 +165,24 @@ function comparisonNumber(v,key) {
 }
 
 function comparisonDetail(series, i) {
-  const {members,metric,stats,primary}=series;
+  const {members,primaryMember,metric,stats,primary}=series;
   const unit=comparisonUnit(metric);
   const fmt=v=>comparisonNumber(v,metric);
   const s=stats[i];
-  const row=members.map(m=>{
+  const rows=members.map(m=>{
     const code=m.codes[i];
     const condition=Number.isFinite(code) ? weather(code)[1] : '—';
-    return `<span><b style="color:${m.color}">${m.name}</b> ${fmt(m.values[i])} · ${condition}</span>`;
+    const badge=m.isPrimary ? '<em class="compare-primary-tag">主</em>' : '';
+    return `<div class="compare-val-row${m.isPrimary ? ' is-primary' : ''}">
+      <span class="compare-val-name" style="color:${m.color}">${m.name}${badge}</span>
+      <strong class="compare-val-num">${fmt(m.values[i])}</strong>
+      <small class="compare-val-cond">${condition}</small>
+    </div>`;
   }).join('');
-  const summary = s ? `${s.count} 项均值 ${fmt(s.mean)} · ${fmt(s.low)}～${fmt(s.high)} · 相差 ${fmt(s.high-s.low)}` : '有效预报不足两项';
-  return `<b>${comparisonFields[metric]} (${unit}) · 主预报 ${fmt(primary[i])}</b>
-    <div>${summary}</div><div class="compare-values">${row}</div>`;
+  const summary = s ? `${s.count} 项均值 ${fmt(s.mean)} · 区间 ${fmt(s.low)}–${fmt(s.high)} · 差 ${fmt(s.high-s.low)}` : '有效预报不足两项';
+  const primaryLabel = primaryMember ? `主预报 ${primaryMember.name}` : '主预报';
+  return `<div class="compare-hour-head"><b>${comparisonFields[metric]} (${unit})</b><span>${primaryLabel} ${fmt(primary[i])}</span></div>
+    <div class="compare-hour-summary">${summary}</div><div class="compare-values">${rows}</div>`;
 }
 
 function comparisonBrief(series, times, now) {
@@ -189,11 +217,12 @@ function comparisonBrief(series, times, now) {
 // Use straight segments for each bound and member. Identical interpolation
 // keeps the mean inside the band, including when individual models cross.
 function comparisonPlot(series, tx, step, base, mini) {
-  const {metric,members,stats,primary,settings}=series;
+  const {metric,members,primaryMember,stats,primary,settings}=series;
   const bars=metric==='precipitation';
-  const rowHeight=33;
+  const rowHeight=21;
+  const rainHeaderGap=14;
   const values=[...primary,...members.flatMap(m=>m.values)].filter(Number.isFinite);
-  const top=mini?8:24, bottom=base-(mini?8:members.length*rowHeight+35);
+  const top=mini?8:20, bottom=base-(mini?8:members.length*rowHeight+rainHeaderGap+12);
   const factor=isWindMetric(metric)?windFactor():1;
   const minimum=bars||isWindMetric(metric)?0:Math.min(...values)*factor;
   const maximum=Math.max(minimum+(bars ? .1 : 1), Math.max(...values)*factor);
@@ -205,35 +234,44 @@ function comparisonPlot(series, tx, step, base, mini) {
   const low=first*interval/factor, high=last*interval/factor;
   const ty=v=>bottom-(v-low)/(high-low)*(bottom-top);
   const point=(i,v)=>tx(i).toFixed(2)+' '+ty(v).toFixed(2);
+  const totalWidth=step*primary.length;
   let svg='<g data-comparison="'+metric+'">';
   const labels=[];
   for (let k=first;k<=last;k++) {
     const v=k*interval/factor;
     const value=String(Number((k*interval).toFixed(3)));
     if (!mini) {
-      svg+=`<path d="M0 ${ty(v)}H${step*primary.length}" stroke="#c7e3ff" stroke-opacity=".17" stroke-dasharray="3 4"/>`;
+      svg+=`<path d="M0 ${ty(v).toFixed(2)}H${totalWidth}" stroke="#c7e3ff" stroke-opacity=".12" stroke-dasharray="2 4"/>`;
       labels.push({value,y:ty(v)});
     }
   }
-  const drawLine=(a,color,width,{dash='none',id,outline}={})=>{
+  const drawLine=(a,color,width,{dash='none',id,opacity=1,role}={})=>{
     const d=a.map((v,i)=>Number.isFinite(v)?(Number.isFinite(a[i-1])?'L':'M')+point(i,v):'').join('');
-    const stroke=(ink,size)=>`<path ${id ? `data-curve="${id}"` : ''} fill="none" d="${d}" stroke="${ink}" stroke-width="${size}" stroke-dasharray="${dash}" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
-    return (outline && !mini ? stroke('#0b223a',width+2.4) : '') + stroke(color,mini ? 1.1 : width);
+    if (!d) return '';
+    const dashAttr = dash && dash !== 'none' ? ` stroke-dasharray="${dash}"` : '';
+    const opacityAttr = opacity < 1 ? ` stroke-opacity="${opacity}"` : '';
+    const roleAttr = role ? ` data-role="${role}"` : '';
+    return `<path ${id ? `data-curve="${id}"` : ''}${roleAttr} fill="none" d="${d}" stroke="${color}" stroke-width="${mini ? 1.15 : width}"${dashAttr}${opacityAttr} stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
   };
+  const otherMembers = members.filter(m=>!m.isPrimary);
   if (bars) {
-    const group=[{values:primary,color:primaryColor},...members];
-    const width=step*.88/group.length;
+    const width=step*.82/members.length;
+    const barW=Math.max(1.2, width*.86);
     if (!mini) svg+='<g data-curves>';
-    group.forEach((m,j)=>{
-      if (!mini && m.id) svg+=`<g data-curve="${m.id}">`;
+    members.forEach((m,j)=>{
+      if (!mini) svg+=`<g data-curve="${m.id}"${m.isPrimary ? ' data-role="primary"' : ''}>`;
       m.values.forEach((v,i)=>{
-        if (v>0) svg+=`<rect x="${tx(i)+(j-group.length/2)*width}" y="${ty(v)}" width="${width*.92}" height="${bottom-ty(v)}" fill="${m.color}"/>`;
+        if (v>0) {
+          const h=Math.max(1.5, bottom-ty(v));
+          svg+=`<rect x="${(tx(i)+(j-members.length/2)*width).toFixed(2)}" y="${(bottom-h).toFixed(2)}" width="${barW.toFixed(2)}" height="${h.toFixed(2)}" rx="1.2" fill="${m.color}" fill-opacity="${m.isPrimary ? .95 : .82}"/>`;
+        }
       });
-      if (!mini && m.id) svg+='</g>';
+      if (!mini) svg+='</g>';
     });
     if (!mini) svg+='</g>';
   } else {
     if (settings.band) {
+      svg+='<g data-band-group>';
       for(let i=0;i<stats.length;) {
         if (!stats[i]) { i++; continue; }
         const start=i;
@@ -243,56 +281,104 @@ function comparisonPlot(series, tx, step, base, mini) {
           down='L'+point(i,stats[i].low)+down;
           i++;
         }
-        svg+=`<path data-spread d="${up+down}Z" fill="#54ead9" fill-opacity=".24"/>`;
+        svg+=`<path data-spread d="${up+down}Z" fill="${bandColor}" fill-opacity="${mini ? .18 : .14}"/>`;
+        if (!mini) {
+          const lowPath=down.replace(/^L/,'M');
+          svg+=`<path d="${up}" fill="none" stroke="${bandColor}" stroke-opacity=".28" stroke-width="0.85" vector-effect="non-scaling-stroke"/>`;
+          svg+=`<path d="${lowPath}" fill="none" stroke="${bandColor}" stroke-opacity=".28" stroke-width="0.85" vector-effect="non-scaling-stroke"/>`;
+        }
       }
+      svg+='</g>';
     }
-    // Keep every member selectable, including when the overview hides the lines.
+    if (settings.mean) {
+      svg+=`<g data-mean-group>${drawLine(stats.map(s=>s?.mean),meanColor,1.55,{dash:'2.5 2.5',opacity:.82,role:'mean'})}</g>`;
+    }
+    // Keep every member selectable, including when overview hides individual lines.
     if (!mini) {
       svg+='<g data-curves>';
-      svg+=drawLine(primary,primaryColor,1.35);
-      svg+=`<g opacity="${settings.lines ? .88 : 0}">`;
-      for (const m of members) svg+=drawLine(m.values,m.color,1.75,m);
-      svg+='</g></g>';
+      svg+=`<g data-member-lines opacity="${settings.lines ? .86 : 0}">`;
+      for (const m of otherMembers) svg+=drawLine(m.values,m.color,1.65,{dash:m.dash,id:m.id});
+      svg+='</g>';
+      svg+=drawLine(primary,primaryColor,2.2,{id:primaryMember?.id || settings.source,role:'primary'});
+      svg+='</g>';
     } else {
-      svg+=drawLine(primary,primaryColor,1);
+      svg+=drawLine(primary,primaryColor,1.15);
     }
-    if (settings.mean) svg+=drawLine(stats.map(s=>s?.mean),meanColor,2.55,{outline:true});
   }
-  if(!mini) labels.push({value:'降雨时段',y:bottom+19});
-  if(!mini) members.forEach((m,j)=>{
-    const y=bottom+19+(j+1)*rowHeight;
-    labels.push({value:m.name,y,color:m.color,model:m, bars});
-    svg+=`<g data-rain="${m.id}"><path d="M0 ${y}H${step*primary.length}" stroke="#b8dcfa" stroke-opacity=".12"/>`;
-    m.rain.forEach((v,i)=>{
-      if (!Number.isFinite(v)) return;
-      svg+=`<rect x="${tx(i-1)}" y="${y-5}" width="${step}" height="10" fill="${m.color}" opacity="${v>0 ? .94 : .17}"/>`;
+  if(!mini) {
+    const rainTop = bottom + 7;
+    svg+=`<path d="M0 ${rainTop}H${totalWidth}" stroke="#c7e3ff" stroke-opacity=".16"/>`;
+    labels.push({value:'降雨时段',y:bottom+rainHeaderGap,kind:'section'});
+    members.forEach((m,j)=>{
+      const y=bottom+rainHeaderGap+11+j*rowHeight;
+      labels.push({value:m.name,y,color:m.color,model:m,bars});
+      svg+=`<g data-rain="${m.id}"${m.isPrimary ? ' data-primary-rain="true"' : ''}>`;
+      svg+=`<path d="M0 ${y}H${totalWidth}" stroke="#b8dcfa" stroke-opacity="${m.isPrimary ? .14 : .08}"/>`;
+      m.rain.forEach((v,i)=>{
+        if (!Number.isFinite(v)) return;
+        if (v>0) {
+          svg+=`<rect x="${(tx(i-1)+0.6).toFixed(2)}" y="${y-3.5}" width="${Math.max(2, step-1.2).toFixed(2)}" height="7" rx="3" fill="${m.color}" opacity="${m.isPrimary ? .95 : .88}"/>`;
+        } else {
+          svg+=`<rect x="${tx(i-1).toFixed(2)}" y="${y-1}" width="${step.toFixed(2)}" height="2" fill="${m.color}" opacity=".14"/>`;
+        }
+      });
+      svg+='</g>';
     });
-    svg+='</g>';
-  });
+  }
   const ratios=arr=>arr.map(v=>Number.isFinite(v)?ty(v)/(mini?144:405):null);
   return {svg:svg+'</g>',labels, airRatios:ratios(primary),
     feelsRatios:settings.mean&&!bars?ratios(stats.map(s=>s?.mean)):null};
 }
 
-// Raise a copy of the chosen path so even identical forecasts can be inspected.
-// The original draw order and the values used for statistics stay intact.
+// Raise a copy of the chosen path while preserving its dash pattern and keeping the primary visible as reference.
 function bindComparisonAxis(axis,scroll) {
   let selected='';
   function highlight(id) {
     const curves=scroll.querySelector('[data-curves]');
     const line=id && axis.querySelector(`[data-model="${id}"]:enabled`) && curves?.querySelector(`[data-curve="${id}"]`);
     selected=line ? id : '';
-    scroll.querySelector('[data-highlight]')?.remove();
-    if (curves) curves.setAttribute('opacity',line ? '.1' : '1');
+    scroll.querySelectorAll('[data-highlight]').forEach(el=>el.remove());
+    const bandGroup=scroll.querySelector('[data-band-group]');
+    const meanGroup=scroll.querySelector('[data-mean-group]');
+    const primaryLine=curves?.querySelector('[data-role="primary"]');
+    const memberGroup=curves?.querySelector('[data-member-lines]');
+    const selectingPrimary=line ? line.dataset?.role==='primary' : false;
+    if (curves) {
+      if (!line) {
+        curves.setAttribute('opacity','1');
+        if (primaryLine) primaryLine.removeAttribute('opacity');
+        if (memberGroup) memberGroup.removeAttribute('data-dimmed');
+      } else if (selectingPrimary) {
+        curves.setAttribute('opacity','1');
+        if (memberGroup) memberGroup.setAttribute('data-dimmed','true');
+      } else {
+        curves.setAttribute('opacity','.14');
+      }
+    }
+    if (bandGroup) bandGroup.setAttribute('opacity', line ? '.25' : '1');
+    if (meanGroup) meanGroup.setAttribute('opacity', line ? '.22' : '1');
     for (const strip of scroll.querySelectorAll('[data-rain]')) {
-      strip.setAttribute('opacity',selected && strip.dataset.rain!==selected ? '.35' : '1');
+      const keep = !selected || strip.dataset.rain===selected || strip.dataset.primaryRain==='true';
+      strip.setAttribute('opacity', !selected ? '1' : strip.dataset.rain===selected ? '1' : keep ? '.55' : '.22');
     }
     if (line) {
+      if (!selectingPrimary && primaryLine) {
+        const refCopy=primaryLine.cloneNode(true);
+        refCopy.removeAttribute('data-curve');
+        refCopy.setAttribute('data-highlight','primary-ref');
+        refCopy.setAttribute('opacity','.48');
+        curves.parentNode.append(refCopy);
+      }
       const top=line.cloneNode(true);
       top.removeAttribute('data-curve');
       top.setAttribute('data-highlight',id);
-      top.setAttribute('stroke-width','2.8');
-      top.setAttribute('stroke-dasharray','none');
+      if (top.tagName.toLowerCase()==='path') {
+        const baseWidth=Number(top.getAttribute('stroke-width')) || 1.7;
+        top.setAttribute('stroke-width', String(Math.min(2.8, baseWidth + 0.85)));
+        top.setAttribute('stroke-opacity','1');
+      } else {
+        top.setAttribute('opacity','1');
+      }
       curves.parentNode.append(top);
     }
     for (const button of axis.querySelectorAll('button')) {
@@ -304,13 +390,14 @@ function bindComparisonAxis(axis,scroll) {
     if (button) highlight(button.dataset.model===selected ? '' : button.dataset.model);
   };
   return labels=>{
-    axis.innerHTML=labels.map(({value,y,color,model,bars})=>{
-      const style=`top:${100*y/405}%;color:${color || '#c4dcf1'}`;
-      if (!model) return `<span aria-hidden="true" style="${style}">${value}</span>`;
+    axis.innerHTML=labels.map(({value,y,color,model,bars,kind})=>{
+      const style=`top:${100*y/405}%;color:${color || '#b8d4ec'}`;
+      if (!model) return `<span class="${kind==='section'?'compare-axis-section':'compare-axis-tick'}" aria-hidden="true" style="${style}">${value}</span>`;
       const available=model.values.some(Number.isFinite);
-      const label=available ? '突出显示'+value : value+'暂无数据';
-      const key=bars ? '<i></i>' : modelLineKey(model.dash);
-      return `<button type="button" data-model="${model.id}" style="${style}" title="${label}" aria-label="${label}" ${available?'':'disabled'}>${available?key:'— '}${value}</button>`;
+      const label=available ? '突出显示'+value+(model.isPrimary?'（主预报）':'') : value+'暂无数据';
+      const key=bars ? '<i></i>' : modelLineKey(model.dash, model.isPrimary);
+      const badge=model.isPrimary ? '<em class="compare-primary-tag">主</em>' : '';
+      return `<button type="button" data-model="${model.id}"${model.isPrimary?' data-primary="true"':''} style="${style}" title="${label}" aria-label="${label}" ${available?'':'disabled'}>${available?key:'— '}<span>${value}</span>${badge}</button>`;
     }).join('');
     if (labels.some(mark=>mark.model)) highlight(selected);
     else selected='';
@@ -322,7 +409,7 @@ function mountForecastTools(root,forecast,location,now,onChange) {
   const layer=range.querySelector('.composite-layer-picker');
   const source=forecast.source || 'auto';
   const settings=validateForecastOptions(switchPrimary(forecastOptions,source), !!forecast.qweather_enabled);
-  const includeQ=settings.enabled ? settings.members.includes('qweather') : source==='qweather';
+  const includeQ=settings.enabled ? (source==='qweather' || settings.members.includes('qweather')) : source==='qweather';
   const readModels=modelLoader(forecast,location,includeQ,settings.enabled && settings.members.includes('auto'));
   const picker=document.createElement('details');
   picker.className='forecast-picker';
@@ -339,11 +426,11 @@ function mountForecastTools(root,forecast,location,now,onChange) {
       ${metricPicker(choices,'选择主预报','主预报')}
       <label class="forecast-switch">多模型对比<input type="checkbox" role="switch" name="enabled" ${checked(settings.enabled)}></label>
       <fieldset>
-        <legend>参与统计的预报 · 至少两项</legend>
+        <legend>额外对比来源 · 至少选一项（主预报自动参与统计）</legend>
         <div class="forecast-checks" data-members></div>
         <div class="forecast-checks forecast-layers">${[['mean','均值线'],['band','分歧带'],['lines','分线']].map(([key,label])=>
           `<label><input type="checkbox" name="${key}" ${checked(settings[key])}>${label}</label>`).join('')}</div>
-        <small>主预报仅作参照，分歧带从最低值到最高值。</small>
+        <small>主预报自动计入均值与分歧带，分歧带覆盖所有所选来源的最低至最高值。</small>
       </fieldset>
       <span role="alert" hidden></span>
       <div class="forecast-buttons"><button type="button" data-cancel>取消</button><button type="submit">应用</button></div>
@@ -402,8 +489,8 @@ function mountForecastTools(root,forecast,location,now,onChange) {
     e.preventDefault();
     const next={...draft,enabled:fields.enabled.checked,mean:fields.mean.checked,
       band:fields.band.checked,lines:fields.lines.checked};
-    if (next.enabled && (next.members.length<2 || !(next.lines||next.mean||next.band))) {
-      error.textContent=next.members.length<2?'请至少选择两个预报来源':'请至少保留一种显示方式';
+    if (next.enabled && next.members.length<1) {
+      error.textContent='请至少选择一个额外预报来源参与对比';
       error.hidden=false;
       return;
     }
@@ -419,9 +506,9 @@ function mountForecastTools(root,forecast,location,now,onChange) {
     notice.textContent=`${forecastNames[forecast.fallback_from]}暂不可用，已切回自动优选。`;
     range.before(notice);
   }
-  const state={picker,readModels,series:null,brief:'',paint:()=>{}};
+  const state={picker,readModels,series:null,brief:'',paint:()=>{},primaryId:source,primaryDaily:forecast.daily};
   if (!settings.enabled) return state;
-  state.members=allModels.filter(m=>settings.members.includes(m.id));
+  state.members=[findModel(source), ...allModels.filter(m=>m.id!==source && settings.members.includes(m.id))];
 
   root.querySelector('.trend-title h2').textContent='多模型对比';
   range.classList.add('is-comparing');
@@ -430,11 +517,13 @@ function mountForecastTools(root,forecast,location,now,onChange) {
   const controls=document.createElement('div');
   controls.className='compare-controls';
   controls.innerHTML=`${metricPicker(comparisonFields,'主图对比指标','')}
-    <button type="button" data-lines title="单独显示各来源的预报曲线">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.4" aria-hidden="true"><path d="m1.5 6 4-3 5 4 4-4M1.5 12l4-3 5 4 4-4"/></svg>分线
-    </button>
+    <div class="compare-toggles" role="group" aria-label="对比显示图层">
+      <button type="button" data-toggle="band" title="显示或隐藏各模型最高到最低的分歧区间"><i class="is-band" style="--ink:${bandColor}"></i>分歧带</button>
+      <button type="button" data-toggle="mean" title="显示或隐藏多模型均值线"><i class="is-mean" style="--ink:${meanColor}"></i>均值</button>
+      <button type="button" data-toggle="lines" title="显示或隐藏各来源单独曲线"><i class="is-lines"></i>分线</button>
+    </div>
     <button type="button" data-exit aria-label="退出对比" title="退出对比">
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg>
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg>
     </button>`;
   range.append(controls);
   const bar=document.createElement('div');
@@ -443,24 +532,29 @@ function mountForecastTools(root,forecast,location,now,onChange) {
     <div class="compare-status" role="status"></div>`;
   bar.querySelector('.compare-meta').prepend(range.querySelector('.composite-readout'));
   range.after(bar);
-  const lineBtn=controls.querySelector('[data-lines]');
+  const toggleGroup=controls.querySelector('.compare-toggles');
+  const toggleButtons={
+    band: controls.querySelector('[data-toggle="band"]'),
+    mean: controls.querySelector('[data-toggle="mean"]'),
+    lines: controls.querySelector('[data-toggle="lines"]')
+  };
   const info=bar.querySelector('.compare-status');
   const legend=bar.querySelector('.compare-legend');
   let result;
   function paint() {
-    lineBtn.setAttribute('aria-pressed',String(settings.lines));
-    lineBtn.hidden=settings.metric==='precipitation';
-    range.classList.toggle('is-bars',lineBtn.hidden);
+    const isBars=settings.metric==='precipitation';
+    toggleGroup.hidden=isBars;
+    range.classList.toggle('is-bars',isBars);
+    for (const [k,btn] of Object.entries(toggleButtons)) {
+      btn.setAttribute('aria-pressed',String(settings[k]));
+    }
     if (!result) return;
     const s=comparisonSeries(forecast.hourly,forecast.current.time,result.hourly,settings,result.auto_hourly);
-    const bars=s.metric==='precipitation';
     const usable=s.stats.some(Boolean);
     state.series=usable?s:null;
     state.brief=usable?comparisonBrief(s,forecast.hourly.time,now):'';
-    const key=(color,name,type='')=>`<span><i class="${type}" style="--ink:${color}"></i>${name}</span>`;
     legend.hidden=!usable;
-    legend.innerHTML=`<b>${comparisonUnit(s.metric)}</b>`+
-      (!bars&&settings.mean?key(meanColor,'均值'):'')+(!bars&&settings.band?key('#54ead9','分歧带','block'):'');
+    legend.innerHTML=`<span class="compare-unit">${comparisonUnit(s.metric)}</span><span class="compare-count">含主预报共 ${s.members.length} 项</span>`;
     info.textContent=!usable?'有效预报不足两项，暂时显示常规趋势。':
       result.qweather_unavailable?'和风天气暂不可用，统计仅含可用预报。':'';
     const missingAuto=s.members.some(m=>m.id==='auto' && (!m.values.some(Number.isFinite) || !m.rain.some(Number.isFinite)));
@@ -469,24 +563,26 @@ function mountForecastTools(root,forecast,location,now,onChange) {
   }
   function saveDisplay(enabled) {
     // Keep the requested source for the next refresh after a temporary fallback.
-    const {metric,lines,mean}=settings;
+    const {metric,lines,mean,band}=settings;
     const preferences=forecast.fallback_from ? forecastOptions : settings;
-    saveForecastOptions({...preferences,enabled,metric,lines,mean});
+    saveForecastOptions({...preferences,enabled,metric,lines,mean,band});
   }
   function update() {
     saveDisplay(true);
     form.elements.lines.defaultChecked=settings.lines;
     form.elements.mean.defaultChecked=settings.mean;
+    form.elements.band.defaultChecked=settings.band;
     paint();
     onChange();
   }
   state.paint=paint;
   bindMetricPicker(controls,settings.metric,value=>{settings.metric=value;update()});
-  lineBtn.onclick=()=>{
-    settings.lines=!settings.lines;
-    if (!settings.lines&&!settings.band) settings.mean=true;
-    update();
-  };
+  for (const [k,btn] of Object.entries(toggleButtons)) {
+    btn.onclick=()=>{
+      settings[k]=!settings[k];
+      update();
+    };
+  }
   controls.querySelector('[data-exit]').onclick=()=>{
     saveDisplay(false);
     render(root._viewState());

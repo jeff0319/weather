@@ -2176,6 +2176,23 @@ main > .toolbar {
 .model-table th:first-child {
   text-align: left;
 }
+.model-table tr.is-primary th,
+.model-table tr.is-primary td {
+  background: #f7d59c0d;
+}
+.model-primary-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-style: normal;
+  font-size: 9px;
+  line-height: 1.45;
+  vertical-align: 1px;
+  color: #162638;
+  background: #f7d59ce0;
+  font-weight: 700;
+}
 
 .model-table thead,
 .model-note {
@@ -3048,7 +3065,7 @@ main footer #updated:empty {
 .forecast-options legend, .forecast-options small { font-size: 11px; color: var(--secondary); }
 .forecast-options legend { padding: 0 0 6px; }
 .forecast-options label, .forecast-buttons, .compare-controls, .compare-legend,
-.compare-legend span, .compare-values, .compare-meta {
+.compare-legend span, .compare-meta {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -3105,35 +3122,97 @@ main footer #updated:empty {
 }
 .forecast-options [role=alert], .source-note { color: #ffcf95; font-size: 12px; }
 
-/* Keep all comparison actions on one line, even with longer source names. */
-.range-tools.is-comparing { gap: 7px; margin-top: 8px; }
+/* Keep comparison actions cohesive and readable across desktop and mobile. */
+.range-tools.is-comparing { gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .is-comparing .forecast-picker { margin-inline-start: 0; }
 .is-comparing .forecast-options { left: 0; right: auto; }
 .is-comparing .forecast-picker > summary::before {
   content: "";
   display: inline-block;
-  width: 14px;
-  height: 2px;
+  width: 13px;
+  height: 2.2px;
+  border-radius: 2px;
   background: var(--primary-line);
   margin: 0 6px 3px 1px;
 }
 .is-comparing.is-bars .forecast-picker > summary::before {
   height: 8px;
-  width: 9px;
+  width: 8px;
   background: var(--primary-line);
   border-radius: 2px;
   margin-bottom: 0;
 }
-.compare-controls { flex: 1; gap: 7px; }
+.compare-controls { flex: 1; min-width: 0; gap: 6px; flex-wrap: wrap; }
 .compare-controls .metric-control { margin-left: 0; }
 .compare-controls .metric-options { left: 0; right: auto; }
+.compare-toggles {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: #0d233a88;
+  border: 1px solid #cce6ff1e;
+}
+.compare-toggles button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 8px;
+  min-height: 26px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--caption);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+.compare-toggles button:hover {
+  color: var(--primary);
+  background: #d7ecff12;
+}
+.compare-toggles button[aria-pressed=true] {
+  color: var(--primary);
+  background: #cce6ff1c;
+  border-color: #cce6ff33;
+}
+.compare-toggles i {
+  display: inline-block;
+  flex: none;
+}
+.compare-toggles i.is-band {
+  width: 10px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ink);
+  opacity: .55;
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.compare-toggles i.is-mean {
+  width: 11px;
+  height: 0;
+  border-top: 1.8px dashed var(--ink);
+  opacity: .9;
+}
+.compare-toggles i.is-lines {
+  width: 11px;
+  height: 8px;
+  background:
+    linear-gradient(#78bdfc, #78bdfc) 0 1px / 11px 1.6px no-repeat,
+    linear-gradient(#ff9b85, #ff9b85) 0 5.5px / 11px 1.6px no-repeat;
+  opacity: .88;
+}
+.compare-toggles button[aria-pressed=false] i { opacity: .35; }
 .compare-controls > button, .compare-status button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
   padding: 4px 8px;
-  min-height: 31px;
+  min-height: 30px;
   color: var(--secondary);
   border: 1px solid var(--edge);
   border-radius: 9px;
@@ -3141,11 +3220,6 @@ main footer #updated:empty {
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
-}
-.compare-controls > [aria-pressed=true] {
-  color: var(--mint);
-  background: #75e2c521;
-  border-color: #95ead85c;
 }
 .compare-controls [data-exit] {
   position: relative;
@@ -3155,9 +3229,9 @@ main footer #updated:empty {
   height: 28px;
   padding: 0;
   border-radius: 50%;
-  color: #ffe1c7;
-  background: #ffb67917;
-  border-color: #ffc18e55;
+  color: #f8d8be;
+  background: #ffb67912;
+  border-color: #ffc18e42;
 }
 .compare-controls [data-exit]::before {
   content: "";
@@ -3165,14 +3239,19 @@ main footer #updated:empty {
   inset: -7px;
 }
 @media (hover: hover) {
-  .compare-controls [data-exit]:hover { background: #ffb67930; }
+  .compare-controls [data-exit]:hover { background: #ffb6792b; }
 }
-.compare-controls [data-exit]:active { background: #ffb67940; }
-.compare-bar { margin: 0 0 3px; font-size: 12px; }
-.compare-legend { gap: 10px; white-space: nowrap; font-size: 11px; color: var(--secondary); }
-.compare-legend span { gap: 4px; }
-.compare-legend i { width: 13px; height: 0; border-top: 2px solid var(--ink); }
-.compare-legend i.block { height: 8px; background: var(--ink); border: 0; border-radius: 2px; opacity: .55; }
+.compare-controls [data-exit]:active { background: #ffb6793d; }
+.compare-bar { margin: 2px 0 4px; font-size: 12px; }
+.compare-legend { gap: 8px; white-space: nowrap; font-size: 11px; color: var(--caption); }
+.compare-legend .compare-unit {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #cce6ff12;
+  color: var(--secondary);
+  font-weight: 600;
+}
+.compare-legend .compare-count { color: var(--caption); }
 .compare-status:not(:empty) { margin-top: 5px; color: var(--secondary); }
 .compare-axis { position: absolute; inset: 0; pointer-events: none; }
 .compare-axis button, .compare-axis button *, .compare-controls button, .model-content button {
@@ -3182,63 +3261,158 @@ main footer #updated:empty {
 }
 .compare-axis button i {
   display: inline-block;
-  width: 10px;
-  height: 8px;
-  margin-right: 6px;
+  width: 8px;
+  height: 7px;
+  margin-right: 4px;
   border-radius: 2px;
   background: currentColor;
+  flex: none;
 }
-.compare-axis button[aria-pressed=true] path { stroke-dasharray: none; }
-
 .composite-scroll svg:has([data-curves]) { min-height: 350px; }
+.composite-scroll svg [data-member-lines][data-dimmed="true"] { opacity: .1 !important; }
+.composite-scroll svg [data-highlight]:not([data-highlight="primary-ref"]) {
+  filter: drop-shadow(0 0 3px currentColor);
+}
 .compare-axis svg, .model-table svg {
   vertical-align: middle;
-  margin-right: 4px;
+  margin-right: 3px;
+  flex: none;
 }
 .compare-axis > * {
   position: absolute;
-  left: 3px;
+  left: 4px;
   transform: translateY(-50%);
-  background: #0b2036dc;
-  padding-inline: 3px;
-  line-height: 1.2;
-  border-radius: 3px;
+  line-height: 1.15;
   font-size: 10px;
+}
+.compare-axis-tick {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #0a1d32b8;
+  color: #b8d4ec;
+  font-variant-numeric: tabular-nums;
+}
+.compare-axis-section {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #0a1d32cc;
+  color: #8fb3d4;
+  font-size: 9.5px;
+  letter-spacing: .04em;
 }
 .compare-axis button {
   z-index: 2;
   pointer-events: auto;
-  height: 28px;
-  min-width: 80px;
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  min-width: 0;
+  font-size: 10.5px;
   text-align: left;
-  padding: 0 5px;
+  padding: 0 5px 0 4px;
   font-weight: 500;
-  border-radius: 6px;
-  background: #0b2036cd;
-  border: 1px solid #bed9f014;
+  border-radius: 5px;
+  background: #0a1e33c2;
+  border: 1px solid #cce6ff18;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.compare-axis button[data-primary="true"] {
+  background: #172a3ed9;
+  border-color: #f7d59c45;
+  font-weight: 600;
+}
+.compare-axis button:hover:not(:disabled) {
+  background: #132c46e6;
+  border-color: #cce6ff3d;
 }
 .compare-axis button[aria-pressed=true] {
-  box-shadow: inset 0 0 0 1px currentColor;
-  background: #0b2036;
+  box-shadow: inset 0 0 0 1px currentColor, 0 2px 8px #020c1a66;
+  background: #0d233bf0;
+}
+.compare-primary-tag {
+  display: inline-block;
+  margin-left: 3px;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-style: normal;
+  font-size: 8.5px;
+  line-height: 1.35;
+  color: #132436;
+  background: #f7d59ce6;
+  font-weight: 700;
 }
 .compare-hour {
   margin-top: 6px;
-  padding: 5px 7px;
-  background: #0b22399e;
+  padding: 6px 8px;
+  background: #0a1f36a8;
+  border: 1px solid #cce6ff1c;
   color: #d7edff;
-  border-radius: 8px;
+  border-radius: 9px;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
-.compare-hour b { color: var(--mint); }
-.compare-values { flex-wrap: wrap; gap: 1px 10px; }
+.compare-hour-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.compare-hour-head b { color: var(--primary); font-weight: 600; }
+.compare-hour-head span { color: #f7d59c; font-weight: 600; font-size: 11px; }
+.compare-hour-summary {
+  margin-top: 2px;
+  color: #9ec0dd;
+  font-size: 10.5px;
+}
+.compare-values {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 3px;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid #cce6ff14;
+}
+.compare-val-row {
+  display: grid;
+  grid-template-columns: minmax(70px, auto) 1fr auto;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 4px;
+  border-radius: 5px;
+}
+.compare-val-row.is-primary {
+  background: #f7d59c14;
+}
+.compare-val-name {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.compare-val-num {
+  text-align: right;
+  color: var(--primary);
+  font-weight: 600;
+}
+.compare-val-cond {
+  color: #9eb9d2;
+  font-size: 10px;
+  min-width: 34px;
+  text-align: right;
+}
+@media(max-width: 420px) {
+  .compare-toggles button { padding: 0 6px; font-size: 11px; }
+  .compare-axis button { font-size: 10px; height: 18px; padding: 0 4px; }
+  .compare-axis svg { width: 16px; }
+}
 @media(max-width: 370px) {
   .range-tools .composite-layer-picker summary span { display: none; }
   .range-tools .composite-readout { font-size: 10px; }
   .compare-meta .composite-readout, .compare-legend { font-size: 10px; }
   .compare-legend { gap: 5px; }
-  .compare-legend i { width: 10px; }
   .compare-controls > button { font-size: 11px; }
-  .is-comparing .forecast-picker > summary::before { width: 15px; }
+  .is-comparing .forecast-picker > summary::before { width: 12px; }
   .composite:has(.is-comparing) .composite-heading h2 { font-size: 14px; }
 }

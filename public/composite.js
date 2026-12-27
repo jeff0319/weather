@@ -2175,7 +2175,7 @@ function renderComposite(forecast,location=forecast,view=null){
         if (Number.isFinite(airRatio)) {
           cursorAirDot.hidden = false;
           cursorAirDot.style.top = `${(airRatio * 100).toFixed(2)}%`;
-          cursorAirDot.style.color = mainChart.comparison ? '#ffbd7c' : temperatureColor(h.temperature_2m[selectedHour]);
+          cursorAirDot.style.color = mainChart.comparison ? '#f7d59c' : temperatureColor(h.temperature_2m[selectedHour]);
         } else {
           cursorAirDot.hidden = true;
         }
@@ -2183,7 +2183,7 @@ function renderComposite(forecast,location=forecast,view=null){
         if (Number.isFinite(feelsRatio)) {
           cursorFeelsDot.hidden = false;
           cursorFeelsDot.style.top = `${(feelsRatio * 100).toFixed(2)}%`;
-          cursorFeelsDot.style.color = mainChart.comparison ? '#67f7e5' : temperatureColor(h.apparent_temperature?.[selectedHour]);
+          cursorFeelsDot.style.color = mainChart.comparison ? '#b4e4f7' : temperatureColor(h.apparent_temperature?.[selectedHour]);
         } else {
           cursorFeelsDot.hidden = true;
         }

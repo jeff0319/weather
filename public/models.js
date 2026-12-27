@@ -1,25 +1,29 @@
 // Compare the same local calendar day across models. A blank value is not a zero.
 const forecastModels = [
-  { id: 'ecmwf_ifs025', name: 'ECMWF', color: '#76bbff', dash: '5 4' },
-  { id: 'gfs_global', name: 'GFS', color: '#ff8fa5', dash: '0.6 4' },
-  { id: 'icon_global', name: 'ICON', color: '#c5a6ff', dash: '8 4 1 4' },
+  { id: 'ecmwf_ifs025', name: 'ECMWF', color: '#78bdfc', dash: '4.5 2.5' },
+  { id: 'gfs_global', name: 'GFS', color: '#ff9b85', dash: '1.2 2.6' },
+  { id: 'icon_global', name: 'ICON', color: '#c4a7ff', dash: '5.5 2.4 1.2 2.4' },
 ];
 const comparisonMetrics = {
   temperature_2m_max: '最高温', temperature_2m_min: '最低温',
   precipitation_sum: '降水量', wind_gusts_10m_max: '最大阵风'
 };
 
-function modelLineKey(dash) {
-  return `<svg aria-hidden="true" width="24" height="8" viewBox="0 0 24 8"><path d="M1 4H23" stroke="currentColor" stroke-linecap="round" stroke-width="1.85" stroke-dasharray="${dash}"/></svg>`;
+function modelLineKey(dash, solid = false) {
+  const dashAttr = solid || !dash || dash === 'none' ? '' : ` stroke-dasharray="${dash}"`;
+  const width = solid ? '2.1' : '1.75';
+  return `<svg aria-hidden="true" width="20" height="8" viewBox="0 0 20 8"><path d="M1.5 4H18.5" stroke="currentColor" stroke-linecap="round" stroke-width="${width}"${dashAttr}/></svg>`;
 }
 
-function modelRows(daily, days, models = forecastModels, autoDaily) {
+function modelRows(daily, days, models = forecastModels, autoDaily, primaryId = null, primaryDaily = null) {
   return models.map(model => {
-    const data = model.id === 'auto' ? autoDaily : daily;
+    const isPrimary = model.id === primaryId;
+    const data = isPrimary && primaryDaily ? primaryDaily : model.id === 'auto' ? autoDaily : daily;
+    const useDirect = (isPrimary && primaryDaily) || model.id === 'auto';
     const indices = days.map(date => data?.time?.indexOf(date) ?? -1);
-    const row = { ...model };
+    const row = { ...model, isPrimary };
     for (const metric of Object.keys(comparisonMetrics)) {
-      const values = data?.[model.id === 'auto' ? metric : metric + '_' + model.id];
+      const values = data?.[useDirect ? metric : metric + '_' + model.id];
       row[metric] = indices.map(i => {
         const value = values?.[i];
         return Number.isFinite(value) ? value : null;
@@ -57,12 +61,16 @@ function modelChart(rows, days, selected, metric) {
   const lines = rows.map(row => {
     const path = row[metric].map((v, i, series) => !Number.isFinite(v) ? '' :
       `${Number.isFinite(series[i-1]) ? 'L' : 'M'}${x(i)} ${y(v)}`).join('');
-    return `<path d="${path}" fill="none" stroke="${row.color}" stroke-width="1.8" stroke-dasharray="${row.dash}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+    const color = row.isPrimary && typeof primaryColor === 'string' ? primaryColor : row.color;
+    const dashAttr = row.isPrimary ? '' : ` stroke-dasharray="${row.dash}"`;
+    const width = row.isPrimary ? '2.15' : '1.7';
+    return `<path d="${path}" fill="none" stroke="${color}" stroke-width="${width}"${dashAttr} stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
   }).join('');
   const buttons = days.map((day, i) => {
     const points = rows.map(row => {
       const v = row[metric][i];
-      return Number.isFinite(v) ? `<i style="top:${y(v)}px;background:${row.color}"></i>` : '';
+      const color = row.isPrimary && typeof primaryColor === 'string' ? primaryColor : row.color;
+      return Number.isFinite(v) ? `<i style="top:${y(v)}px;background:${color}"></i>` : '';
     }).join('');
     const label = i === 0 ? '今天' : i === 1 ? '明天' : '周' + shortWeekday(day);
     return `<button type="button" data-day="${i}" aria-pressed="${selected === i}">${points}${label}<small>${day.slice(5).replace('-', '/')}</small></button>`;
@@ -75,7 +83,9 @@ function modelTable(rows, index) {
     <thead><tr><th>模型</th><th>低 / 高 °C</th><th>降水 mm</th><th>阵风 ${windUnit}</th></tr></thead>
     <tbody>${rows.map(row => {
       const value = key => modelNumber(row[key][index], key);
-      return `<tr><th scope="row" style="color:${row.color}">${modelLineKey(row.dash)}${row.name}</th>
+      const color = row.isPrimary && typeof primaryColor === 'string' ? primaryColor : row.color;
+      const badge = row.isPrimary ? '<em class="model-primary-badge">主</em>' : '';
+      return `<tr${row.isPrimary ? ' class="is-primary"' : ''}><th scope="row" style="color:${color}">${modelLineKey(row.dash, row.isPrimary)}${row.name}${badge}</th>
         <td>${value('temperature_2m_min')} / ${value('temperature_2m_max')}</td>
         <td>${value('precipitation_sum')}</td><td>${value('wind_gusts_10m_max')}</td></tr>`;
     }).join('')}</tbody>
@@ -114,7 +124,7 @@ function mountModelPanel(list, comparison, dates, previous) {
       if (!panel.isConnected) return;
       const models = comparison.members || (result.daily?.temperature_2m_max_qweather
         ? [...forecastModels, qweatherModel] : forecastModels);
-      const next = modelRows(result.daily, days, models, result.auto_daily);
+      const next = modelRows(result.daily, days, models, result.auto_daily, comparison.primaryId, comparison.primaryDaily);
       if (!next.some(row => Object.keys(comparisonMetrics).some(key => row[key].some(Number.isFinite)))) {
         throw Error('没有可比较的预报');
       }
