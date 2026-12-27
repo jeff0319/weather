@@ -2428,7 +2428,7 @@ main > .toolbar {
   height: 3px;
 }
 
-.week-range:has(.week-current) .week-track {
+.week-range:has(.week-current:not([hidden])) .week-track {
   --gap: linear-gradient(90deg, #000 calc(var(--current-position) - 5px),
     transparent calc(var(--current-position) - 5px) calc(var(--current-position) + 5px),
     #000 calc(var(--current-position) + 5px));
@@ -2444,6 +2444,10 @@ main > .toolbar {
   height: 3px;
   border-radius: 4px;
   background: #bed9f024;
+}
+
+.week-value-text {
+  display: inline-block;
 }
 
 .week-track::after {
@@ -2956,7 +2960,23 @@ main footer #updated:empty {
     animation: weather-enter .28s cubic-bezier(.22, 1, .36, 1);
   }
   .week-track::after {
-    transition: left .28s ease, right .28s ease, clip-path .28s ease;
+    transition: left 420ms cubic-bezier(.22, .7, .25, 1), right 420ms cubic-bezier(.22, .7, .25, 1), clip-path 420ms cubic-bezier(.22, .7, .25, 1);
+  }
+  .week-current {
+    transition: left 420ms cubic-bezier(.22, .7, .25, 1), background-color 260ms ease, opacity 220ms ease;
+  }
+  .week-value-text.is-switching {
+    animation: week-value-swap .32s cubic-bezier(.22, .7, .25, 1);
+  }
+  @keyframes week-value-swap {
+    0% {
+      opacity: .35;
+      transform: translateY(3px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
   }
   .floating-weather-actions {
     transition: opacity .22s ease;
@@ -3122,18 +3142,19 @@ main footer #updated:empty {
 }
 .forecast-options [role=alert], .source-note { color: #ffcf95; font-size: 12px; }
 
-/* Keep comparison actions cohesive and readable across desktop and mobile. */
-.range-tools.is-comparing { gap: 6px; margin-top: 8px; flex-wrap: wrap; }
-.is-comparing .forecast-picker { margin-inline-start: 0; }
+/* Keep comparison actions on a single line across desktop and mobile. */
+.range-tools.is-comparing { gap: 5px; margin-top: 8px; flex-wrap: nowrap; }
+.is-comparing .forecast-picker { margin-inline-start: 0; flex: 0 1 auto; min-width: 0; }
+.is-comparing .forecast-picker > summary { overflow: hidden; text-overflow: ellipsis; }
 .is-comparing .forecast-options { left: 0; right: auto; }
 .is-comparing .forecast-picker > summary::before {
   content: "";
   display: inline-block;
-  width: 13px;
+  width: 12px;
   height: 2.2px;
   border-radius: 2px;
   background: var(--primary-line);
-  margin: 0 6px 3px 1px;
+  margin: 0 5px 3px 1px;
 }
 .is-comparing.is-bars .forecast-picker > summary::before {
   height: 8px;
@@ -3142,8 +3163,8 @@ main footer #updated:empty {
   border-radius: 2px;
   margin-bottom: 0;
 }
-.compare-controls { flex: 1; min-width: 0; gap: 6px; flex-wrap: wrap; }
-.compare-controls .metric-control { margin-left: 0; }
+.compare-controls { flex: 1; min-width: 0; gap: 5px; flex-wrap: nowrap; }
+.compare-controls .metric-control { margin-left: 0; flex: none; }
 .compare-controls .metric-options { left: 0; right: auto; }
 .compare-toggles {
   display: inline-flex;
@@ -3153,6 +3174,7 @@ main footer #updated:empty {
   border-radius: 10px;
   background: #0d233a88;
   border: 1px solid #cce6ff1e;
+  flex: none;
 }
 .compare-toggles button {
   display: inline-flex;
@@ -3402,8 +3424,44 @@ main footer #updated:empty {
   min-width: 34px;
   text-align: right;
 }
+@media(max-width: 520px) {
+  .range-tools.is-comparing { gap: 4px; }
+  .compare-controls { gap: 4px; }
+  .is-comparing :is(.forecast-picker, .metric-picker) > summary {
+    padding: 4px 5px;
+    font-size: 11px;
+    min-height: 28px;
+  }
+  .is-comparing :is(.forecast-picker, .metric-picker) > summary::after {
+    width: 4px;
+    height: 4px;
+    margin: 0 1px 2px 5px;
+  }
+  .is-comparing .forecast-picker > summary::before {
+    width: 8px;
+    margin: 0 4px 3px 0;
+  }
+  .compare-toggles {
+    gap: 1px;
+    padding: 1.5px;
+    border-radius: 8px;
+  }
+  .compare-toggles button {
+    gap: 3px;
+    padding: 0 5px;
+    min-height: 24px;
+    font-size: 10.5px;
+    border-radius: 6px;
+  }
+  .compare-toggles i.is-band { width: 8px; height: 7px; }
+  .compare-toggles i.is-mean { width: 8px; }
+  .compare-toggles i.is-lines { width: 8px; background-size: 8px 1.5px, 8px 1.5px; }
+  .compare-controls [data-exit] { width: 25px; height: 25px; flex: none; }
+}
 @media(max-width: 420px) {
-  .compare-toggles button { padding: 0 6px; font-size: 11px; }
+  .range-tools.is-comparing, .compare-controls { gap: 3px; }
+  .compare-toggles i { display: none; }
+  .compare-toggles button { padding: 0 5px; font-size: 10.5px; }
   .compare-axis button { font-size: 10px; height: 18px; padding: 0 4px; }
   .compare-axis svg { width: 16px; }
 }
@@ -3412,7 +3470,10 @@ main footer #updated:empty {
   .range-tools .composite-readout { font-size: 10px; }
   .compare-meta .composite-readout, .compare-legend { font-size: 10px; }
   .compare-legend { gap: 5px; }
-  .compare-controls > button { font-size: 11px; }
-  .is-comparing .forecast-picker > summary::before { width: 12px; }
+  .compare-controls > button { font-size: 10.5px; }
+  .is-comparing :is(.forecast-picker, .metric-picker) > summary { font-size: 10.5px; padding: 4px; }
+  .is-comparing .forecast-picker > summary::before { width: 6px; margin-right: 3px; }
+  .compare-toggles button { padding: 0 4px; font-size: 10px; }
+  .compare-controls [data-exit] { width: 23px; height: 23px; }
   .composite:has(.is-comparing) .composite-heading h2 { font-size: 14px; }
 }

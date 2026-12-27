@@ -1702,32 +1702,55 @@ function renderWeekList(list, forecast, today, lineObserver, onJump, view, compa
       const ids = dayHours[index], values = readings[index];
       const badge = section.querySelector('.week-value');
       const item = summaries[index];
-      badge.textContent = '—';
+      let textEl = badge.querySelector('.week-value-text');
+      let track = badge.querySelector('.week-track');
+      let dot = badge.querySelector('.week-current');
+      if (!textEl) {
+        badge.textContent = '';
+        textEl = document.createElement('span');
+        textEl.className = 'week-value-text';
+        track = document.createElement('span');
+        track.className = 'week-track';
+        badge.append(textEl, track);
+      }
       badge.classList.toggle('week-range',Boolean(item));
       if (item) {
         const {low,high} = item;
         const first = key === 'pressure_msl' ? low.toFixed(0) : format(low,key);
-        badge.textContent = range ? first+'–'+format(high,key) : format(high,key);
+        const nextText = range ? first+'–'+format(high,key) : format(high,key);
+        if (textEl.textContent && textEl.textContent !== nextText) {
+          textEl.classList.remove('is-switching');
+          void textEl.offsetWidth;
+          textEl.classList.add('is-switching');
+        }
+        textEl.textContent = nextText;
         badge.style.setProperty('--low',percent(low)+'%');
         badge.style.setProperty('--high',percent(high)+'%');
         badge.style.setProperty('--min-fill',range || high > 0 ? '3px' : '0px');
         badge.style.setProperty('--week-color',metricColor(key,high));
         if (temperature) badge.style.setProperty('--week-gradient',temperatureGradient(low,high));
         badge.dataset.metric = temperature ? 'temperature' : key;
-        const track=document.createElement('span');
-        track.className='week-track';
-        badge.append(track);
+        track.hidden = false;
         if (days[index].day===today && Number.isFinite(current)) {
-          const dot=document.createElement('i');
-          dot.className='week-current';
+          if (!dot) {
+            dot=document.createElement('i');
+            dot.className='week-current';
+            badge.append(dot);
+          }
           const value=Math.max(low,Math.min(high,current));
           badge.style.setProperty('--current-position',percent(value)+'%');
           dot.style.backgroundColor=metricColor(key,value);
           dot.title='当前'+metrics[key][0]+' '+format(current,key);
           dot.setAttribute('role','img');
           dot.setAttribute('aria-label',dot.title);
-          badge.append(dot);
+          dot.hidden = false;
+        } else if (dot) {
+          dot.hidden = true;
         }
+      } else {
+        textEl.textContent = '—';
+        track.hidden = true;
+        if (dot) dot.hidden = true;
       }
       if (!section.open) return;
       const rows = section.querySelector('.week-hours');
