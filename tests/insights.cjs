@@ -37,9 +37,19 @@ assert.match(brief({...dry,precipitation_probability:[0,0,0,80]}), /最高 80%/)
 assert.match(brief({...dry,weather_code:[0,95,0,0,0,0]}), /雷暴/);
 const windy = {...dry, wind_speed_10m:[1,2,3,4,5,6,7], wind_gusts_10m:[1,2,13,null,8,9,10]};
 const metrics = ctx.hourMetrics(windy);
+const today={current:{time:'2026-12-26T23:15',temperature_2m:0,wind_speed_10m:5},hourly:{
+  time:['2026-12-26T23:00','2026-12-27T00:00'],temperature_2m:[3,4],
+  precipitation_probability:[10,20],pressure_msl:[1000,1010],rain:[1,2]}};
+assert.equal(ctx.weekCurrentValue(today,'temperature_2m'),0);
+assert.equal(ctx.weekCurrentValue(today,'pressure_msl'),1000);
+assert.equal(ctx.weekCurrentValue(today,'precipitation_probability'),20);
+assert.equal(ctx.weekCurrentValue(today,'rain'),null);
+assert.equal(ctx.weekCurrentValue(today,'uv_index'),null);
+assert.equal(ctx.weekCurrentValue(today,'wind_speed_10m'),5);
 assert.equal(metrics.valueAt(2,'wind_gusts_10m'),13);
 assert.match(brief(windy), /阵风可达 13.0 m\/s/);
 ctx.windUnit = 'km/h';
+assert.equal(ctx.weekCurrentValue(today,'wind_speed_10m'),18);
 assert.match(brief(windy), /阵风可达 46.8 km\/h/);
 assert.equal(metrics.format(metrics.valueAt(2,'wind_gusts_10m'),'wind_gusts_10m'),'46.8 km/h');
 assert.equal(metrics.valueAt(3,'wind_gusts_10m'), null);

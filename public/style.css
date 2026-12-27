@@ -2289,7 +2289,7 @@ main > .toolbar {
   border-bottom: 1px solid #d5ebff16;
 }
 
-.day-list .week-day:last-child {
+.day-list .week-day:last-of-type {
   border: 0;
 }
 
@@ -2405,8 +2405,22 @@ main > .toolbar {
   font-weight: 550;
 }
 
-.week-range::before,
-.week-range::after {
+.week-track {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+}
+
+.week-range:has(.week-current) .week-track {
+  --gap: linear-gradient(90deg, #000 calc(var(--current-position) - 5px),
+    transparent calc(var(--current-position) - 5px) calc(var(--current-position) + 5px),
+    #000 calc(var(--current-position) + 5px));
+  -webkit-mask-image: var(--gap);
+  mask-image: var(--gap);
+}
+
+.week-track::before,
+.week-track::after {
   content: "";
   position: absolute;
   inset: auto 0 0;
@@ -2415,18 +2429,29 @@ main > .toolbar {
   background: #bed9f024;
 }
 
-.week-range::after {
+.week-track::after {
   background: linear-gradient(90deg, color-mix(in srgb, var(--week-color) 55%, transparent), var(--week-color));
   left: min(var(--low), calc(100% - 3px));
   right: calc(100% - var(--high));
   min-width: var(--min-fill);
 }
 
-.week-range[data-metric=temperature]::after {
+.week-current {
+  position: absolute;
+  z-index: 1;
+  bottom: 1.5px;
+  transform: translate(-50%, 50%);
+  height: 6px;
+  width: 6px;
+  border-radius: 50%;
+  left: var(--current-position);
+}
+
+.week-range[data-metric=temperature] .week-track::after {
   background: var(--week-gradient);
 }
 
-.week-range[data-metric=uv_index]::after {
+.week-range[data-metric=uv_index] .week-track::after {
   inset-inline: 0;
   clip-path: inset(0 calc(100% - var(--high)) 0 0 round 4px);
   background: linear-gradient(90deg, #75da81, #75da81 20%, #ffdf65 30%, #ff983c 55%, #ff5757 74%, #c58af7);
@@ -2913,7 +2938,7 @@ main footer #updated:empty {
   #weather:not([hidden]) {
     animation: weather-enter .28s cubic-bezier(.22, 1, .36, 1);
   }
-  .week-range::after {
+  .week-track::after {
     transition: left .28s ease, right .28s ease, clip-path .28s ease;
   }
   .floating-weather-actions {
@@ -3087,11 +3112,10 @@ main footer #updated:empty {
 .is-comparing .forecast-picker > summary::before {
   content: "";
   display: inline-block;
-  width: 18px;
-  height: 10px;
-  background: radial-gradient(circle, #102a41 1.5px, var(--primary-line) 2px 3.5px, transparent 4px),
-    linear-gradient(var(--primary-line),var(--primary-line)) center / 100% 2px no-repeat;
-  margin: 0 6px 0 1px;
+  width: 14px;
+  height: 2px;
+  background: var(--primary-line);
+  margin: 0 6px 3px 1px;
 }
 .is-comparing.is-bars .forecast-picker > summary::before {
   height: 8px;
@@ -3151,6 +3175,21 @@ main footer #updated:empty {
 .compare-legend i.block { height: 8px; background: var(--ink); border: 0; border-radius: 2px; opacity: .55; }
 .compare-status:not(:empty) { margin-top: 5px; color: var(--secondary); }
 .compare-axis { position: absolute; inset: 0; pointer-events: none; }
+.compare-axis button, .compare-axis button *, .compare-controls button, .model-content button {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.compare-axis button i {
+  display: inline-block;
+  width: 10px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.compare-axis button[aria-pressed=true] path { stroke-dasharray: none; }
+
 .composite-scroll svg:has([data-curves]) { min-height: 350px; }
 .compare-axis svg, .model-table svg {
   vertical-align: middle;
@@ -3169,13 +3208,15 @@ main footer #updated:empty {
 .compare-axis button {
   z-index: 2;
   pointer-events: auto;
-  height: 24px;
-  min-width: 78px;
+  height: 28px;
+  min-width: 80px;
+  font-size: 11px;
   text-align: left;
   padding: 0 5px;
   font-weight: 500;
   border-radius: 6px;
-  background: linear-gradient(#0b2036ec,#0b2036ec) center / 100% 80% no-repeat;
+  background: #0b2036cd;
+  border: 1px solid #bed9f014;
 }
 .compare-axis button[aria-pressed=true] {
   box-shadow: inset 0 0 0 1px currentColor;

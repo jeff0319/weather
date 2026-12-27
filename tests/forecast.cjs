@@ -90,8 +90,17 @@ for (const model of alternative.members) {
   assert.ok(path.includes(`stroke="${model.color}"`));
   assert.ok(ctx.modelLineKey(model.dash).includes(`stroke-dasharray="${model.dash}"`));
 }
-assert.match(lines.svg,/<circle /,'The reference has point markers');
-assert.doesNotMatch(ctx.comparisonPlot({...alternative,settings:{...switched,lines:false}},i=>i,1,351,false).svg,/data-curve/);
+const shiftedAuto={time:time.slice(1),temperature_2m:time.slice(1).map((_,i)=>i+2),
+  rain:[0,0.7,null],showers:[0,0.2,0]};
+const overview=ctx.comparisonSeries(h,time[1],raw,{...switched,lines:false},shiftedAuto);
+assert.equal(overview.members[0].values[1],2);
+assert.equal(overview.members[0].rain[1],0);
+assert.ok(Math.abs(overview.members[0].rain[2]-.9)<1e-6);
+assert.equal(overview.members[0].rain[3],null);
+const summaryPlot=ctx.comparisonPlot(overview,i=>i,1,351,false);
+assert.match(summaryPlot.svg,/<g opacity="0"><path data-curve="auto"[^>]*d="M[^"]+L/);
+assert.match(summaryPlot.svg,/data-rain="auto"><path[^>]*\/><rect[^>]*\/><rect/);
+assert.equal(summaryPlot.labels.find(l=>l.model)?.model.id,'auto');
 for (const mini of [false,true]) {
   const plot=s=>ctx.compositeSvg(h,420,mini,time[0],0,10,null,new Set(),[],[],null,ctx.cloudProfile(h),s);
   const svg=plot(series).svg;
@@ -100,7 +109,8 @@ for (const mini of [false,true]) {
   assert.equal(svg.includes('data-curves'),!mini);
   assert.doesNotMatch(svg,/NaN|Infinity|undefined/);
   const rain=ctx.comparisonSeries(h,time[0],raw,{...settings,metric:'precipitation'});
-  assert.doesNotMatch(plot(rain).svg,/data-spread|data-curve|NaN|Infinity/);
+  assert.doesNotMatch(plot(rain).svg,/data-spread|NaN|Infinity/);
+  assert.equal(plot(rain).svg.includes('data-curve="gfs_global"'),!mini);
   assert.match(plot(rain).svg,/data-comparison="precipitation"/);
   const wind=ctx.comparisonSeries(h,time[0],raw,{...settings,metric:'wind_gusts_10m'});
   ctx.windUnit='km/h';
@@ -118,6 +128,20 @@ ctx.api=async url=>{calls.push(url);return {hourly:raw}};
   assert.doesNotMatch(calls[0],/qweather/);
   await ctx.modelLoader(f,location,true)();
   assert.match(calls[1],/qweather=1/);
+  const recovered={hourly:shiftedAuto,daily:{time:days}};
+  const models={hourly:raw,daily:{time:days}};
+  ctx.api=async url=>{calls.push(url);return url.includes('source=auto') ? recovered : models};
+  const missing=ctx.modelLoader(f,location,false,true);
+  const [result]=await Promise.all([missing(),missing()]);
+  assert.equal(result.auto_hourly,shiftedAuto);
+  assert.equal(result.auto_daily,recovered.daily);
+  assert.equal((await missing()).auto_hourly,shiftedAuto);
+  assert.equal(calls.filter(url=>url.includes('source=auto')).length,1);
+  const complete={hourly:{time:[...time]},auto_daily:recovered.daily,auto_hourly:Object.fromEntries(
+    ['temperature_2m','apparent_temperature','wind_speed_10m','wind_gusts_10m','pressure_msl',
+      'precipitation','rain','showers'].map(key=>[key,time.map(()=>0)]))};
+  assert.equal((await ctx.modelLoader(complete,location,false,true)()).auto_hourly,complete.auto_hourly);
+  assert.equal(calls.filter(url=>url.includes('source=auto')).length,1);
   const refresh=ctx.modelLoader({hourly:{time:[...time]}},location,false);
   ctx.api=async()=>{throw Error('timeout')};
   await assert.rejects(refresh(),/timeout/);

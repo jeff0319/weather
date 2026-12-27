@@ -1612,7 +1612,21 @@ function aggregateDailyWeatherCode(h, daily, index) {
   return fallback;
 }
 
-function renderWeekList(list, forecast, today, lineObserver, onJump, view) {
+function weekCurrentValue(forecast,key) {
+  // Hourly rain and snow cannot be compared to a daily accumulation.
+  if (!forecast.current?.time || key==='rain' || key==='snowfall') return null;
+  const {current,hourly}=forecast;
+  let value=current[key];
+  if (!Number.isFinite(value)) {
+    const i=hourly.time.findIndex(t=>t.slice(0,13)===current.time.slice(0,13));
+    if (i<0) return null;
+    value=hourly[key]?.[key==='precipitation_probability' ? i+1 : i];
+  }
+  if (!Number.isFinite(value)) return null;
+  return isWindMetric(key) ? value*windFactor() : value;
+}
+
+function renderWeekList(list, forecast, today, lineObserver, onJump, view, comparison) {
   const h = forecast.hourly, daily = forecast.daily;
   const {metrics,format,valueAt} = hourMetrics(h);
   const storageKey = 'weather-week-metric';
@@ -1622,8 +1636,9 @@ function renderWeekList(list, forecast, today, lineObserver, onJump, view) {
     if (Object.hasOwn(metrics,saved)) initial = saved;
   } catch {}
   if (view?.weekMetric) initial = view.weekMetric;
+  const choices = {...metrics, models:'逐日对比'};
   const days = daily.time.flatMap((day,i) => day < today ? [] : [{day,i}]);
-  list.innerHTML = `<div class="hourly-timeline-controls week-metric">${metricPicker(metrics,'未来七天指标')}</div>` +
+  list.innerHTML = `<div class="hourly-timeline-controls week-metric">${metricPicker(choices,'未来七天指标')}</div>` +
     days.map(({day,i}) => {
       const dayCode = aggregateDailyWeatherCode(h, daily, i);
       const [, condition] = weather(dayCode);
@@ -1644,8 +1659,17 @@ function renderWeekList(list, forecast, today, lineObserver, onJump, view) {
     }).join('');
   let key=initial;
   const sections = [...list.querySelectorAll('.week-day')];
+  let modelPanel;
   const dayHours = days.map(({day}) => h.time.flatMap((time,j) => time.startsWith(day) ? [j] : []));
   function showMetric() {
+    for (const section of sections) section.hidden=key==='models';
+    if (key==='models') {
+      modelPanel ??= mountModelPanel(list,comparison,days.map(d=>d.day),view?.models);
+      modelPanel.show(true);
+      return;
+    }
+    modelPanel?.show(false);
+    const current=weekCurrentValue(forecast,key);
     const temperature = key === 'temperature_2m' || key === 'apparent_temperature';
     const range = temperature || key === 'relative_humidity_2m' || key === 'pressure_msl';
     const percentage = key === 'relative_humidity_2m' || key === 'precipitation_probability';
@@ -1690,6 +1714,20 @@ function renderWeekList(list, forecast, today, lineObserver, onJump, view) {
         badge.style.setProperty('--week-color',metricColor(key,high));
         if (temperature) badge.style.setProperty('--week-gradient',temperatureGradient(low,high));
         badge.dataset.metric = temperature ? 'temperature' : key;
+        const track=document.createElement('span');
+        track.className='week-track';
+        badge.append(track);
+        if (days[index].day===today && Number.isFinite(current)) {
+          const dot=document.createElement('i');
+          dot.className='week-current';
+          const value=Math.max(low,Math.min(high,current));
+          badge.style.setProperty('--current-position',percent(value)+'%');
+          dot.style.backgroundColor=metricColor(key,value);
+          dot.title='当前'+metrics[key][0]+' '+format(current,key);
+          dot.setAttribute('role','img');
+          dot.setAttribute('aria-label',dot.title);
+          badge.append(dot);
+        }
       }
       if (!section.open) return;
       const rows = section.querySelector('.week-hours');
@@ -1706,11 +1744,19 @@ function renderWeekList(list, forecast, today, lineObserver, onJump, view) {
   });
   bindMetricPicker(list,initial,value=>{
     key=value;
-    try { localStorage.setItem(storageKey,key); } catch {}
+    if (key!=='models') {
+      try { localStorage.setItem(storageKey,key); } catch {}
+    }
     showMetric();
   });
   showMetric();
-  return () => { if (isWindMetric(key)) showMetric(); };
+  return {
+    refreshWind() {
+      if (isWindMetric(key)) showMetric();
+      modelPanel?.paint();
+    },
+    modelState:()=>modelPanel?.state()
+  };
 }
 
 function chartTextScale(container) {
@@ -1978,8 +2024,7 @@ function renderComposite(forecast,location=forecast,view=null){
   const comparison = mountForecastTools(root,forecast,location,now,()=>{
     updateBrief();
     refreshChart();
-    const separate = comparison.series?.settings.lines && comparison.series.metric !== 'precipitation';
-    touchInstructions = separate ? '点来源名突出曲线 · 点图看详情 · 双指缩放' : '轻点查看小时天气 · 双指缩放';
+    touchInstructions = comparison.series ? '点来源名单独查看 · 再点恢复 · 双指缩放' : '轻点查看小时天气 · 双指缩放';
     if (!detailsOpen) touchHint.textContent = touchInstructions;
     if (detailsOpen && selectedHour!==null) {
       hourCard.dataset.hour='';
@@ -2005,7 +2050,6 @@ function renderComposite(forecast,location=forecast,view=null){
     return local>=h.time[0] && local.slice(0,13)<=h.time.at(-1).slice(0,13) ? local : forecast.current.time;
   };
   const today = forecast.current.time.slice(0,10);
-  const modelPanel = mountModelPanel(root, comparison, daily.time.filter(date => date >= today), view?.models, forecast.auto_daily);
   root._hourlyLineObserver?.disconnect();
   const lineObserver = new ResizeObserver(entries => entries.forEach(({target}) => alignHourlyLines(target)));
   root._hourlyLineObserver = lineObserver;
@@ -2013,14 +2057,14 @@ function renderComposite(forecast,location=forecast,view=null){
   const hourlyPanel = root.querySelector('.hourly-timeline');
   const weekDetails = weekPanel.closest('details');
   const hourlyDetails = hourlyPanel.closest('details');
-  let refreshWeekWind = null, refreshHourlyWind = null;
+  let weekList = null, refreshHourlyWind = null;
   function ensureWeekList() {
-    if (refreshWeekWind) return;
-    refreshWeekWind = renderWeekList(weekPanel, forecast, today, lineObserver, day => {
+    if (weekList) return;
+    weekList = renderWeekList(weekPanel, forecast, today, lineObserver, day => {
       const start = h.time.findIndex(time => time.startsWith(day));
       if (start >= 0) setWindow(start, Math.min(n, start + 24));
       root.scrollIntoView({block:'start'});
-    }, view);
+    }, view, comparison);
   }
   function ensureHourlyTimeline() {
     if (refreshHourlyWind) return;
@@ -2855,14 +2899,13 @@ function renderComposite(forecast,location=forecast,view=null){
     go(Math.round(hour - span / 2), true);
   });
   root._refreshWindUnit = () => {
-    modelPanel.paint();
     if (comparison.series) {
       comparison.paint();
       refreshChart();
     }
     updateBrief();
     refreshHourlyWind?.();
-    refreshWeekWind?.();
+    weekList?.refreshWind();
     if (detailsOpen && !hourCard.hidden && hourCard.dataset.hour !== undefined) {
       const idx = Number(hourCard.dataset.hour);
       hourCard.dataset.hour = '';
@@ -2921,7 +2964,7 @@ function renderComposite(forecast,location=forecast,view=null){
     hourOpen: hourlyDetails.open, hourMetric: activeMetric(hourlyPanel),
     count: Number(hourlyPanel.querySelector('[data-count][aria-pressed=true]')?.dataset.count),
     hourScroll: hourlyPanel.querySelector('.hourly-timeline-rows')?.scrollTop,
-    models: modelPanel.state(),
+    models: weekList?.modelState(),
   });
   root._compositeObserver?.disconnect();
   root._compositeObserver = new ResizeObserver(() => {

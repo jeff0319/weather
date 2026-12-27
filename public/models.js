@@ -82,20 +82,18 @@ function modelTable(rows, index) {
   </table>`;
 }
 
-function mountModelPanel(root, comparison, dates, previous, autoDaily) {
+function mountModelPanel(list, comparison, dates, previous) {
   const days = dates.filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day));
-  const details = document.createElement('details');
-  details.className = 'model-comparison';
-  details.innerHTML = `<summary><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2v16h16M5 9l4-5 4 4 5-5M5 14l4-3 4 3 5-5"/></svg>多模型对比</summary>
-    <div class="model-content"></div>`;
-  root.querySelector('.day-actions').append(details);
-  const panel = details.querySelector('.model-content');
+  const panel = document.createElement('div');
+  panel.className = 'model-content';
+  panel.hidden = true;
+  list.append(panel);
   let metric = previous?.metric || 'temperature_2m_max';
   let index = Math.max(0, days.indexOf(previous?.date));
   let rows = null, loading = false;
   // Reserve the panel's space during an automatic refresh so that a reader
   // at the bottom of the page is not scrolled back up while data loads.
-  if (previous?.open) panel.style.minHeight = previous.height + 'px';
+  if (previous?.height) panel.style.minHeight = previous.height + 'px';
   function paint() {
     if (!rows) return;
     const toggle = Object.entries(comparisonMetrics).map(([key,label]) =>
@@ -108,15 +106,15 @@ function mountModelPanel(root, comparison, dates, previous, autoDaily) {
     panel.querySelector('.model-spread').textContent = days[index].slice(5).replace('-', '/') + ' · ' + modelSpread(rows, index, metric);
   }
   async function loadModels() {
-    if (!details.open || rows || loading) return;
+    if (panel.hidden || rows || loading) return;
     loading = true;
     panel.innerHTML = '<p role="status">正在获取各模型预报…</p>';
     try {
       const result = await comparison.readModels();
-      if (!details.isConnected) return;
+      if (!panel.isConnected) return;
       const models = comparison.members || (result.daily?.temperature_2m_max_qweather
         ? [...forecastModels, qweatherModel] : forecastModels);
-      const next = modelRows(result.daily, days, models, autoDaily);
+      const next = modelRows(result.daily, days, models, result.auto_daily);
       if (!next.some(row => Object.keys(comparisonMetrics).some(key => row[key].some(Number.isFinite)))) {
         throw Error('没有可比较的预报');
       }
@@ -130,7 +128,6 @@ function mountModelPanel(root, comparison, dates, previous, autoDaily) {
       loading = false;
     }
   }
-  details.addEventListener('toggle', loadModels);
   panel.onclick = e => {
     const button = e.target.closest('button');
     if (!button) return;
@@ -141,9 +138,12 @@ function mountModelPanel(root, comparison, dates, previous, autoDaily) {
     paint();
     panel.querySelector(key ? '[data-model-metric][aria-pressed=true]' : '[data-day][aria-pressed=true]').focus({preventScroll:true});
   };
-  if (previous?.open) {
-    details.open = true;
-    loadModels();
-  }
-  return { paint, state: () => ({ open: details.open, metric, date: days[index], height: panel.offsetHeight }) };
+  return {
+    show(visible) {
+      panel.hidden = !visible;
+      if (visible) loadModels();
+    },
+    paint,
+    state: () => ({ metric, date: days[index], height: panel.offsetHeight })
+  };
 }
