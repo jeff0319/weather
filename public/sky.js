@@ -112,38 +112,23 @@ function solarForecast(forecast, { latitude, longitude }) {
 
 const passageCache = new Map();
 
-// Project observer-relative azimuth onto [0, 1] for Hero horizontal proportions.
-// Keeps East (rise) on the left and West (set) on the right in both hemispheres:
-// Northern hemisphere faces South (azimuth = 0); Southern hemisphere mirrors across North.
-// Scheme 1: linear across ±135° (preserving true seasonal & Sun-Moon rise/set span),
-// softly compressing high-latitude excursions up to ±180° inside the lane.
-function skyAzimuthPosition(azimuth, latitude = 0) {
-  if (!Number.isFinite(azimuth)) return .5;
-  let rel = azimuth; // radians: 0 = South, -π/2 = East, +π/2 = West, ±π = North
-  if (latitude < 0) {
-    rel = rel >= 0 ? Math.PI - rel : -Math.PI - rel;
-  }
-  const linearMax = 135 * Math.PI / 180;
-  const abs = Math.abs(rel);
-  const sign = rel < 0 ? -1 : 1;
-  let norm;
-  if (abs <= linearMax) {
-    norm = (abs / linearMax) * .9;
-  } else {
-    const excess = Math.min(1, (abs - linearMax) / (Math.PI - linearMax));
-    norm = .9 + .1 * Math.sin(excess * Math.PI / 2);
-  }
-  return .5 + .5 * sign * norm;
+// Map a passage's above-horizon duration onto a comfortable horizontal span scale
+// within the Hero track lane [0.20, 0.92]. Keeps every arc a smooth, symmetric dome
+// while clearly differentiating shorter winter/low-declination arcs from wider
+// summer/high-declination Sun and Moon passages.
+function skyPassageSpanScale(spanMs) {
+  if (!Number.isFinite(spanMs) || spanMs <= 0) return .8;
+  const hours = spanMs / 3600000;
+  const t = Math.max(0, Math.min(1, (hours - 6) / 10));
+  return .46 + .54 * t;
 }
 
 // Follow the current passage above the horizon, including a Moon that rose yesterday.
 function skyPassage(now, latitude, longitude, day) {
   const observer = new Astronomy.Observer(latitude, longitude, 0);
   const body = day ? 'Sun' : 'Moon';
-  const positionAt = t => skyPosition(new Date(t), observer, body);
-  const time = now.getTime();
-  const startPos = positionAt(time);
-  const start = startPos.clearance;
+  const altitude = t => skyPosition(new Date(t), observer, body).clearance;
+  const time = now.getTime(), start = altitude(time);
   if (!(start > 0)) return null;
 
   const cacheKey = `${latitude},${longitude},${body}`;
@@ -156,13 +141,9 @@ function skyPassage(now, latitude, longitude, day) {
       const event = Astronomy.SearchRiseSet(body, observer, -direction, now, direction * 26 / 24);
       const limit = event ? +event.date : time + direction * 26 * 3600000;
       for (let t = time + direction * step; direction * (limit - t) > 0; t += direction * step) {
-        const pos = positionAt(t);
-        samples.push({ time: t, altitude: Math.max(0, pos.clearance), azimuth: pos.azimuth });
+        samples.push({ time: t, altitude: Math.max(0, altitude(t)) });
       }
-      if (event) {
-        const pos = positionAt(limit);
-        samples.push({ time: limit, altitude: 0, azimuth: pos.azimuth });
-      }
+      if (event) samples.push({ time: limit, altitude: 0 });
       return samples;
     }
     const past = side(-1), future = side(1);
@@ -177,31 +158,35 @@ function skyPassage(now, latitude, longitude, day) {
     const rise = past.length ? past.at(-1).time : time;
     const set = future.length ? future.at(-1).time : time;
     const span = Math.max(1, set - rise);
-    const grid = [...past.reverse(), ...future].map(p => ({
-      ...p,
-      progress: set > rise ? (p.time - rise) / span : .5,
-      horizon: skyAzimuthPosition(p.azimuth, latitude)
-    }));
-    arc = { rise, set, span, grid };
+    const spanScale = skyPassageSpanScale(set - rise);
+    const grid = [...past.reverse(), ...future].map(p => {
+      const progress = set > rise ? (p.time - rise) / span : .5;
+      return {
+        ...p,
+        progress,
+        horizon: .5 + (progress - .5) * spanScale
+      };
+    });
+    arc = { rise, set, span, spanScale, grid };
     if (passageCache.size >= 16) passageCache.clear();
     passageCache.set(cacheKey, arc);
   }
 
-  const { rise, set, span, grid } = arc;
+  const { rise, set, span, spanScale, grid } = arc;
   const progress = set > rise ? Math.max(0, Math.min(1, (time - rise) / span)) : .5;
   const currentSample = {
-    time, altitude: start, azimuth: startPos.azimuth, progress,
-    horizon: skyAzimuthPosition(startPos.azimuth, latitude)
+    time, altitude: start, progress,
+    horizon: .5 + (progress - .5) * spanScale
   };
   const split = grid.findIndex(p => p.time >= time);
   if (split < 0) {
-    return { index: grid.length, samples: [...grid, currentSample] };
+    return { index: grid.length, samples: [...grid, currentSample], spanScale };
   }
   const nearPrev = split > 0 && time - grid[split - 1].time < 30000;
   const nearNext = grid[split].time - time < 30000;
   const before = nearPrev ? grid.slice(0, split - 1) : grid.slice(0, split);
   const after = nearNext ? grid.slice(split + 1) : grid.slice(split);
-  return { index: before.length, samples: [...before, currentSample, ...after] };
+  return { index: before.length, samples: [...before, currentSample, ...after], spanScale };
 }
 
 // One absolute elevation scale for both Hero bodies; the zenith is the top
@@ -945,7 +930,7 @@ function updateSky(current, location, forecast) {
   };
   const degrees = radians => radians * 180 / Math.PI;
   let astronomy, astronomyMinute, twilight, twilightLayer, palette, waitingForMap = false;
-  let dawn, sunProgress;
+  let dawn, sunProgress, lastSolarSpan = .78;
   let celestialWidth = 0, celestialHeight = 0, celestialScale = 0;
   let sideMargin = 0;
 
@@ -986,8 +971,14 @@ function updateSky(current, location, forecast) {
       const event = nearest && Math.abs(nearest.date - now.getTime()) < 2 * 3600000 ? nearest : null;
       dawn = event ? event.kind === 'sunrise' : now < noon;
       const sunSample = astronomy.solar?.samples[astronomy.solar.index];
+      if (astronomy.solar?.spanScale) lastSolarSpan = astronomy.solar.spanScale;
+      else if (twilightEvents.length >= 2) {
+        const sr = twilightEvents.find(e => e.kind === 'sunrise');
+        const ss = sr && twilightEvents.find(e => e.kind === 'sunset' && e.date > sr.date && e.date - sr.date < 86400000);
+        if (ss) lastSolarSpan = skyPassageSpanScale(ss.date - sr.date);
+      }
       sunProgress = sunSample ? (Number.isFinite(sunSample.horizon) ? sunSample.horizon : sunSample.progress)
-        : skyAzimuthPosition(sun.azimuth, latitude);
+        : (.5 + (dawn ? -.5 : .5) * lastSolarSpan);
       const fallback = (1 - low) ** 1.4 * (1 - .55 * mid) * (.55 + .45 * high);
       twilight = twilightIntensity(sunAltitude, event?.score ?? fallback, low, wet) *
         (1 - .85 * haze) * (.25 + .75 * smoothSkyFade(sunAltitude, -8, -1));
