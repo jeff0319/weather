@@ -10,7 +10,7 @@ const trackTop=28;
 const noonPoint=ctx.skyPoint({...winterSun,progress:.5},362,180,trackTop);
 assert.ok(Math.abs(noonPoint.y-(159-131*Math.sin(winterSun.altitude)))<1e-10);
 assert.ok(noonPoint.y>trackTop,'Winter noon is below the zenith, not stretched to the top');
-assert.equal(noonPoint.x,362*.56);
+assert.equal(noonPoint.x,362/2,'The midpoint of the daily track is centered');
 const horizonPoint=ctx.skyPoint({altitude:0,progress:0},362,180,trackTop);
 assert.equal(horizonPoint.y,159);
 for (const width of [292,312,332,362,412,520]) {
@@ -49,14 +49,17 @@ for (const [now,day] of [[winterNoon,true],[lunarMidnight,false]]) {
     assert.ok(Math.abs(position(new Date(end.time)).clearance)<.001);
   }
   const center=ctx.skyPoint(samples[index],362,180,trackTop);
-  const paths=[];
+  const paths=[], stops=[];
   const canvas={
     globalAlpha:1,save(){},restore(){},beginPath(){},stroke(){},setLineDash(){},
-    createLinearGradient:()=>({addColorStop(){}}),
+    createLinearGradient:()=>({addColorStop(position,color){stops.push([position,color]);}}),
+    fillRect(){assert.fail('Horizon ends must fade without anchor ticks');},
     moveTo(x,y){paths.push([[x,y]]);},lineTo(x,y){paths.at(-1).push([x,y]);},
   };
   ctx.drawSkyTrack(canvas,passage,362,180,trackTop,day);
   assert.equal(paths.length,2);
+  assert.deepEqual(stops.map(([at])=>at),[0,.04,.96,1]);
+  for (const i of [0,3]) assert.match(stops[i][1],/00$/);
   for (const path of paths) {
     assert.deepEqual(path[0],[center.x,center.y]);
     assert.ok(path.flat().every(Number.isFinite));

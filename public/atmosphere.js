@@ -35,6 +35,9 @@ function skyWeather(current, hourly) {
   const shade = Math.min(1, .38 * cover + .52 * low + .25 * mid + .08 * high);
   const dim = irradiance === null ? shade : shade + ((1 - irradiance) - shade) * weight * .68;
   const wind = Math.max(0, current.wind_speed_10m ?? 0);
+  const clearing = !wet && i > 0 && [1,2,3].some(back =>
+    hourly.rain?.[i-back] > 0 || hourly.showers?.[i-back] > 0 ||
+    (hourly.precipitation?.[i-back] > 0 && !(hourly.snowfall?.[i-back] > 0)));
   const bearing = hourly.wind_direction_10m?.[i];
   const drift = Number.isFinite(bearing) ? -Math.sin(bearing * Math.PI / 180) : -.45;
   // Current rain is in mm and snowfall in cm. Scale their visual intensities separately.
@@ -42,7 +45,7 @@ function skyWeather(current, hourly) {
   const amount = Math.max(liquid / 1.8, (current.snowfall ?? 0) / .5);
   const strength = amount > 0 ? .15 + .85 * Math.min(1, Math.sqrt(amount)) :
     storm || [65, 75, 82, 86].includes(code) ? 1 : [51, 61, 71].includes(code) ? .25 : .55;
-  return { mode, storm, rain, snow, wet, cover, low, mid, high, visibility, haze, clarity, sunlight, dim, wind, drift, strength };
+  return { mode, storm, rain, snow, wet, clearing, cover, low, mid, high, visibility, haze, clarity, sunlight, dim, wind, drift, strength };
 }
 
 function skyPalette(weather, altitude, moonlight, dawn, twilight) {
@@ -106,11 +109,14 @@ function skyPalette(weather, altitude, moonlight, dawn, twilight) {
   rim = mix(rim, dawn ? [255, 202, 151] : [255, 159, 107], Math.min(1, twilight * 1.45 + amber * .5));
   const stars = (1 - smoothSkyFade(altitude, -14, -5)) * (1 - cover) ** 1.7 * (1 - haze) * (1 - .55 * moonlight);
   const base = mix([13, 16, 21], [32, 60, 91], smoothSkyFade(altitude, -16, 0));
-  return { top, horizon, base, shadow, rim, stars, daylight };
+  const middle = mix(top, horizon, .43);
+  const scattering = (.16 * amber + .27 * twilight) * (1 - haze);
+  const edge = mix(horizon, dawn ? [255,212,158] : [255,165,103], scattering);
+  return { top, middle, horizon:edge, base, shadow, rim, stars, daylight };
 }
 
 // Broad scattered light sits behind the clouds. The sharp disc stays in the hero.
-function skyBackground({ top, horizon, base }, bodies, width) {
+function skyBackground({ top, middle, horizon, base }, bodies, width, height = 200) {
   const layers = [];
   for (const { center, light, solar } of bodies) {
     const weight = light.opacity * (solar ? .24 : .075 * light.glow);
@@ -120,7 +126,8 @@ function skyBackground({ top, horizon, base }, bodies, width) {
     const at = `calc(50% + ${center.x - width / 2}px) ${center.y}px`;
     layers.push(`radial-gradient(circle ${extent}px at ${at},rgba(${color},${weight}),rgba(${color},${weight * .35}) 38%,rgba(${color},0))`);
   }
-  layers.push(`linear-gradient(rgb(${top}),rgb(${horizon}) 46%,rgb(${base}))`);
+  const edge = Math.max(120, height - 21);
+  layers.push(`linear-gradient(rgb(${top}),rgb(${middle}) ${edge*.62}px,rgb(${horizon}) ${edge}px,rgb(${base}) 100%)`);
   return layers.join(',');
 }
 
@@ -143,10 +150,9 @@ function skyNoise(seed) {
   };
 }
 
-// Build density once per weather change. High veils are stretched and low clouds
+// Build density once per layer. High veils are stretched and low clouds
 // have a billowing edge. Re-lighting the cached field does not regenerate noise.
-function cloudBank(amount, high, seed) {
-  if (amount < .02) return null;
+function cloudBank(high, seed) {
   const layer = document.createElement('canvas');
   const w = layer.width = 480, h = layer.height = 216;
   const ctx = layer.getContext('2d');
@@ -154,9 +160,8 @@ function cloudBank(amount, high, seed) {
   const density = new Float32Array(w * h);
   const image = ctx.createImageData(w, h);
   const pixels = image.data;
-  const threshold = .29 - .58 * amount;
-  // Prune fine octaves cleanly in clear sky far below threshold (max f>=16 delta < .043).
-  const fineCutoff = threshold - .2;
+  // The same density field serves every hour, including overcast skies.
+  const fineCutoff = -.49;
   for (let y = 0; y < h; y++) {
     const v = y / h;
     const baseV = (high ? 10 : 3.4) * v + v * v * 1.75;
@@ -179,7 +184,8 @@ function cloudBank(amount, high, seed) {
       density[rowOffset + x] = field;
     }
   }
-  function light({ rim, shadow }, lightProgress, altitude, haze) {
+  function light({ rim, shadow }, lightProgress, altitude, haze, amount) {
+    const threshold = .29 - .58 * amount;
     // The lit side travels across a bank instead of flipping at noon.
     const dx = Math.round(6 * (2 * lightProgress - 1));
     const dy = Math.round(3 - 9 * smoothSkyFade(altitude, -2, 25));
@@ -216,10 +222,14 @@ function cloudBank(amount, high, seed) {
     ctx.putImageData(image, 0, 0);
   }
   function draw(target, width, height, seconds, wind) {
-    const span = Math.max(570, Math.min(960, width * 1.45));
-    const offset = ((seconds * wind * (high ? .45 : 1)) % span + span) % span;
-    const drawH = Math.min(height, 430);
-    for (let x = offset - span; x < width; x += span) target.drawImage(layer, x, -12, span, drawH);
+    const span = Math.round(Math.max(570, Math.min(960, width * 1.45)) * (high ? 1.18 : 1));
+    const offset = ((seconds * wind * (high ? .32 : 1.12)) % span + span) % span;
+    const drawH = Math.min(height, Math.max(high ? 315 : 430, height * (high ? .48 : .69)));
+    const pixelScale = target.getTransform().a;
+    const tileWidth = Math.round(span*pixelScale)/pixelScale;
+    for (let x = Math.round(offset*pixelScale)/pixelScale - tileWidth; x < width; x += tileWidth) {
+      target.drawImage(layer, x, -12, tileWidth, drawH);
+    }
   }
   return { light, draw };
 }

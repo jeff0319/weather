@@ -226,3 +226,10 @@ ctx.drawSolarDisc(iconContext,11.4,{rgb:[255,240,200],haze:0,opacity:1},{extent:
 assert.ok(iconPaint.arcs.includes(11.4*1.95),'Hourly card keeps true-scale disc and compact glow');
 assert.ok(iconPaint.stops.every(at=>at>=0 && at<=1));
 console.log('Hourly Sun/Moon backing sizes stay bounded across DPR and missing CSS; compact glow and Hero defaults passed');
+
+const afterRain = {...hourly,rain:[.3,0]};
+assert.equal(scene({time:hourly.time[1]},afterRain).clearing,true);
+assert.equal(scene({time:hourly.time[1],rain:1},afterRain).clearing,false);
+assert.equal(scene({time:hourly.time[1]},{...hourly,precipitation:[1,0],snowfall:[.7,0]}).clearing,false);
+assert.equal(scene({time:hourly.time[0]},afterRain).clearing,false);
+console.log('Clearing light follows recent rain and stays off during rain and after snow');

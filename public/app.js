@@ -110,8 +110,6 @@ const weather = code =>
   code <= 86 ? ['🌨️', '阵雪'] :
   ['⛈️', '雷暴'];
 
-const todayIndex = () => Math.max(0, data.daily.time.indexOf(data.current.time.slice(0, 10)));
-
 function currentHourPosition(times, time) {
   const hour = time.slice(0, 13);
   const index = times.findIndex(t => t.slice(0, 13) === hour);
@@ -476,9 +474,20 @@ function weatherGlyph(code, day, id) {
   </svg>`;
 }
 
+function renderPreviewAir(h, index) {
+  // Never present a current station reading as an hourly forecast.
+  const stats = $('today-stats');
+  stats.querySelector('[data-metric="PM2.5"] strong').textContent = fmt(h.pm2_5?.[index], 1, ' µg/m³');
+  stats.querySelector('.stat-aqi strong').textContent = num(h.cn_aqi?.[index]);
+}
+
 function renderAir() {
   const air = data?.air;
   if (!air) return;
+  if (skyTravel.active) {
+    renderPreviewAir(data.hourly, skyTravel.index);
+    return;
+  }
   const measured = air.source === 'cnemc';
   const { cn_aqi: aqi, pm2_5: pm, time } = air.current || {};
   const stats = $('today-stats');
@@ -522,25 +531,6 @@ function renderAir() {
 
 function render(view = null) {
   const forecast = solarForecast(data, place);
-  const c = forecast.current, d = forecast.daily;
-  const today = todayIndex();
-  updateSky(c, place, forecast);
-
-  const low = d.temperature_2m_min?.[today], high = d.temperature_2m_max?.[today];
-  const hasRange = Number.isFinite(low) && Number.isFinite(high);
-  $('today-range').hidden = !hasRange;
-  const dailyCondition = typeof aggregateDailyWeatherCode === 'function'
-    ? aggregateDailyWeatherCode(forecast.hourly, d, today)
-    : d.weather_code?.[today];
-  const dayLabel = d.polar?.[today] || '今日';
-  $('today-icon').innerHTML = weatherGlyph(dailyCondition, dayLabel !== '极夜', 'daily');
-  $('today-condition').textContent = Number.isFinite(dailyCondition) ? `${dayLabel} ${weather(dailyCondition)[1]}` : dayLabel;
-  $('today-range-value').textContent = hasRange ? `${num(low)}–${num(high)}°C` : '';
-
-  const nextHour = data.hourly.time.findIndex(time => time > c.time);
-  const currentRain = Number.isFinite(c.rain) && Number.isFinite(c.showers) ? c.rain + c.showers : null;
-  const [, label] = weather(c.weather_code);
-
   $('city').textContent = place.name;
   if (place.autoLocated) {
     const marker = document.createElement('span');
@@ -556,6 +546,37 @@ function render(view = null) {
     ? `${Math.abs(place.latitude).toFixed(4)}°${place.latitude < 0 ? 'S' : 'N'}  ${Math.abs(place.longitude).toFixed(4)}°${place.longitude < 0 ? 'W' : 'E'}`
     : '';
   $('region').textContent = [place.admin1, place.country].filter(Boolean).join(' · ');
+  showWeatherCredits(data.qweather_credits);
+  skyTravel.mount(forecast, view?.previewTime);
+  $('weather').hidden = false;
+  renderComposite(forecast, place, view);
+  if (view) window.scrollTo({ top: view.scrollY, behavior: 'instant' });
+}
+
+function renderHero(forecast, index) {
+  const preview = index !== null;
+  const h = forecast.hourly, d = forecast.daily;
+  const c = preview ? Object.fromEntries(Object.entries(h).map(([key, column]) => [key, column?.[index]])) : forecast.current;
+  const today = Math.max(0, d.time.indexOf(c.time.slice(0,10)));
+  $('reading-mode').textContent = preview ? '漫游预览' : '当前天气';
+  $('today-stats').setAttribute('aria-label', preview ? '预览天气详情' : '当前天气详情');
+  updateSky(c, place, forecast, preview);
+
+  const low = d.temperature_2m_min?.[today], high = d.temperature_2m_max?.[today];
+  const hasRange = Number.isFinite(low) && Number.isFinite(high);
+  $('today-range').hidden = !hasRange;
+  const dailyCondition = typeof aggregateDailyWeatherCode === 'function'
+    ? aggregateDailyWeatherCode(forecast.hourly, d, today)
+    : d.weather_code?.[today];
+  const dayLabel = d.polar?.[today] || (preview ? '周' + shortWeekday(c.time) : '今日');
+  $('today-icon').innerHTML = weatherGlyph(dailyCondition, dayLabel !== '极夜', 'daily');
+  $('today-condition').textContent = Number.isFinite(dailyCondition) ? `${dayLabel} ${weather(dailyCondition)[1]}` : dayLabel;
+  $('today-range-value').textContent = hasRange ? `${num(low)}–${num(high)}°C` : '';
+
+  const nextHour = data.hourly.time.findIndex(time => time > c.time);
+  const currentRain = Number.isFinite(c.rain) && Number.isFinite(c.showers) ? c.rain + c.showers : null;
+  const [, label] = weather(c.weather_code);
+
   $('local-time').dateTime = c.time;
   $('local-time').textContent = c.time.slice(5, 16).replace('-', '/').replace('T', ' ');
   $('temperature').textContent = fmt(c.temperature_2m, 0, '°');
@@ -585,7 +606,7 @@ function render(view = null) {
 
   const hour = Math.max(0, (nextHour < 0 ? data.hourly.time.length : nextHour) - 1);
   const pressure = c.pressure_msl ?? data.hourly.pressure_msl?.[hour];
-  const probability = data.hourly.precipitation_probability?.[nextHour];
+  const probability = h.precipitation_probability?.[preview ? index : nextHour];
   const precipitation = [['降水', fmt(probability, 0, '%')]];
   if (currentRain > 0) precipitation.push(['雨', `${num(currentRain, currentRain < .05 ? 2 : 1)} mm`]);
   if (c.snowfall > 0) precipitation.push(['雪', `${num(c.snowfall, c.snowfall < .05 ? 2 : 1)} cm`]);
@@ -631,7 +652,7 @@ function render(view = null) {
 
   const precipitationRow = document.createElement('div');
   precipitationRow.className = 'stat-precipitation';
-  precipitationRow.title = '本小时降水概率与当前雨雪量';
+  precipitationRow.title = preview ? '截至预览时刻的前一小时' : '本小时降水概率与当前雨雪量';
   for (const [metricLabel, value] of precipitation) {
     const cell = reading(metricLabel, value);
     cell.style.gridColumn = String(['降水', '雨', '雪'].indexOf(metricLabel) + 1);
@@ -643,41 +664,12 @@ function render(view = null) {
   airQuality.classList.add('stat-aqi');
   stats.append(airQuality);
 
-  // Reserved interface: dailyTwilightSummary(data.hourly, d, today) stays available for future Hero use.
-  const SHOW_HERO_TWILIGHT = false;
-  if (SHOW_HERO_TWILIGHT && typeof dailyTwilightSummary === 'function') {
-    const todayTwilights = dailyTwilightSummary(data.hourly, d, today);
-    if (todayTwilights.length) {
-      const twilightRow = document.createElement('div');
-      twilightRow.className = 'stat-twilight';
-      twilightRow.title = '今日朝霞与晚霞预报（满分 100）';
-      for (const item of todayTwilights) {
-        const cell = document.createElement('div');
-        cell.className = 'stat';
-        cell.dataset.metric = item.label;
-        cell.title = `今日${item.label}（${item.clock}）· 评分 ${item.pct}/100（${item.grade}）`;
-        const name = document.createElement('span');
-        name.textContent = item.label;
-        const amount = document.createElement('strong');
-        amount.style.color = item.color;
-        amount.textContent = `${item.pct}`;
-        const note = document.createElement('small');
-        note.textContent = ` ${item.clock}`;
-        amount.append(note);
-        cell.append(name, amount);
-        twilightRow.append(cell);
-      }
-      stats.append(twilightRow);
-    }
+  if (preview) {
+    renderPreviewAir(data.hourly, index);
+  } else {
+    $('air-credit').hidden = true;
+    if (data.air) renderAir();
   }
-
-  $('air-credit').hidden = true;
-  showWeatherCredits(data.qweather_credits);
-  if (data.air) renderAir();
-
-  $('weather').hidden = false;
-  renderComposite(forecast, place, view);
-  if (view) window.scrollTo({ top: view.scrollY, behavior: 'instant' });
 }
 
 $('back-today').onclick = () => {
