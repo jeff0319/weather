@@ -1,4 +1,22 @@
 /* Shared tokens, sky contrast and glass surfaces */
+@property --current-position {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 0%;
+}
+
+@property --low {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 0%;
+}
+
+@property --high {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 0%;
+}
+
 :root {
   color-scheme: dark;
   --primary: #f7faff;
@@ -2432,9 +2450,9 @@ main > .toolbar {
 }
 
 .week-range:has(.week-current:not([hidden])) .week-track {
-  --gap: linear-gradient(90deg, #000 calc(var(--current-position) - 5px),
-    transparent calc(var(--current-position) - 5px) calc(var(--current-position) + 5px),
-    #000 calc(var(--current-position) + 5px));
+  --gap: linear-gradient(90deg, #000 calc(var(--current-position) - 4px),
+    transparent calc(var(--current-position) - 4px) calc(var(--current-position) + 4px),
+    #000 calc(var(--current-position) + 4px));
   -webkit-mask-image: var(--gap);
   mask-image: var(--gap);
 }
@@ -2962,11 +2980,13 @@ main footer #updated:empty {
   #weather:not([hidden]) {
     animation: weather-enter .28s cubic-bezier(.22, 1, .36, 1);
   }
-  .week-track::after {
-    transition: left 420ms cubic-bezier(.22, .7, .25, 1), right 420ms cubic-bezier(.22, .7, .25, 1), clip-path 420ms cubic-bezier(.22, .7, .25, 1);
+  .week-value.week-range {
+    transition: --low 420ms cubic-bezier(.22, .7, .25, 1),
+      --high 420ms cubic-bezier(.22, .7, .25, 1),
+      --current-position 420ms cubic-bezier(.22, .7, .25, 1);
   }
   .week-current {
-    transition: left 420ms cubic-bezier(.22, .7, .25, 1), background-color 260ms ease, opacity 220ms ease;
+    transition: background-color 260ms ease, opacity 220ms ease;
   }
   .week-value-text.is-switching {
     animation: week-value-swap .32s cubic-bezier(.22, .7, .25, 1);
