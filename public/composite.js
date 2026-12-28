@@ -1663,7 +1663,8 @@ function renderWeekList(list, forecast, today, lineObserver, onJump, view) {
     const current=weekCurrentValue(forecast,key);
     const temperature = key === 'temperature_2m' || key === 'apparent_temperature';
     const range = temperature || key === 'relative_humidity_2m' || key === 'pressure_msl';
-    const percentage = key === 'relative_humidity_2m' || key === 'precipitation_probability';
+    const humidity = key === 'relative_humidity_2m';
+    const probability = key === 'precipitation_probability';
     const readings = dayHours.map(ids => ids.map(j => valueAt(j,key)));
     const domain = readings.flat();
     const summaries = readings.map((values,index) => {
@@ -1686,9 +1687,11 @@ function renderWeekList(list, forecast, today, lineObserver, onJump, view) {
       return {low:range ? Math.min(...valid) : 0,high:Math.max(...valid)};
     });
     const available = summaries.filter(Boolean);
-    const minimum = percentage || !available.length ? 0 : Math.min(...available.map(item => item.low));
-    const maximum = percentage ? 100 : key === 'uv_index' ? 11 : Math.max(minimum,...available.map(item => item.high));
-    const percent = value => maximum === minimum ? (range ? 50 : 0) : Math.min(100,(value-minimum)*100/(maximum-minimum));
+    const dataMin = available.length ? Math.min(...available.map(item => item.low)) : 0;
+    const dataMax = available.length ? Math.max(dataMin,...available.map(item => item.high)) : dataMin;
+    const minimum = probability || !available.length ? 0 : humidity ? dataMin * .9 : dataMin;
+    const maximum = probability ? 100 : humidity ? dataMax * .9 + 10 : key === 'uv_index' ? 11 : dataMax;
+    const percent = value => maximum === minimum ? (range ? 50 : 0) : Math.max(0,Math.min(100,(value-minimum)*100/(maximum-minimum)));
     sections.forEach((section,index) => {
       const ids = dayHours[index], values = readings[index];
       const badge = section.querySelector('.week-value');
