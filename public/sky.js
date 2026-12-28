@@ -112,15 +112,31 @@ function solarForecast(forecast, { latitude, longitude }) {
 
 const passageCache = new Map();
 
-// Map a passage's above-horizon duration onto a comfortable horizontal span scale
-// within the Hero track lane [0.20, 0.92]. Keeps every arc a smooth, symmetric dome
-// while clearly differentiating shorter winter/low-declination arcs from wider
-// summer/high-declination Sun and Moon passages.
-function skyPassageSpanScale(spanMs) {
-  if (!Number.isFinite(spanMs) || spanMs <= 0) return .8;
+// Adapt a passage's horizontal span to the local latitude's own annual solar/lunar
+// duration range. Maps the city's shortest-to-longest arcs smoothly into [0.70, 1.00]
+// of the Hero track lane [0.20, 0.92] (~50%–72% of Hero width), keeping every city
+// visually balanced while clearly distinguishing winter vs. summer and Sun vs. Moon.
+function skyPassageSpanScale(spanMs, latitude = 0) {
+  if (!Number.isFinite(spanMs) || spanMs <= 0) return .86;
   const hours = spanMs / 3600000;
-  const t = Math.max(0, Math.min(1, (hours - 6) / 10));
-  return .46 + .54 * t;
+  const phi = Math.min(66, Math.abs(Number.isFinite(latitude) ? latitude : 0)) * Math.PI / 180;
+  const maxDecl = 28.5 * Math.PI / 180;
+  const solarDecl = 23.44 * Math.PI / 180;
+  const h0 = -0.833 * Math.PI / 180;
+  const dayHours = decl => {
+    const cosH = (Math.sin(h0) - Math.sin(phi) * Math.sin(decl)) / (Math.cos(phi) * Math.cos(decl));
+    return (24 / Math.PI) * Math.acos(Math.max(-1, Math.min(1, cosH)));
+  };
+  const minH = dayHours(-maxDecl);
+  const maxH = dayHours(maxDecl);
+  const solarSwing = Math.max(0, dayHours(solarDecl) - dayHours(-solarDecl));
+  // Near the equator, annual duration barely changes: gently taper the visual swing
+  // so equatorial arcs stay naturally full rather than artificially narrow.
+  const swing = Math.min(1, solarSwing / 2.2);
+  const floor = 1 - .30 * swing;
+  if (maxH - minH < 0.25) return 1;
+  const t = Math.max(0, Math.min(1, (hours - minH) / (maxH - minH)));
+  return floor + (1 - floor) * t;
 }
 
 // Follow the current passage above the horizon, including a Moon that rose yesterday.
@@ -158,7 +174,7 @@ function skyPassage(now, latitude, longitude, day) {
     const rise = past.length ? past.at(-1).time : time;
     const set = future.length ? future.at(-1).time : time;
     const span = Math.max(1, set - rise);
-    const spanScale = skyPassageSpanScale(set - rise);
+    const spanScale = skyPassageSpanScale(set - rise, latitude);
     const grid = [...past.reverse(), ...future].map(p => {
       const progress = set > rise ? (p.time - rise) / span : .5;
       return {
@@ -975,7 +991,7 @@ function updateSky(current, location, forecast) {
       else if (twilightEvents.length >= 2) {
         const sr = twilightEvents.find(e => e.kind === 'sunrise');
         const ss = sr && twilightEvents.find(e => e.kind === 'sunset' && e.date > sr.date && e.date - sr.date < 86400000);
-        if (ss) lastSolarSpan = skyPassageSpanScale(ss.date - sr.date);
+        if (ss) lastSolarSpan = skyPassageSpanScale(ss.date - sr.date, latitude);
       }
       sunProgress = sunSample ? (Number.isFinite(sunSample.horizon) ? sunSample.horizon : sunSample.progress)
         : (.5 + (dawn ? -.5 : .5) * lastSolarSpan);
