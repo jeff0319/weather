@@ -1689,8 +1689,10 @@ function renderWeekList(list, forecast, today, lineObserver, onJump, view) {
     const available = summaries.filter(Boolean);
     const dataMin = available.length ? Math.min(...available.map(item => item.low)) : 0;
     const dataMax = available.length ? Math.max(dataMin,...available.map(item => item.high)) : dataMin;
-    const minimum = probability || !available.length ? 0 : humidity ? dataMin * .9 : dataMin;
-    const maximum = probability ? 100 : humidity ? dataMax * .9 + 10 : key === 'uv_index' ? 11 : dataMax;
+    const openRange = range && !humidity;
+    const pad = openRange ? (dataMax - dataMin) * (8 / 84) : 0;
+    const minimum = probability || !available.length ? 0 : humidity ? dataMin * .9 : dataMin - pad;
+    const maximum = probability ? 100 : humidity ? dataMax * .9 + 10 : key === 'uv_index' ? 11 : dataMax + pad;
     const percent = value => maximum === minimum ? (range ? 50 : 0) : Math.max(0,Math.min(100,(value-minimum)*100/(maximum-minimum)));
     sections.forEach((section,index) => {
       const ids = dayHours[index], values = readings[index];
