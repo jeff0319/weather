@@ -15,6 +15,11 @@ function modelLineKey(dash, solid = false) {
   return `<svg aria-hidden="true" width="20" height="8" viewBox="0 0 20 8"><path d="M1.5 4H18.5" stroke="currentColor" stroke-linecap="round" stroke-width="${width}"${dashAttr}/></svg>`;
 }
 
+// A model can report negative precipitation. Keep it distinct from a dry interval.
+function modelPrecipitation(value) {
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
 function modelRows(daily, days, models = forecastModels, autoDaily, primaryId = null, primaryDaily = null) {
   return models.map(model => {
     const isPrimary = model.id === primaryId;
@@ -26,6 +31,7 @@ function modelRows(daily, days, models = forecastModels, autoDaily, primaryId = 
       const values = data?.[useDirect ? metric : metric + '_' + model.id];
       row[metric] = indices.map(i => {
         const value = values?.[i];
+        if (metric === 'precipitation_sum') return modelPrecipitation(value);
         return Number.isFinite(value) ? value : null;
       });
     }

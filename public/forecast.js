@@ -120,15 +120,14 @@ function comparisonSeries(h, currentTime, raw, settings, autoHourly) {
   const indices = align(raw.time || []);
   const primaryRain = h.time.map((t,i)=>{
     if (t < currentTime) return null;
-    const r = h.rain?.[i], sh = h.showers?.[i], tot = h.precipitation?.[i];
-    if (Number.isFinite(r) && Number.isFinite(sh)) return r + sh;
-    if (Number.isFinite(r)) return r;
-    return tot === 0 ? 0 : null;
+    const r = modelPrecipitation(h.rain?.[i]), sh = modelPrecipitation(h.showers?.[i]);
+    if (r !== null) return r + (sh ?? 0);
+    return h.precipitation?.[i] === 0 ? 0 : null;
   });
   const primaryPrecip = h.time.map((t,i)=>{
     if (t < currentTime) return null;
     const tot = h.precipitation?.[i];
-    if (Number.isFinite(tot)) return tot;
+    if (Number.isFinite(tot)) return modelPrecipitation(tot);
     return primaryRain[i];
   });
   const primaryMember = {
@@ -150,12 +149,13 @@ function comparisonSeries(h, currentTime, raw, settings, autoHourly) {
     };
     const showers = column('showers'), total = column('precipitation');
     const rain = column('rain').map((v,i)=>{
-      if (v!==null && showers[i]!==null) return v+showers[i];
+      const r = modelPrecipitation(v), sh = modelPrecipitation(showers[i]);
+      if (r!==null && sh!==null) return r+sh;
       // Zero total precipitation also establishes a dry hour. Snow alone
       // cannot be used to infer rain when a liquid component is missing.
       return total[i]===0 ? 0 : null;
     });
-    const precip = total.map((v,i)=>v!==null ? v : rain[i]);
+    const precip = total.map((v,i)=>v!==null ? modelPrecipitation(v) : rain[i]);
     return {...m, isPrimary:false, values:column(metric), codes:column('weather_code'), rain, precip};
   });
   const members = [primaryMember, ...otherMembers];
@@ -384,14 +384,14 @@ function comparisonPlot(series, tx, step, base, mini, markerX=null) {
       svg+=`<path d="M0 ${y}H${totalWidth}" stroke="#b8dcfa" stroke-opacity="${m.isPrimary ? .14 : .08}"/>`;
       const seriesPrecip=m.precip || m.rain;
       for (let i=0;i<seriesPrecip.length;) {
-        const v=seriesPrecip[i];
-        if (!Number.isFinite(v)) { i++; continue; }
+        // Consume the first hour unconditionally, even for malformed or missing values.
+        const start=i++;
+        const v=modelPrecipitation(seriesPrecip[start]);
+        if (v===null) continue;
         if (v>0) {
-          const start=i;
           while (i<seriesPrecip.length && Number.isFinite(seriesPrecip[i]) && seriesPrecip[i]>0) i++;
           svg+=drawWetSegment({...m,precip:seriesPrecip},start,i,y);
         } else {
-          const start=i;
           while (i<seriesPrecip.length && seriesPrecip[i]===0) i++;
           svg+=drawDry(tx(start-1),tx(i-1),y,m.color);
         }
