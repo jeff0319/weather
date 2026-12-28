@@ -5,16 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0c1828">
   <title>晴间 · Weather Canvas</title>
-  <link rel="stylesheet" href="/style.css?v=189">
-  <script defer src="/composite.js?v=177"></script>
+  <link rel="stylesheet" href="/style.css?v=188">
+  <script defer src="/composite.js?v=176"></script>
   <script defer src="/vendor/astronomy-2.1.19.min.js"></script>
-  <script defer src="/atmosphere.js?v=8"></script>
-  <script defer src="/sky.js?v=51"></script>
+  <script defer src="/atmosphere.js?v=9"></script>
+  <script defer src="/sky.js?v=52"></script>
   <script defer src="/insights.js?v=2"></script>
   <script defer src="/models.js?v=6"></script>
   <script defer src="/forecast.js?v=9"></script>
-  <script defer src="/travel.js?v=1"></script>
-  <script defer src="/app.js?v=67"></script>
+  <script defer src="/app.js?v=66"></script>
 </head>
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
@@ -45,26 +44,13 @@
       <div class="celestial-frame" aria-hidden="true"><canvas id="celestial-sky"></canvas></div>
       <div class="hero-current-grid">
         <div>
-          <div class="current-reading-meta"><span id="reading-mode">当前天气</span><time id="local-time"></time></div>
+          <div class="current-reading-meta"><span>当前天气</span><time id="local-time"></time></div>
           <div class="current"><span id="temperature"></span><span id="condition"></span></div>
           <p id="feels"></p>
         </div>
         <aside class="today-stats" id="today-stats" aria-label="当前天气详情"></aside>
       </div>
     </section>
-    <div id="sky-clock" hidden>
-      <div id="sky-clock-city"></div><time id="sky-clock-time"></time>
-      <div id="sky-clock-weather"></div>
-    </div>
-    <div class="sky-controls" role="group" aria-label="时间漫游">
-      <button id="travel-mode" type="button" aria-pressed="false">时间漫游</button>
-      <button id="travel-prev" type="button" aria-label="上一小时"><svg viewBox="0 0 20 20"><path d="m12 5-5 5 5 5"/></svg></button>
-      <input id="travel-time" type="range" min="0" step="1" aria-label="预览当地逐小时天气">
-      <button id="travel-next" type="button" aria-label="下一小时"><svg viewBox="0 0 20 20"><path d="m8 5 5 5-5 5"/></svg></button>
-      <button id="sky-full" type="button" aria-label="沉浸天空" title="沉浸天空" aria-pressed="false">
-        <svg viewBox="0 0 20 20"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/><path d="M3 8h5V3m4 0v5h5m0 4h-5v5m-4 0v-5H3"/></svg>
-      </button>
-    </div>
     <section id="composite" class="composite" aria-label="天气综合趋势"></section>
   </section>
   <footer>

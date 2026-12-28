@@ -231,5 +231,7 @@ const afterRain = {...hourly,rain:[.3,0]};
 assert.equal(scene({time:hourly.time[1]},afterRain).clearing,true);
 assert.equal(scene({time:hourly.time[1],rain:1},afterRain).clearing,false);
 assert.equal(scene({time:hourly.time[1]},{...hourly,precipitation:[1,0],snowfall:[.7,0]}).clearing,false);
-assert.equal(scene({time:hourly.time[0]},afterRain).clearing,false);
+assert.equal(scene({time:hourly.time[0]},{...hourly,rain:[0,.3]}).clearing,false);
+assert.equal(scene({time:hourly.time[1]},{...hourly,rain:[0,.3]}).clearing,true);
+assert.equal(scene({time:hourly.time[1]},{...hourly,precipitation:[-.03,0]}).clearing,false);
 console.log('Clearing light follows recent rain and stays off during rain and after snow');

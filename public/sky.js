@@ -297,8 +297,8 @@ function skyLayout(astronomy, width, height, clarity = 1, visibility = 24000, su
     if (!passage) continue;
     const solar = key === 'solar';
     const radius = skyDiscRadius(radii[key], (solar ? astronomy.sun : astronomy.moon).altitude);
-    // Cap the vertical span on portrait sky clocks. Both tracks use the same scale.
-    const top = Math.max(28, height - 21 - width * .74);
+    // A common top and horizon preserve relative heights at every season.
+    const top = 28;
     const center = skyPoint(passage.samples[passage.index], width, height, top);
     const light = skyLight(astronomy, solar, solar ? sunlight : clarity, visibility);
     bodies.push({ solar, passage, top, center, radius, light });
@@ -942,8 +942,7 @@ function clearingRays(width, height, x, y, light) {
 
 const starTints = ['224,238,255', '238,244,255', '255,241,218', '207,228,255'];
 
-function updateSky(current, location, forecast, preview = false) {
-  const previewDate = preview ? new Date(Date.parse(current.time + 'Z') - (forecast.utc_offset_seconds || 0)*1000) : null;
+function updateSky(current, location, forecast) {
   const weather = skyWeather(current, forecast.hourly);
   const { mode, rain, snow, storm, wet, low, mid, high, cover, haze, visibility, clarity, sunlight, wind, drift, strength } = weather;
   const canvas = document.getElementById('sky');
@@ -952,7 +951,7 @@ function updateSky(current, location, forecast, preview = false) {
     kind, date: Date.parse(time + 'Z') - (forecast.utc_offset_seconds || 0) * 1000,
     score: twilightQuality(forecast.hourly, time)
   }));
-  const key = [latitude, longitude, previewDate?.getTime(), ...Object.values(weather),
+  const key = [latitude, longitude, ...Object.values(weather),
     ...twilightEvents.flatMap(event => [event.date, event.score])].join('/');
   if (canvas.dataset.weather === key) return;
   canvas.dataset.weather = key;
@@ -964,7 +963,7 @@ function updateSky(current, location, forecast, preview = false) {
   if (!ctx || !celestialContext) return;
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const particles = canvas._particles ??= Array.from({ length: 260 }, (_, idx) => ({
+  const particles = Array.from({ length: 260 }, (_, idx) => ({
     x: Math.random(),
     y: Math.random(),
     z: .25 + Math.random() * .75,
@@ -973,11 +972,17 @@ function updateSky(current, location, forecast, preview = false) {
   }));
   const highAmount = Math.max(high, .24 * mid);
   const lowAmount = Math.max(low, .77 * mid, cover - high - mid, wet ? .72 : 0);
-  // Keep at most two procedural textures while scrubbing an entire forecast.
-  const banks = canvas._cloudBanks ??= {};
-  const clouds = [];
-  if (highAmount >= .02) clouds.push({bank:banks.high ??= cloudBank(true,739), amount:highAmount});
-  if (lowAmount >= .02) clouds.push({bank:banks.low ??= cloudBank(false,294), amount:lowAmount});
+  const cloudKey = `${Math.round(highAmount * 50)}/${Math.round(lowAmount * 50)}`;
+  let clouds;
+  if (canvas._cloudCache?.key === cloudKey) {
+    clouds = canvas._cloudCache.clouds;
+  } else {
+    clouds = [
+      cloudBank(highAmount, true, 739),
+      cloudBank(lowAmount, false, 294)
+    ].filter(Boolean);
+    canvas._cloudCache = { key: cloudKey, clouds };
+  }
   let frame, minuteTimer, width, height, last = 0, stopped = false, pausedUntil = 0;
   let scrolledPastHero = false;
   const staticSky = () => motion.matches || (!wet && (!clouds.length || !drift));
@@ -997,14 +1002,12 @@ function updateSky(current, location, forecast, preview = false) {
   let celestialWidth = 0, celestialHeight = 0, celestialScale = 0;
   let sideMargin = 0;
 
-  function resizeCelestial(force = false) {
+  function resizeCelestial() {
     const w = celestialFrame.clientWidth, h = celestialFrame.clientHeight;
     if (!w || !h) return;
     const {side, bottom} = skyCanvasMargins(celestialFrame.getBoundingClientRect(), document.documentElement.clientWidth);
     const scale = Math.min(devicePixelRatio, 3);
-    if (w === celestialWidth && h === celestialHeight && side === sideMargin && scale === celestialScale) {
-      if (!force) return;
-    } else {
+    if (w !== celestialWidth || h !== celestialHeight || side !== sideMargin || scale !== celestialScale) {
       celestialWidth = w;
       celestialHeight = h;
       celestialScale = scale;
@@ -1014,31 +1017,21 @@ function updateSky(current, location, forecast, preview = false) {
       celestialCanvas.style.left = -side + 'px';
       celestialCanvas.style.width = canvasWidth + 'px';
       celestialCanvas.style.height = canvasHeight + 'px';
-      const pxW = Math.round(canvasWidth * scale), pxH = Math.round(canvasHeight * scale);
-      if (celestialCanvas.width !== pxW) celestialCanvas.width = pxW;
-      if (celestialCanvas.height !== pxH) celestialCanvas.height = pxH;
+      celestialCanvas.width = Math.round(canvasWidth * scale);
+      celestialCanvas.height = Math.round(canvasHeight * scale);
       celestialContext.setTransform(scale, 0, 0, scale, side * scale, 0);
     }
     if (astronomy) drawSunAndMoon(astronomy);
   }
 
   function drawCelestialSky(tSec) {
-    const now = previewDate || new Date();
-    if (preview && !document.body.classList.contains('immersive') &&
-        Math.floor(+celestialCanvas.astronomy?.now/60000) !== Math.floor(Date.now()/60000)) {
-      celestialCanvas.astronomy = skyBodies(new Date(), latitude, longitude);
-      celestialCanvas.dispatchEvent(new Event('skychange'));
-    }
+    const now = new Date();
     const minute = Math.floor(now.getTime() / 60000);
     if (minute !== astronomyMinute) {
       astronomyMinute = minute;
       astronomy = skyBodies(now, latitude, longitude);
-      // The chart's live guide must never follow the preview or redraw on every scrub.
-      if (!preview) {
-        const previous = celestialCanvas.astronomy?.now;
-        celestialCanvas.astronomy = astronomy;
-        if (!previous || Math.floor(+previous/60000) !== minute) celestialCanvas.dispatchEvent(new Event('skychange'));
-      }
+      celestialCanvas.astronomy = astronomy;
+      celestialCanvas.dispatchEvent(new Event('skychange'));
       const { sun, noon } = astronomy;
       const sunAltitude = degrees(sun.altitude);
       const nearest = twilightEvents.reduce((best, event) =>
@@ -1068,7 +1061,7 @@ function updateSky(current, location, forecast, preview = false) {
       const moonProgress = moonSample ? (Number.isFinite(moonSample.horizon) ? moonSample.horizon : moonSample.progress) : .5;
       const nightDirection = .5 + (moonProgress - .5) * moonlight;
       const lightProgress = nightDirection + (sunProgress - nightDirection) * smoothSkyFade(sunAltitude, -12, -3);
-      for (const {bank,amount} of clouds) bank.light(palette, lightProgress, sunAltitude, haze, amount);
+      for (const bank of clouds) bank.light(palette, lightProgress, sunAltitude, haze);
       drawSunAndMoon(astronomy);
     }
     if (twilightLayer) {
@@ -1121,16 +1114,17 @@ function updateSky(current, location, forecast, preview = false) {
     if (!width || !height) return;
     ctx.clearRect(-sideMargin, 0, celestialCanvas.width / celestialScale, celestialCanvas.height / celestialScale);
     const bodies = skyLayout(astronomy, width, height, clarity, visibility, sunlight);
-    const sun = bodies.find(b=>b.solar);
-    rays = weather.clearing && sun && sunlight > .14 && cover > .06 && !motion.matches
-      ? clearingRays(canvas.clientWidth, height, sun.center.x + (canvas.clientWidth-width)/2, sun.center.y, sunlight*(1-haze)) : null;
+    const sun = bodies.find(body => body.solar);
+    rays = weather.clearing && sun && sunlight > .14 && cover > .06
+      ? clearingRays(canvas.clientWidth, height, sun.center.x + (canvas.clientWidth - width) / 2,
+          sun.center.y, sunlight * (1 - haze)) : null;
     twilightLayer = twilight > .015 && canvas.clientWidth
       ? twilightSky(dawn, high, sunProgress, width, canvas.clientWidth) : null;
     canvas.style.background = skyBackground(palette, bodies, width, height);
     if (!lunarMap && !waitingForMap && bodies.some(body => !body.solar && body.light.opacity)) {
       waitingForMap = true;
       loadLunarMap().then(map => {
-        if (map && !stopped) resizeCelestial(true);
+        if (map && !stopped) resizeCelestial();
       });
     }
     drawSkyTracks(ctx, bodies, width, height);
@@ -1142,7 +1136,7 @@ function updateSky(current, location, forecast, preview = false) {
     const t = time / 1000;
     ctx.clearRect(0, 0, width, height);
     drawCelestialSky(t);
-    for (const {bank} of clouds) bank.draw(ctx, width, height, t, drift * Math.min(7, .6 + .55 * wind));
+    for (const bank of clouds) bank.draw(ctx, width, height, t, drift * Math.min(7, .6 + .55 * wind));
     if (rays) ctx.drawImage(rays, 0, 0, width, celestialHeight);
     if (storm && !motion.matches) {
       // Brief, localized illumination inside the cloud deck.
@@ -1220,8 +1214,8 @@ function updateSky(current, location, forecast, preview = false) {
     if (width === nextW && height === nextH && canvas.width === pxW && canvas.height === pxH) return;
     width = nextW;
     height = nextH;
-    if (canvas.width !== pxW) canvas.width = pxW;
-    if (canvas.height !== pxH) canvas.height = pxH;
+    canvas.width = pxW;
+    canvas.height = pxH;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     paint(motion.matches ? 1000 : performance.now());
   }
@@ -1242,7 +1236,7 @@ function updateSky(current, location, forecast, preview = false) {
   }
 
   const heroObserver = new ResizeObserver(() => {
-    resizeSky();
+    resizeCelestial();
     if (staticSky()) paint(1000);
   });
   heroObserver.observe(celestialFrame);
