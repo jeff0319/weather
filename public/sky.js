@@ -112,12 +112,38 @@ function solarForecast(forecast, { latitude, longitude }) {
 
 const passageCache = new Map();
 
+// Project observer-relative azimuth onto [0, 1] for Hero horizontal proportions.
+// Keeps East (rise) on the left and West (set) on the right in both hemispheres:
+// Northern hemisphere faces South (azimuth = 0); Southern hemisphere mirrors across North.
+// Scheme 1: linear across ±135° (preserving true seasonal & Sun-Moon rise/set span),
+// softly compressing high-latitude excursions up to ±180° inside the lane.
+function skyAzimuthPosition(azimuth, latitude = 0) {
+  if (!Number.isFinite(azimuth)) return .5;
+  let rel = azimuth; // radians: 0 = South, -π/2 = East, +π/2 = West, ±π = North
+  if (latitude < 0) {
+    rel = rel >= 0 ? Math.PI - rel : -Math.PI - rel;
+  }
+  const linearMax = 135 * Math.PI / 180;
+  const abs = Math.abs(rel);
+  const sign = rel < 0 ? -1 : 1;
+  let norm;
+  if (abs <= linearMax) {
+    norm = (abs / linearMax) * .9;
+  } else {
+    const excess = Math.min(1, (abs - linearMax) / (Math.PI - linearMax));
+    norm = .9 + .1 * Math.sin(excess * Math.PI / 2);
+  }
+  return .5 + .5 * sign * norm;
+}
+
 // Follow the current passage above the horizon, including a Moon that rose yesterday.
 function skyPassage(now, latitude, longitude, day) {
   const observer = new Astronomy.Observer(latitude, longitude, 0);
   const body = day ? 'Sun' : 'Moon';
-  const altitude = t => skyPosition(new Date(t), observer, body).clearance;
-  const time = now.getTime(), start = altitude(time);
+  const positionAt = t => skyPosition(new Date(t), observer, body);
+  const time = now.getTime();
+  const startPos = positionAt(time);
+  const start = startPos.clearance;
   if (!(start > 0)) return null;
 
   const cacheKey = `${latitude},${longitude},${body}`;
@@ -130,9 +156,13 @@ function skyPassage(now, latitude, longitude, day) {
       const event = Astronomy.SearchRiseSet(body, observer, -direction, now, direction * 26 / 24);
       const limit = event ? +event.date : time + direction * 26 * 3600000;
       for (let t = time + direction * step; direction * (limit - t) > 0; t += direction * step) {
-        samples.push({ time: t, altitude: Math.max(0, altitude(t)) });
+        const pos = positionAt(t);
+        samples.push({ time: t, altitude: Math.max(0, pos.clearance), azimuth: pos.azimuth });
       }
-      if (event) samples.push({ time: limit, altitude: 0 });
+      if (event) {
+        const pos = positionAt(limit);
+        samples.push({ time: limit, altitude: 0, azimuth: pos.azimuth });
+      }
       return samples;
     }
     const past = side(-1), future = side(1);
@@ -149,7 +179,8 @@ function skyPassage(now, latitude, longitude, day) {
     const span = Math.max(1, set - rise);
     const grid = [...past.reverse(), ...future].map(p => ({
       ...p,
-      progress: set > rise ? (p.time - rise) / span : .5
+      progress: set > rise ? (p.time - rise) / span : .5,
+      horizon: skyAzimuthPosition(p.azimuth, latitude)
     }));
     arc = { rise, set, span, grid };
     if (passageCache.size >= 16) passageCache.clear();
@@ -158,7 +189,10 @@ function skyPassage(now, latitude, longitude, day) {
 
   const { rise, set, span, grid } = arc;
   const progress = set > rise ? Math.max(0, Math.min(1, (time - rise) / span)) : .5;
-  const currentSample = { time, altitude: start, progress };
+  const currentSample = {
+    time, altitude: start, azimuth: startPos.azimuth, progress,
+    horizon: skyAzimuthPosition(startPos.azimuth, latitude)
+  };
   const split = grid.findIndex(p => p.time >= time);
   if (split < 0) {
     return { index: grid.length, samples: [...grid, currentSample] };
@@ -176,12 +210,13 @@ function skyElevation(altitude) {
   return Math.sin(Math.max(0, Math.min(Math.PI / 2, altitude)));
 }
 
-const trackX = progress => .20 + .72 * progress;
+const trackX = position => .20 + .72 * position;
 
 function skyPoint(body, width, height, top) {
   const altitude = skyElevation(body.altitude);
   const horizon = height - 21;
-  return { x: width * trackX(body.progress), y: horizon - (horizon - top) * altitude };
+  const horizontal = Number.isFinite(body.horizon) ? body.horizon : body.progress;
+  return { x: width * trackX(horizontal), y: horizon - (horizon - top) * altitude };
 }
 
 // Both renderers start with a right-lit disc in screen coordinates (y down).
@@ -282,7 +317,7 @@ function drawSkyTrack(ctx, passage, width, height, top, day) {
   const { samples, index } = passage;
   if (samples.length < 2) return;
   const points = samples.map(sample => skyPoint(sample, width, height, top));
-  const x0 = points[0].x, x1 = points.at(-1).x;
+  const x0 = Math.min(...points.map(p => p.x)), x1 = Math.max(...points.map(p => p.x));
   if (!Number.isFinite(x0) || !Number.isFinite(x1) || Math.abs(x1 - x0) < .5) return;
   const center = points[index];
   ctx.save();
@@ -950,7 +985,9 @@ function updateSky(current, location, forecast) {
         !best || Math.abs(event.date - now.getTime()) < Math.abs(best.date - now.getTime()) ? event : best, null);
       const event = nearest && Math.abs(nearest.date - now.getTime()) < 2 * 3600000 ? nearest : null;
       dawn = event ? event.kind === 'sunrise' : now < noon;
-      sunProgress = astronomy.solar?.samples[astronomy.solar.index].progress ?? (dawn ? 0 : 1);
+      const sunSample = astronomy.solar?.samples[astronomy.solar.index];
+      sunProgress = sunSample ? (Number.isFinite(sunSample.horizon) ? sunSample.horizon : sunSample.progress)
+        : skyAzimuthPosition(sun.azimuth, latitude);
       const fallback = (1 - low) ** 1.4 * (1 - .55 * mid) * (.55 + .45 * high);
       twilight = twilightIntensity(sunAltitude, event?.score ?? fallback, low, wet) *
         (1 - .85 * haze) * (.25 + .75 * smoothSkyFade(sunAltitude, -8, -1));
@@ -961,7 +998,8 @@ function updateSky(current, location, forecast) {
       document.body.style.setProperty('--sky-opacity', 1 - palette.daylight * (snow ? .33 : .15));
       if (themeMeta) themeMeta.content = `rgb(${palette.top.join(',')})`;
       canvas.style.background = skyBackground(palette, [], 0);
-      const moonProgress = astronomy.lunar?.samples[astronomy.lunar.index].progress ?? .5;
+      const moonSample = astronomy.lunar?.samples[astronomy.lunar.index];
+      const moonProgress = moonSample ? (Number.isFinite(moonSample.horizon) ? moonSample.horizon : moonSample.progress) : .5;
       const nightDirection = .5 + (moonProgress - .5) * moonlight;
       const lightProgress = nightDirection + (sunProgress - nightDirection) * smoothSkyFade(sunAltitude, -12, -3);
       for (const bank of clouds) bank.light(palette, lightProgress, sunAltitude, haze);

@@ -136,11 +136,16 @@ function status(message, error = false, target = 'status') {
   }
 }
 
-async function api(url) {
+async function api(url, { signal, timeout = 25000 } = {}) {
   let response;
+  const timeoutSignal = AbortSignal.timeout(timeout);
+  const fetchSignal = signal
+    ? (typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, timeoutSignal]) : signal)
+    : timeoutSignal;
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(25000) });
+    response = await fetch(url, { signal: fetchSignal });
   } catch (e) {
+    if (signal?.aborted) throw e;
     if (e?.name === 'TimeoutError' || e?.name === 'AbortError') {
       throw Error('网络连接超时，请检查网络后重试');
     }
@@ -204,7 +209,7 @@ function saveWeatherSnapshot(loc, forecast, air) {
 }
 
 const REFRESH_INTERVAL = 15 * 60 * 1000;
-let lastWeatherCheck = 0;
+let lastWeatherCheck = 0, activeLoadController = null;
 
 function deferRefresh() {
   return document.hidden || !navigator.onLine || !$('search').hidden ||
@@ -219,6 +224,10 @@ function refreshIfDue() {
 async function load(next = place, background = false, keepView = false) {
   lastWeatherCheck = Date.now();
   const id = ++requestId;
+  activeLoadController?.abort();
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  activeLoadController = controller;
+  const reqOpts = controller ? { signal: controller.signal } : undefined;
   let hydrated = false;
   if (!data) {
     const cached = readWeatherSnapshot(next);
@@ -240,10 +249,10 @@ async function load(next = place, background = false, keepView = false) {
     const hasAddress = next.addressProvider === 'amap' ||
       (next.addressProvider === 'geoapify' && next.addressVersion === 2);
     const needsReverse = Boolean(!background && next.autoLocated && !hasAddress);
-    const airEarly = needsReverse ? null : api('/api/air?' + airQuery(next)).catch(() => null);
+    const airEarly = needsReverse ? null : api('/api/air?' + airQuery(next), reqOpts).catch(() => null);
     const [forecast, address] = await Promise.allSettled([
-      api(`/api/weather?${coord}&source=${preferredSource()}`),
-      needsReverse ? api(`/api/reverse?${coord}`) : Promise.resolve(null)
+      api(`/api/weather?${coord}&source=${preferredSource()}`, reqOpts),
+      needsReverse ? api(`/api/reverse?${coord}`, reqOpts) : Promise.resolve(null)
     ]);
     // Swap both sets of readings together during a silent refresh. First loads
     // still show the forecast immediately even if the air service is slow.
@@ -281,7 +290,7 @@ async function load(next = place, background = false, keepView = false) {
     $('updated').textContent = `更新于 ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`;
     saveWeatherSnapshot(place, data, backgroundAir);
     if (background) return;
-    const air = await (airEarly || api('/api/air?' + airQuery(place, data.timezone)).catch(() => null));
+    const air = await (airEarly || api('/api/air?' + airQuery(place, data.timezone), reqOpts).catch(() => null));
     if (id !== requestId) return;
     mergeAir(data, air);
     renderAir();

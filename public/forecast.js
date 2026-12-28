@@ -71,6 +71,7 @@ function showWeatherCredits(credits) {
 // Share one request between the main plot and the seven-day disclosure.
 // A new city or refresh always gets a new timeline and hence a fresh request.
 const modelRequests = new WeakMap();
+let activeModelController = null;
 function modelLoader(forecast, location, includeQ, includeAuto=false) {
   const timeline = forecast.hourly.time;
   const original = forecast.auto_hourly;
@@ -81,16 +82,26 @@ function modelLoader(forecast, location, includeQ, includeAuto=false) {
   return () => {
     const cached = modelRequests.get(timeline);
     if (cached?.includeQ === includeQ && cached.needsAuto===needsAuto) return cached.request;
+    activeModelController?.abort();
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    activeModelController = controller;
+    const reqOpts = controller ? { signal: controller.signal, timeout: 18000 } : undefined;
     const coords = `lat=${location.latitude}&lon=${location.longitude}`;
-    const models = api(`/api/models?${coords}${includeQ ? '&qweather=1' : ''}`);
+    const models = reqOpts
+      ? api(`/api/models?${coords}${includeQ ? '&qweather=1' : ''}`, reqOpts)
+      : api(`/api/models?${coords}${includeQ ? '&qweather=1' : ''}`);
     // Older servers may return only the overlaid primary. Never use it as Best Match.
-    const best = needsAuto ? api(`/api/weather?${coords}&source=auto`).catch(()=>null) : null;
+    const best = needsAuto
+      ? (reqOpts ? api(`/api/weather?${coords}&source=auto`, reqOpts) : api(`/api/weather?${coords}&source=auto`)).catch(()=>null)
+      : null;
     const request = Promise.all([models,best]).then(([result,auto]) => {
-      const incomplete = result.qweather_unavailable || !result.hourly?.time?.length || !result.daily?.time?.length ||
+      if (activeModelController === controller) activeModelController = null;
+      const incomplete = !result || result.qweather_unavailable || !result.hourly?.time?.length || !result.daily?.time?.length ||
         (needsAuto && !auto?.hourly?.time?.length);
       if (incomplete && modelRequests.get(timeline)?.request === request) modelRequests.delete(timeline);
       return auto || original ? {...result,auto_hourly:auto?.hourly ?? original,auto_daily:auto?.daily ?? forecast.auto_daily} : result;
     }).catch(error => {
+      if (activeModelController === controller) activeModelController = null;
       if (modelRequests.get(timeline)?.request === request) modelRequests.delete(timeline);
       throw error;
     });
@@ -245,16 +256,33 @@ function comparisonPlot(series, tx, step, base, mini, markerX=null) {
   const rowHeight=21;
   const rainHeaderGap=20;
   const values=[...primary,...members.flatMap(m=>m.values)].filter(Number.isFinite);
-  const top=mini?8:20, bottom=base-(mini?8:members.length*rowHeight+rainHeaderGap+12);
+  if (!values.length) {
+    return {svg:`<g data-comparison="${metric}"></g>`,labels:[],
+      airRatios:primary.map(()=>null), feelsRatios:null};
+  }
+  const top=mini?8:20, bottom=Math.max(top+24, base-(mini?8:members.length*rowHeight+rainHeaderGap+12));
   const factor=isWindMetric(metric)?windFactor():1;
-  const minimum=isWindMetric(metric)?0:Math.min(...values)*factor;
-  const maximum=Math.max(minimum+1, Math.max(...values)*factor);
-  const target=(maximum-minimum)/4;
+  let rawMin=Infinity, rawMax=-Infinity;
+  for (const v of values) {
+    const scaled = v * factor;
+    if (scaled < rawMin) rawMin = scaled;
+    if (scaled > rawMax) rawMax = scaled;
+  }
+  const minimum=isWindMetric(metric)?0:rawMin;
+  const maximum=Math.max(minimum+1, rawMax);
+  const target=Math.max(1e-6, (maximum-minimum)/4);
   const scale=10**Math.floor(Math.log10(target));
-  const interval=([1,2,2.5,5].find(n=>n*scale>=target) || 10)*scale;
-  const first=Math.floor(minimum/interval);
-  const last=Math.ceil(maximum/interval);
-  const low=first*interval/factor, high=last*interval/factor;
+  let interval=([1,2,2.5,5].find(n=>n*scale>=target) || 10)*scale;
+  if (!Number.isFinite(interval) || interval <= 0) interval = Math.max(1, (maximum - minimum) / 4);
+  let first=Math.floor(minimum/interval);
+  let last=Math.ceil(maximum/interval);
+  // Guard against malformed extreme values causing excessive SVG grid lines or main-thread stalls.
+  if (!Number.isFinite(first) || !Number.isFinite(last) || last - first > 10) {
+    interval = (maximum - minimum) / 4;
+    first = Math.floor(minimum / interval);
+    last = Math.min(first + 10, Math.ceil(maximum / interval));
+  }
+  const low=first*interval/factor, high=Math.max(low+1e-6, last*interval/factor);
   const ty=v=>bottom-(v-low)/(high-low)*(bottom-top);
   const point=(i,v)=>tx(i).toFixed(2)+' '+ty(v).toFixed(2);
   const totalWidth=step*primary.length;
@@ -318,21 +346,32 @@ function comparisonPlot(series, tx, step, base, mini, markerX=null) {
     const rainTop = bottom + 11;
     svg+=`<path d="M0 ${rainTop}H${totalWidth}" stroke="#c7e3ff" stroke-opacity=".16"/>`;
     labels.push({value:'降水量',y:bottom+rainHeaderGap,kind:'section'});
-    const bandH=7;
+    const bandH=7, halfH=bandH/2;
     const drawDry=(x0,x1,y,color)=>`<rect x="${x0.toFixed(2)}" y="${y-1}" width="${Math.max(0,x1-x0).toFixed(2)}" height="2" fill="${color}" opacity=".12"/>`;
+    // Build lightweight rounded-end cell paths without per-segment SVG <clipPath> elements.
+    const cellPath=(x,yTop,w,h,rL,rR)=>{
+      const rl=Math.min(rL,w/2,h/2), rr=Math.min(rR,w/2,h/2);
+      const x1=x+w, y1=yTop+h;
+      const f=n=>n.toFixed(2);
+      if (rl<=0 && rr<=0) return `<rect x="${f(x)}" y="${f(yTop)}" width="${f(w)}" height="${f(h)}"`;
+      let d=`M${f(x+rl)} ${f(yTop)}H${f(x1-rr)}`;
+      d+=rr>0?`Q${f(x1)} ${f(yTop)} ${f(x1)} ${f(yTop+rr)}V${f(y1-rr)}Q${f(x1)} ${f(y1)} ${f(x1-rr)} ${f(y1)}`:`V${f(y1)}`;
+      d+=`H${f(x+rl)}`;
+      d+=rl>0?`Q${f(x)} ${f(y1)} ${f(x)} ${f(y1-rl)}V${f(yTop+rl)}Q${f(x)} ${f(yTop)} ${f(x+rl)} ${f(yTop)}Z`:'Z';
+      return `<path d="${d}"`;
+    };
     const drawWetSegment=(m,start,end,y)=>{
-      const clipId=`cmp-precip-${m.id}-${start}`;
-      const x0=tx(start-1), x1=tx(end-1);
-      const segW=Math.max(2,x1-x0);
-      let out=`<clipPath id="${clipId}"><rect x="${x0.toFixed(2)}" y="${y-bandH/2}" width="${segW.toFixed(2)}" height="${bandH}" rx="3.2"/></clipPath>`;
-      out+=`<g clip-path="url(#${clipId})">`;
+      let out='<g data-wet-seg>';
+      const yTop=y-halfH;
       for (let i=start;i<end;i++) {
         const v=m.precip[i];
         const op=comparisonPrecipOpacity(v,m.isPrimary);
-        const rx0=tx(i-1), rw=step+(i+1<end?0.35:0);
-        out+=`<rect x="${rx0.toFixed(2)}" y="${y-bandH/2}" width="${rw.toFixed(2)}" height="${bandH}" fill="${m.color}" fill-opacity="${op}"/>`;
+        const isFirst=i===start, isLast=i===end-1;
+        const rx0=tx(i-1), rw=step+(isLast?0:0.35);
+        out+=`${cellPath(rx0,yTop,rw,bandH,isFirst?3.2:0,isLast?3.2:0)} fill="${m.color}" fill-opacity="${op}"/>`;
         if (v>=8) {
-          out+=`<rect x="${rx0.toFixed(2)}" y="${y-bandH/2}" width="${rw.toFixed(2)}" height="1.4" fill="#ffffff" fill-opacity=".42"/>`;
+          const hx0=rx0+(isFirst?1.2:0), hw=Math.max(1, rw-(isFirst?1.2:0)-(isLast?1.2:0));
+          out+=`<rect x="${hx0.toFixed(2)}" y="${yTop.toFixed(2)}" width="${hw.toFixed(2)}" height="1.4" rx=".7" fill="#ffffff" fill-opacity=".42"/>`;
         }
       }
       out+='</g>';
@@ -629,8 +668,8 @@ function mountForecastTools(root,forecast,location,now,onChange) {
       if (next.qweather_credits) showWeatherCredits(next.qweather_credits);
       paint();
       onChange();
-    } catch {
-      if (!bar.isConnected) return;
+    } catch (err) {
+      if (!bar.isConnected || err?.name === 'AbortError') return;
       info.innerHTML='暂时无法对比，保留常规趋势。 <button type="button" data-retry>重试</button>';
     }
   }
