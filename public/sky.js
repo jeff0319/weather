@@ -114,7 +114,7 @@ const passageCache = new Map();
 
 // Adapt a passage's horizontal span to the local latitude's own annual solar/lunar
 // duration range. Maps the city's shortest-to-longest arcs smoothly into [0.70, 1.00]
-// of the Hero track lane [0.12, 0.92] (~56%–80% of Hero width), keeping every city
+// of the centered Hero track lane [0.09, 0.91] (~57%–82% of Hero width), keeping every city
 // visually balanced while clearly distinguishing winter vs. summer and Sun vs. Moon.
 function skyPassageSpanScale(spanMs, latitude = 0) {
   if (!Number.isFinite(spanMs) || spanMs <= 0) return .86;
@@ -211,7 +211,7 @@ function skyElevation(altitude) {
   return Math.sin(Math.max(0, Math.min(Math.PI / 2, altitude)));
 }
 
-const trackX = position => .12 + .80 * position;
+const trackX = position => .09 + .82 * position;
 
 function skyPoint(body, width, height, top) {
   const altitude = skyElevation(body.altitude);
@@ -322,24 +322,38 @@ function drawSkyTrack(ctx, passage, width, height, top, day) {
   if (!Number.isFinite(x0) || !Number.isFinite(x1) || Math.abs(x1 - x0) < .5) return;
   const center = points[index];
   ctx.save();
-  const color = day ? '#ffdf91' : '#b9e4ff';
+  const color = day ? '#ffdf91' : '#d2ecff';
   const fade = ctx.createLinearGradient(x0, 0, x1, 0);
   fade.addColorStop(0, color + '00');
-  fade.addColorStop(.09, color);
-  fade.addColorStop(.91, color);
+  fade.addColorStop(.04, color);
+  fade.addColorStop(.96, color);
   fade.addColorStop(1, color + '00');
   ctx.strokeStyle = fade;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = day ? 1.15 : .95;
   ctx.lineCap = ctx.lineJoin = 'round';
   const opacity = ctx.globalAlpha;
   for (const future of [false, true]) {
-    ctx.globalAlpha = opacity * (future ? .48 : .61);
+    ctx.globalAlpha = opacity * (day ? (future ? .48 : .64) : (future ? .52 : .68));
     ctx.setLineDash(future ? [.8, 4] : []);
     ctx.beginPath();
     ctx.moveTo(center.x, center.y);
     const step = future ? 1 : -1;
     for (let i = index + step; points[i]; i += step) ctx.lineTo(points[i].x, points[i].y);
     ctx.stroke();
+  }
+  // Subtle horizon anchor ticks at genuine rise/set crossings (never on polar arcs).
+  if (typeof ctx.fillRect === 'function') {
+    const anchors = [];
+    if (samples[0].altitude === 0) anchors.push(points[0]);
+    if (samples.at(-1).altitude === 0) anchors.push(points.at(-1));
+    if (anchors.length) {
+      ctx.setLineDash([]);
+      ctx.fillStyle = color;
+      ctx.globalAlpha = opacity * (day ? .46 : .48);
+      for (const p of anchors) {
+        ctx.fillRect(p.x - 1.5, p.y - .75, 3, 1.5);
+      }
+    }
   }
   ctx.restore();
 }
@@ -484,7 +498,7 @@ function drawLensFlare(ctx, bodies, width, height) {
   const sun = bodies.find(body => body.solar);
   if (!sun) return;
   const { center, radius, light } = sun;
-  const dx = width * .46 - center.x, dy = height * .64 - center.y;
+  const dx = width * .44 - center.x, dy = height * .64 - center.y;
   const distance = Math.hypot(dx, dy);
   const strength = smoothSkyFade(light.opacity, .48, .96) * (1 - .8 * light.haze) *
     smoothSkyFade(distance, radius * 1.8, radius * 5);
@@ -872,10 +886,13 @@ function drawLunarDisc(ctx, sky, radius, { rgb, glow }) {
   }
 }
 
-function drawSkyBodies(ctx, sky, bodies) {
+function drawSkyBodies(ctx, sky, bodies, height) {
   const { rotation, illumination } = sky;
+  const horizonY = Number.isFinite(height) ? height - 21 : Infinity;
+  let anyNearHorizon = false;
   for (const { center, solar, radius, light } of bodies) {
     if (!light.opacity) continue;
+    if (center.y + radius * 1.15 > horizonY) anyNearHorizon = true;
     ctx.save();
     ctx.translate(center.x, center.y);
     ctx.globalAlpha = light.opacity;
@@ -885,6 +902,27 @@ function drawSkyBodies(ctx, sky, bodies) {
       drawLunarDisc(ctx, sky, radius, light);
     }
     ctx.restore();
+  }
+  // Softly fade the lower limb below the horizon when a body is rising or setting,
+  // leaving upper atmospheric glow and the horizon track intact.
+  if (anyNearHorizon && typeof ctx.createLinearGradient === 'function' && typeof ctx.fillRect === 'function') {
+    for (const { center, radius, light } of bodies) {
+      if (!light.opacity || center.y + radius * 1.15 <= horizonY) continue;
+      ctx.save();
+      const maskTop = horizonY + 1;
+      const maskBottom = horizonY + radius * 1.35;
+      const extent = radius * 6.2;
+      const veil = ctx.createLinearGradient(0, maskTop, 0, maskBottom);
+      veil.addColorStop(0, 'rgba(0,0,0,0)');
+      veil.addColorStop(.38, 'rgba(0,0,0,.64)');
+      veil.addColorStop(.78, 'rgba(0,0,0,.88)');
+      veil.addColorStop(1, 'rgba(0,0,0,.95)');
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = veil;
+      ctx.fillRect(center.x - extent, maskTop, extent * 2, extent);
+      ctx.restore();
+    }
   }
 }
 
@@ -1072,7 +1110,7 @@ function updateSky(current, location, forecast) {
     }
     drawSkyTracks(ctx, bodies, width, height);
     drawLensFlare(ctx, bodies, width, height);
-    drawSkyBodies(ctx, astronomy, bodies);
+    drawSkyBodies(ctx, astronomy, bodies, height);
   }
 
   function paint(time) {
