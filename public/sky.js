@@ -114,7 +114,7 @@ const passageCache = new Map();
 
 // Adapt a passage's horizontal span to the local latitude's own annual solar/lunar
 // duration range. Maps the city's shortest-to-longest arcs smoothly into [0.70, 1.00]
-// of the Hero track lane [0.20, 0.92] (~50%–72% of Hero width), keeping every city
+// of the Hero track lane [0.12, 0.92] (~56%–80% of Hero width), keeping every city
 // visually balanced while clearly distinguishing winter vs. summer and Sun vs. Moon.
 function skyPassageSpanScale(spanMs, latitude = 0) {
   if (!Number.isFinite(spanMs) || spanMs <= 0) return .86;
@@ -211,7 +211,7 @@ function skyElevation(altitude) {
   return Math.sin(Math.max(0, Math.min(Math.PI / 2, altitude)));
 }
 
-const trackX = position => .20 + .72 * position;
+const trackX = position => .12 + .80 * position;
 
 function skyPoint(body, width, height, top) {
   const altitude = skyElevation(body.altitude);
@@ -484,7 +484,7 @@ function drawLensFlare(ctx, bodies, width, height) {
   const sun = bodies.find(body => body.solar);
   if (!sun) return;
   const { center, radius, light } = sun;
-  const dx = width * .5 - center.x, dy = height * .57 - center.y;
+  const dx = width * .46 - center.x, dy = height * .64 - center.y;
   const distance = Math.hypot(dx, dy);
   const strength = smoothSkyFade(light.opacity, .48, .96) * (1 - .8 * light.haze) *
     smoothSkyFade(distance, radius * 1.8, radius * 5);
