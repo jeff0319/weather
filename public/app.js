@@ -94,8 +94,12 @@ function renderRecentPlaces() {
   box.append(wrap);
 }
 
-const num = (v, digits = 0) => Number.isFinite(v) ? v.toFixed(digits) : '—';
-const fmt = (v, digits = 0, unit = '') => Number.isFinite(v) ? v.toFixed(digits) + unit : '—';
+const num = (v, digits = 0) => {
+  if (!Number.isFinite(v)) return '—';
+  const text = v.toFixed(digits);
+  return Number(text) === 0 ? (0).toFixed(digits) : text;
+};
+const fmt = (v, digits = 0, unit = '') => Number.isFinite(v) ? num(v, digits) + unit : '—';
 
 const weather = code =>
   !Number.isFinite(code) ? ['—', '暂无数据'] :

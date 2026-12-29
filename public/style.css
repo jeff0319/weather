@@ -3046,6 +3046,12 @@ main footer #updated:empty {
   :is(.metric-picker, .forecast-picker) > summary::after {
     transition: transform .2s;
   }
+  .forecast-switch input[role=switch] {
+    transition: background-color .18s ease;
+  }
+  .forecast-switch input[role=switch]::before {
+    transition: transform .18s ease;
+  }
   @keyframes weather-pop {
     from {
       opacity: 0;

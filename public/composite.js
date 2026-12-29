@@ -1189,7 +1189,9 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
           const value = series[i];
           const color = temperatureColor(value);
           if (value < lo || value > hi) continue;
-          s += `<text data-thermal-label="${offset}" data-series="${feels ? 'feels' : 'temperature'}" data-day="${h.time[i].slice(0,10)}" paint-order="stroke" stroke="#142c44" stroke-opacity=".84" stroke-linejoin="round" x="${tx(i)}" y="${ty(value)+offset}" text-anchor="middle" fill="${color}" font-weight="500" fill-opacity="${feels ? .76 : 1}" font-size="${(feels ? 11 : 12) - (step*24<70 ? 1 : 0)}">${value.toFixed(1)}°</text>`;
+          const rawLabel = value.toFixed(1);
+          const label = Number(rawLabel) === 0 ? '0.0' : rawLabel;
+          s += `<text data-thermal-label="${offset}" data-series="${feels ? 'feels' : 'temperature'}" data-day="${h.time[i].slice(0,10)}" paint-order="stroke" stroke="#142c44" stroke-opacity=".84" stroke-linejoin="round" x="${tx(i)}" y="${ty(value)+offset}" text-anchor="middle" fill="${color}" font-weight="500" fill-opacity="${feels ? .76 : 1}" font-size="${(feels ? 11 : 12) - (step*24<70 ? 1 : 0)}">${label}°</text>`;
         }
       }
     }
@@ -1268,8 +1270,12 @@ function hourMetrics(h) {
     pressure_msl: ['气压', ' hPa', 0],
     uv_index: ['紫外线', '', 1],
   };
-  const format = (value, key) => Number.isFinite(value) ?
-    value.toFixed(metrics[key][2]) + (isWindMetric(key) ? ' ' + windUnit : metrics[key][1]) : '—';
+  const format = (value, key) => {
+    if (!Number.isFinite(value)) return '—';
+    const digits = metrics[key][2];
+    const text = value.toFixed(digits);
+    return (Number(text) === 0 ? (0).toFixed(digits) : text) + (isWindMetric(key) ? ' ' + windUnit : metrics[key][1]);
+  };
   const valueAt = (i, key) => key === 'rain' ? compositeRain(h,i) :
     isWindMetric(key) && Number.isFinite(h[key]?.[i]) ?
       h[key][i] * windFactor() : h[key]?.[i];
@@ -2042,6 +2048,7 @@ function renderComposite(forecast,location=forecast,view=null){
     touchInstructions = comparison.series ? '点来源名单独查看 · 再点恢复 · 双指缩放' : '轻点查看小时天气 · 双指缩放';
     if (!detailsOpen) touchHint.textContent = touchInstructions;
     if (detailsOpen && selectedHour!==null) {
+      cardAnchorTop = null;
       hourCard.dataset.hour='';
       showHour(selectedHour);
     }

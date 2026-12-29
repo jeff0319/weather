@@ -180,7 +180,8 @@ function comparisonNumber(v,key) {
   if (!Number.isFinite(v)) return '—';
   if (isWindMetric(key)) v *= windFactor();
   if (key==='precipitation' && v>0 && v<.05) return '<0.1';
-  return v.toFixed(1);
+  const text = v.toFixed(1);
+  return Number(text) === 0 ? '0.0' : text;
 }
 
 function comparisonPrecipText(v) {

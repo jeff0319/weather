@@ -43,7 +43,8 @@ function modelNumber(value, metric) {
   if (!Number.isFinite(value)) return '—';
   if (metric === 'wind_gusts_10m_max') value *= windFactor();
   if (metric === 'precipitation_sum' && value > 0 && value < .05) return '<0.1';
-  return value.toFixed(1);
+  const text = value.toFixed(1);
+  return Number(text) === 0 ? '0.0' : text;
 }
 
 function modelSpread(rows, index, metric) {
