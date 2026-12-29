@@ -137,28 +137,41 @@ function status(message, error = false, target = 'status') {
 }
 
 async function api(url, { signal, timeout = 25000 } = {}) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let timedOut = false;
+  const onAbort = () => controller?.abort();
+  if (signal) {
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
+  const timer = controller && timeout > 0 && !signal?.aborted
+    ? setTimeout(() => { timedOut = true; controller.abort(); }, timeout)
+    : null;
   let response;
-  const timeoutSignal = AbortSignal.timeout(timeout);
-  const fetchSignal = signal
-    ? (typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, timeoutSignal]) : signal)
-    : timeoutSignal;
   try {
-    response = await fetch(url, { signal: fetchSignal });
-  } catch (e) {
-    if (signal?.aborted) throw e;
-    if (e?.name === 'TimeoutError' || e?.name === 'AbortError') {
-      throw Error('网络连接超时，请检查网络后重试');
+    try {
+      response = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      if (timedOut || e?.name === 'TimeoutError' || e?.name === 'AbortError') {
+        throw Error('网络连接超时，请检查网络后重试');
+      }
+      throw Error('网络连接失败，请稍后重试');
     }
-    throw Error('网络连接失败，请稍后重试');
+    let body = null;
+    try {
+      body = await response.json();
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      if (timedOut) throw Error('网络连接超时，请检查网络后重试');
+      throw Error(response.ok ? '服务响应格式异常，请稍后重试' : '天气服务暂时不可用，请稍后重试');
+    }
+    if (!response.ok) throw Error(body?.error || '请求失败');
+    return body;
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
   }
-  let body = null;
-  try {
-    body = await response.json();
-  } catch {
-    throw Error(response.ok ? '服务响应格式异常，请稍后重试' : '天气服务暂时不可用，请稍后重试');
-  }
-  if (!response.ok) throw Error(body?.error || '请求失败');
-  return body;
 }
 
 function mergeAir(weatherData, air) {
@@ -417,6 +430,7 @@ document.addEventListener('scroll', e => {
 $('locate').onclick = () => {
   const button = $('locate');
   const locateStatus = (message, error) => status(message, error, 'locate-status');
+  if (window.isSecureContext === false) return locateStatus('需 HTTPS 才能定位', true);
   if (!navigator.geolocation) return locateStatus('无法定位', true);
   locateStatus('定位中…');
   button.disabled = true;
@@ -424,9 +438,12 @@ $('locate').onclick = () => {
     button.disabled = false;
     locateStatus('');
     load({ name: '我的位置', autoLocated: true, latitude: p.coords.latitude, longitude: p.coords.longitude });
-  }, () => {
+  }, err => {
     button.disabled = false;
-    locateStatus('定位失败', true);
+    const message = err?.code === 1 ? '未授予位置权限'
+      : err?.code === 3 ? '定位超时，请重试'
+      : '无法获取位置';
+    locateStatus(message, true);
   }, { timeout: 12000, maximumAge: 300000 });
 };
 
