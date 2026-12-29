@@ -100,5 +100,25 @@ function startGlobal() {
   await last.pending;
   results.items[0].onclick();
   assert.equal(selected, berlin);
-  console.log('Berlin global search, dismissal and selection passed');
+
+  // Locating supersedes the open search, even if a result arrives after the GPS fix.
+  let located;
+  elements.locate = {};
+  context.window = {isSecureContext:true};
+  context.navigator = {geolocation:{getCurrentPosition(ok) { located = ok; }}};
+  vm.runInContext(source.slice(source.indexOf("$('locate').onclick"), source.indexOf('const sunRays')), context);
+  elements.search.hidden = false;
+  elements['city-input'].value = 'berlin';
+  const lateSearch = startGlobal();
+  elements.locate.onclick();
+  assert.equal(elements.search.hidden, true);
+  assert.equal(elements['city-input'].value, 'berlin');
+  assert.equal(globalButton.disabled, false);
+  located({coords:{latitude:39, longitude:98}});
+  lateSearch.resolve({results:[berlin]});
+  await lateSearch.pending;
+  assert.equal(selected.autoLocated, true);
+  assert.equal(results.items.length, 0);
+  assert.equal(elements.search.hidden, true);
+  console.log('Global search, dismissal, selection and geolocation passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

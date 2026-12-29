@@ -436,6 +436,7 @@ document.addEventListener('scroll', e => {
 }, { capture: true, passive: true });
 
 $('locate').onclick = () => {
+  closeLocationSearch();
   const button = $('locate');
   const locateStatus = (message, error) => status(message, error, 'locate-status');
   if (window.isSecureContext === false) return locateStatus('需 HTTPS 才能定位', true);
