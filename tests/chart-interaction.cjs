@@ -23,6 +23,25 @@ assert.match(glass,/-webkit-backdrop-filter: blur\(10px\)/);
 assert.match(glass,/(?<!-)backdrop-filter: blur\(10px\)/);
 console.log('Current hour card header, precipitation grid and stable touch target passed');
 
+// Unlock the card only when scrubbing changes the visibility of the comparison table.
+const table = vm.createContext({
+  comparison:{series:{first:90}}, hRefs:{comparison:{hidden:true}},
+  hourCard:{classList:{toggle(){}}}, cardAnchorTop:-68,
+});
+vm.runInContext('function move(i) {' + section(composite,
+  '    const inCompare = Boolean(comparison.series);', '    if (showCompareTable)') + '}',table);
+table.move(89);
+assert.equal(table.cardAnchorTop,-68);
+table.move(90);
+assert.equal(table.cardAnchorTop,null);
+assert.equal(table.hRefs.comparison.hidden,false);
+table.cardAnchorTop=-245;
+table.move(91);
+assert.equal(table.cardAnchorTop,-245);
+table.move(89);
+assert.equal(table.cardAnchorTop,null);
+assert.equal(table.hRefs.comparison.hidden,true);
+
 // Current composite hour inspection, not the retired app.js popup.
 const frames=new Map(), shown=[];
 let nextFrame=0;

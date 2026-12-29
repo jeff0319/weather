@@ -2571,7 +2571,10 @@ function renderComposite(forecast,location=forecast,view=null){
     hRefs.date.textContent = `${dayLabel} ${time.slice(5, 10).replace('-', '/')}`;
 
     const inCompare = Boolean(comparison.series);
+    const wasShowingTable = !hRefs.comparison.hidden;
     const showCompareTable = inCompare && i >= comparison.series.first;
+    // Crossing the forecast boundary changes the card height while scrubbing.
+    if (wasShowingTable !== showCompareTable) cardAnchorTop = null;
     hourCard.classList.toggle('is-compare', inCompare);
     hRefs.comparison.hidden = !showCompareTable;
     if (showCompareTable) hRefs.comparison.innerHTML = comparisonDetail(comparison.series,i);

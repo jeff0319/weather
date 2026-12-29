@@ -330,7 +330,7 @@ async function load(next = place, background = false, keepView = false) {
 
 $('search').addEventListener('submit', e => {
   e.preventDefault();
-  searchCities();
+  return searchCities(e.submitter?.value === 'global');
 });
 
 function searchStatus(message, error = false) {
@@ -338,14 +338,20 @@ function searchStatus(message, error = false) {
   $('status').dataset.search = 'true';
 }
 
+function setSearchPending(scope) {
+  for (const button of $('search').querySelectorAll('button')) {
+    button.disabled = button.value === scope;
+  }
+}
+
 async function searchCities(globalOnly = false) {
   const q = $('city-input').value.trim();
   if (q.length < 2) return;
   const id = ++searchId;
-  const button = $('search').querySelector('button');
-  button.disabled = true;
-  searchStatus('正在搜索城市…');
-  $('results').replaceChildren();
+  const results = $('results');
+  setSearchPending(globalOnly ? 'global' : 'auto');
+  searchStatus(globalOnly ? '正在搜索全球地点…' : '正在搜索城市…');
+  results.replaceChildren();
   try {
     const result = await api(`/api/search?name=${encodeURIComponent(q)}${globalOnly ? '&scope=global' : ''}`);
     if (id !== searchId) return;
@@ -364,31 +370,28 @@ async function searchCities(globalOnly = false) {
         closeLocationSearch();
         load(item);
       };
-      $('results').append(b);
+      results.append(b);
     }
-    if (result.results[0].source === 'amap') {
-      const more = document.createElement('button');
-      more.type = 'button';
-      more.className = 'global-search';
-      more.textContent = '搜索全球地点';
-      more.onclick = () => searchCities(true);
-      $('results').append(more);
-    }
+    results.scrollTop = 0;
   } catch (e) {
     if (id === searchId) searchStatus(e.message || '城市搜索失败', true);
   } finally {
-    if (id === searchId) button.disabled = false;
+    if (id === searchId) setSearchPending();
   }
+}
+
+function clearLocationResults() {
+  searchId++;
+  setSearchPending();
+  if ($('status').dataset.search) status('');
+  $('results').replaceChildren();
 }
 
 function closeLocationSearch() {
   if ($('search').hidden) return;
-  searchId++;
-  $('search').querySelector('button').disabled = false;
-  if ($('status').dataset.search) status('');
+  clearLocationResults();
   $('search').hidden = true;
   $('toggle-search').setAttribute('aria-expanded', 'false');
-  $('results').replaceChildren();
 }
 
 $('toggle-search').onclick = () => {
@@ -400,6 +403,7 @@ $('toggle-search').onclick = () => {
 };
 
 $('city-input').addEventListener('input', () => {
+  clearLocationResults();
   if (!$('city-input').value.trim()) renderRecentPlaces();
 });
 

@@ -4,20 +4,23 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync('public/app.js', 'utf8');
 const toolbar = {};
-const submit = {};
+const submit = {value: 'auto'}, globalButton = {value: 'global'};
+let onSubmit, onInput;
 const results = {
   items: [],
   append(item) { this.items.push(item); },
   replaceChildren() { this.items = []; },
 };
 const elements = {
-  search: { hidden: false, querySelector: () => submit, addEventListener() {} },
-  'city-input': { value: 'berlin', addEventListener() {} },
+  search: { hidden: false, querySelectorAll: () => [submit, globalButton],
+    addEventListener(type, fn) { if (type === 'submit') onSubmit = fn; } },
+  'city-input': { value: 'berlin', addEventListener(type, fn) { if (type === 'input') onInput = fn; } },
   'toggle-search': { setAttribute() {} },
   status: { dataset: {} },
   results,
 };
-let click, message, resolveGlobal, selected;
+let click, message, resolveGlobal, selected, resolveLocal;
+const requests = [];
 const document = {
   querySelector: selector => selector === '.toolbar' ? toolbar : null,
   createElement: () => ({ closest: () => null }),
@@ -25,10 +28,11 @@ const document = {
 };
 const context = vm.createContext({
   document, $: id => elements[id], searchId: 0,
-  status(text) { message = text; },
+  status(text) { message = text; delete elements.status.dataset.search; },
   load(item) { selected = item; },
   api(url) {
-    if (url === '/api/search?name=berlin') return { results: [{ name: '柏林村', source: 'amap' }] };
+    requests.push(url);
+    if (url === '/api/search?name=berlin') return new Promise(resolve => { resolveLocal = resolve; });
     assert.equal(url, '/api/search?name=berlin&scope=global');
     return new Promise(resolve => { resolveGlobal = resolve; });
   },
@@ -36,33 +40,64 @@ const context = vm.createContext({
 vm.runInContext(source.slice(source.indexOf("$('search').addEventListener('submit'"),
   source.indexOf("$('search').addEventListener('keydown'")), context);
 
-async function startGlobal() {
-  await context.searchCities();
-  const more = results.items.at(-1);
-  assert.equal(more.textContent, '搜索全球地点');
-  const pending = more.onclick();
+function search(submitter) {
+  return onSubmit({submitter, preventDefault() {}});
+}
+
+function startGlobal() {
+  const pending = search(globalButton);
   assert.equal(results.items.length, 0);
-  // The button has been detached, but its event still bubbles along the original path.
-  click({target: more, composedPath: () => [more, results, toolbar, document]});
+  click({target: globalButton, composedPath: () => [globalButton, elements.search, toolbar, document]});
   assert.equal(elements.search.hidden, false, 'global search must stay open');
+  assert.equal(globalButton.disabled, true);
+  assert.equal(submit.disabled, false);
   return { pending, resolve: resolveGlobal };
 }
 
 (async () => {
   const berlin = {name: '柏林', country: '德国', source: 'open-meteo'};
-  const first = await startGlobal();
+  const first = startGlobal();
+  assert.deepEqual(requests, ['/api/search?name=berlin&scope=global']);
   click({target: {}, composedPath: () => [document]});
   assert.equal(elements.search.hidden, true);
-  assert.notEqual(message, '正在搜索城市…');
+  assert.equal(message, '');
+  assert.equal(globalButton.disabled, false);
   elements.search.hidden = false;
-  const second = await startGlobal();
+  const domestic = search();
+  assert.equal(requests.at(-1), '/api/search?name=berlin');
+  const villages = Array.from({length:8}, (_,i)=>({name:'柏林村'+i, source:'amap'}));
+  resolveLocal({results:villages});
+  await domestic;
+  assert.equal(results.items.length,8);
+  results.scrollTop = 120;
+  const second = startGlobal();
   first.resolve({results: []});
   await first.pending;
-  assert.equal(submit.disabled, true);
-  second.resolve({results: [berlin]});
+  assert.equal(globalButton.disabled, true);
+  second.resolve({results: Array(8).fill(berlin)});
   await second.pending;
+  assert.equal(results.scrollTop, 0);
+  assert.equal(globalButton.disabled, false);
   assert.equal(message, '请选择城市');
   assert.equal(results.items[0].textContent, '柏林 · 德国');
+  const stale = search(submit);
+  const latest = startGlobal();
+  latest.resolve({results: [berlin]});
+  await latest.pending;
+  resolveLocal({results:villages});
+  await stale;
+  assert.equal(results.items[0].textContent, '柏林 · 德国');
+  const edited = startGlobal();
+  elements['city-input'].value = 'berlina';
+  onInput();
+  edited.resolve({results:[berlin]});
+  await edited.pending;
+  assert.equal(results.items.length, 0);
+  assert.equal(globalButton.disabled, false);
+  elements['city-input'].value = 'berlin';
+  const last = startGlobal();
+  last.resolve({results: [berlin]});
+  await last.pending;
   results.items[0].onclick();
   assert.equal(selected, berlin);
   console.log('Berlin global search, dismissal and selection passed');
