@@ -289,7 +289,7 @@ function hourlyCelestialRadii({ sun, moon }, canvasSize = 40) {
   return { solar: scale * solarAngular, lunar: scale * lunarAngular };
 }
 
-function skyLayout(astronomy, width, height, clarity = 1, visibility = 24000, sunlight = clarity) {
+function skyLayout(astronomy, width, height, clarity = 1, visibility = 24000, sunlight = clarity, top = 28) {
   const radii = skyRadii(astronomy, width);
   const bodies = [];
   for (const key of ['solar', 'lunar']) {
@@ -298,7 +298,6 @@ function skyLayout(astronomy, width, height, clarity = 1, visibility = 24000, su
     const solar = key === 'solar';
     const radius = skyDiscRadius(radii[key], (solar ? astronomy.sun : astronomy.moon).altitude);
     // A common top and horizon preserve relative heights at every season.
-    const top = 28;
     const center = skyPoint(passage.samples[passage.index], width, height, top);
     const light = skyLight(astronomy, solar, solar ? sunlight : clarity, visibility);
     bodies.push({ solar, passage, top, center, radius, light });
@@ -314,7 +313,7 @@ function skyCanvasMargins({left, right}, viewportWidth) {
   return {side, bottom:margin};
 }
 
-function drawSkyTrack(ctx, passage, width, height, top, day) {
+function drawSkyTrack(ctx, passage, width, height, top, day, lightSky = false) {
   const { samples, index } = passage;
   if (samples.length < 2) return;
   const points = samples.map(sample => skyPoint(sample, width, height, top));
@@ -322,7 +321,7 @@ function drawSkyTrack(ctx, passage, width, height, top, day) {
   if (!Number.isFinite(x0) || !Number.isFinite(x1) || Math.abs(x1 - x0) < .5) return;
   const center = points[index];
   ctx.save();
-  const color = day ? '#ffdf91' : '#d2ecff';
+  const color = lightSky ? (day ? '#ad571c' : '#39577d') : (day ? '#ffdf91' : '#d2ecff');
   const fade = ctx.createLinearGradient(x0, 0, x1, 0);
   fade.addColorStop(0, color + '00');
   fade.addColorStop(.04, color);
@@ -344,9 +343,9 @@ function drawSkyTrack(ctx, passage, width, height, top, day) {
   ctx.restore();
 }
 
-function drawSkyTracks(ctx, bodies, width, height) {
+function drawSkyTracks(ctx, bodies, width, height, lightSky = false) {
   for (const { passage, top, solar } of bodies) {
-    drawSkyTrack(ctx, passage, width, height, top, solar);
+    drawSkyTrack(ctx, passage, width, height, top, solar, lightSky);
   }
   // Only erase the track under a visible disc.
   ctx.save();
@@ -368,7 +367,7 @@ function twilightIntensity(altitude, score, lowCloud, wet) {
 }
 
 // Build the bands of twilight once per minute. High clouds catch the last warm light.
-function twilightSky(dawn, highCloud, progress, heroWidth, skyWidth) {
+function twilightSky(dawn, highCloud, progress, heroWidth, skyWidth, left = (skyWidth - heroWidth) / 2) {
   const layer = document.createElement('canvas');
   layer.width = 800;
   layer.height = 360;
@@ -380,8 +379,8 @@ function twilightSky(dawn, highCloud, progress, heroWidth, skyWidth) {
   [0, .23, .39, .49, .63, 1].forEach((offset, i) => wash.addColorStop(offset, stops[i]));
   sky.fillStyle = wash;
   sky.fillRect(0, 0, 800, 360);
-  // The track is inside the centered hero, while the background is full-width.
-  const sunX = layer.width * (.5 + (trackX(progress) - .5) * heroWidth / skyWidth);
+  // The track may share the hero with the left column of weather readings.
+  const sunX = layer.width * (left + trackX(progress) * heroWidth) / skyWidth;
   sky.translate(sunX, 173);
   sky.scale(Math.min(1, 720 / skyWidth), .34);
   const light = sky.createRadialGradient(0, 0, 0, 0, 0, 340);
@@ -961,6 +960,9 @@ function updateSky(current, location, forecast) {
   const celestialFrame = celestialCanvas.parentElement;
   const celestialContext = celestialCanvas.getContext('2d');
   if (!ctx || !celestialContext) return;
+  let skin = document.documentElement.dataset.skin;
+  const countdown = document.getElementById('solar-countdown');
+  let scenery, frameLeft;
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const particles = Array.from({ length: 260 }, (_, idx) => ({
@@ -985,7 +987,8 @@ function updateSky(current, location, forecast) {
   }
   let frame, minuteTimer, width, height, last = 0, stopped = false, pausedUntil = 0;
   let scrolledPastHero = false;
-  const staticSky = () => motion.matches || (!wet && (!clouds.length || !drift));
+  const staticSky = () => motion.matches ||
+    (!wet && (!clouds.length || !drift) && !(skin === 'sea' && wind > 0));
   const frameInterval = () => {
     if (wet || storm) return scrolledPastHero ? 66 : 33;
     return scrolledPastHero ? 140 : 66;
@@ -1005,7 +1008,9 @@ function updateSky(current, location, forecast) {
   function resizeCelestial() {
     const w = celestialFrame.clientWidth, h = celestialFrame.clientHeight;
     if (!w || !h) return;
-    const {side, bottom} = skyCanvasMargins(celestialFrame.getBoundingClientRect(), document.documentElement.clientWidth);
+    const rect = celestialFrame.getBoundingClientRect();
+    frameLeft = rect.left;
+    const {side, bottom} = skyCanvasMargins(rect, document.documentElement.clientWidth);
     const scale = Math.min(devicePixelRatio, 3);
     if (w !== celestialWidth || h !== celestialHeight || side !== sideMargin || scale !== celestialScale) {
       celestialWidth = w;
@@ -1021,17 +1026,19 @@ function updateSky(current, location, forecast) {
       celestialCanvas.height = Math.round(canvasHeight * scale);
       celestialContext.setTransform(scale, 0, 0, scale, side * scale, 0);
     }
-    if (astronomy) drawSunAndMoon(astronomy);
+    if (astronomy && palette) drawSunAndMoon(astronomy);
   }
 
   function drawCelestialSky(tSec) {
     const now = new Date();
     const minute = Math.floor(now.getTime() / 60000);
-    if (minute !== astronomyMinute) {
-      astronomyMinute = minute;
-      astronomy = skyBodies(now, latitude, longitude);
-      celestialCanvas.astronomy = astronomy;
-      celestialCanvas.dispatchEvent(new Event('skychange'));
+    if (minute !== astronomyMinute || !palette) {
+      if (minute !== astronomyMinute) {
+        astronomyMinute = minute;
+        astronomy = skyBodies(now, latitude, longitude);
+        celestialCanvas.astronomy = astronomy;
+        celestialCanvas.dispatchEvent(new Event('skychange'));
+      }
       const { sun, noon } = astronomy;
       const sunAltitude = degrees(sun.altitude);
       const nearest = twilightEvents.reduce((best, event) =>
@@ -1052,6 +1059,9 @@ function updateSky(current, location, forecast) {
         (1 - .85 * haze) * (.25 + .75 * smoothSkyFade(sunAltitude, -8, -1));
       const moonlight = clarity * astronomy.illumination.fraction * Math.max(0, Math.sin(astronomy.moon.altitude));
       palette = skyPalette(weather, sunAltitude, moonlight, dawn, twilight);
+      if (skin) palette = skinPalette(skin, palette, weather, sunAltitude);
+      countdown.textContent = skin === 'obsidian' ? nextSolarLabel(twilightEvents, now) : '';
+      document.body.classList.toggle('light-sky', (skin === 'jade' || skin === 'sea') && palette.daylight > .35);
       document.body.dataset.sky = sunAltitude < -3 ? 'night' : mode;
       document.body.style.setProperty('--sky-day', palette.daylight);
       document.body.style.setProperty('--sky-opacity', 1 - palette.daylight * (snow ? .33 : .15));
@@ -1066,7 +1076,7 @@ function updateSky(current, location, forecast) {
     }
     if (twilightLayer) {
       ctx.save();
-      ctx.globalAlpha = Math.pow(twilight, .8);
+      ctx.globalAlpha = Math.pow(twilight, .8) * (skin === 'obsidian' ? .28 : 1);
       const extent = (celestialHeight - 21) * twilightLayer.height / 173;
       ctx.drawImage(twilightLayer, 0, 0, width, extent);
       ctx.restore();
@@ -1113,21 +1123,30 @@ function updateSky(current, location, forecast) {
     const ctx = celestialContext, width = celestialWidth, height = celestialHeight;
     if (!width || !height) return;
     ctx.clearRect(-sideMargin, 0, celestialCanvas.width / celestialScale, celestialCanvas.height / celestialScale);
-    const bodies = skyLayout(astronomy, width, height, clarity, visibility, sunlight);
+    const top = skin ? Math.max(height - 122, height - 21 - width * .66) : 28;
+    const bodies = skyLayout(astronomy, width, height, clarity, visibility, sunlight, top);
+    // Landscape skins reserve the left of the hero for local weather. Translate
+    // the projected light into viewport coordinates for the full-width sky.
+    const skyWidth = canvas.clientWidth;
+    const offset = skin ? frameLeft : (skyWidth - width) / 2;
     const sun = bodies.find(body => body.solar);
+    const reflection = sun?.light.opacity ? sun.center.x + offset : null;
+    scenery = skin ? skinLandscape(skin, weather, palette, skyWidth, reflection) : null;
     rays = weather.clearing && sun && sunlight > .14 && cover > .06
-      ? clearingRays(canvas.clientWidth, height, sun.center.x + (canvas.clientWidth - width) / 2,
+      ? clearingRays(skyWidth, height, sun.center.x + offset,
           sun.center.y, sunlight * (1 - haze)) : null;
     twilightLayer = twilight > .015 && canvas.clientWidth
-      ? twilightSky(dawn, high, sunProgress, width, canvas.clientWidth) : null;
-    canvas.style.background = skyBackground(palette, bodies, width, height);
+      ? twilightSky(dawn, high, sunProgress, width, skyWidth, offset) : null;
+    const lights = skin ? bodies.map(({center, light, solar}) =>
+      ({center:{x:center.x + offset, y:center.y}, light, solar})) : bodies;
+    canvas.style.background = skyBackground(palette, lights, skin ? skyWidth : width, height);
     if (!lunarMap && !waitingForMap && bodies.some(body => !body.solar && body.light.opacity)) {
       waitingForMap = true;
       loadLunarMap().then(map => {
         if (map && !stopped) resizeCelestial();
       });
     }
-    drawSkyTracks(ctx, bodies, width, height);
+    drawSkyTracks(ctx, bodies, width, height, document.body.classList.contains('light-sky'));
     drawLensFlare(ctx, bodies, width, height);
     drawSkyBodies(ctx, astronomy, bodies, height);
   }
@@ -1138,6 +1157,10 @@ function updateSky(current, location, forecast) {
     drawCelestialSky(t);
     for (const bank of clouds) bank.draw(ctx, width, height, t, drift * Math.min(7, .6 + .55 * wind));
     if (rays) ctx.drawImage(rays, 0, 0, width, celestialHeight);
+    if (scenery) ctx.drawImage(scenery, 0, celestialHeight - 191, width, 260);
+    if (skin === 'sea' && scenery && wind > 0 && !scrolledPastHero) {
+      drawSeaRipples(ctx, width, celestialHeight - 21, t, wind, drift, palette.daylight);
+    }
     if (storm && !motion.matches) {
       // Brief, localized illumination inside the cloud deck.
       const phase = t % 12;
@@ -1240,6 +1263,13 @@ function updateSky(current, location, forecast) {
     if (staticSky()) paint(1000);
   });
   heroObserver.observe(celestialFrame);
+  canvas.refreshSkin = () => {
+    skin = document.documentElement.dataset.skin;
+    palette = null;
+    resizeCelestial();
+    if (!staticSky()) paint(performance.now());
+    updatePlayback();
+  };
   window.addEventListener('resize', resizeSky);
   window.addEventListener('scroll', updateScrollThrottle, { passive: true });
   document.addEventListener('visibilitychange', updatePlayback);

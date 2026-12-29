@@ -7,10 +7,12 @@
   <title>晴间 · Weather Canvas</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230c1828'/%3E%3Ccircle cx='12.5' cy='12.5' r='5' fill='%23ffd36b'/%3E%3Cpath d='M11 23.5h11.5a4 4 0 0 0 .5-7.97 5.5 5.5 0 0 0-10.72-1.26A3.75 3.75 0 0 0 11 23.5z' fill='%23eaf5ff'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css?v=192">
-  <script defer src="/composite.js?v=178"></script>
+  <link rel="stylesheet" href="/skins.css?v=1">
+  <script defer src="/composite.js?v=179"></script>
   <script defer src="/vendor/astronomy-2.1.19.min.js"></script>
   <script defer src="/atmosphere.js?v=9"></script>
-  <script defer src="/sky.js?v=52"></script>
+  <script defer src="/skins.js?v=1"></script>
+  <script defer src="/sky.js?v=53"></script>
   <script defer src="/insights.js?v=2"></script>
   <script defer src="/models.js?v=7"></script>
   <script defer src="/forecast.js?v=10"></script>
@@ -44,6 +46,7 @@
       <div class="city-title"><h1 id="city"></h1><span id="today-range" hidden><span id="today-icon" aria-hidden="true"></span><small id="today-condition">今日</small><strong id="today-range-value"></strong></span></div>
       <div class="hero-location"><p id="address-detail"></p><p id="region"></p><p id="coordinates" hidden></p></div>
       <div class="celestial-frame" aria-hidden="true"><canvas id="celestial-sky"></canvas></div>
+      <span id="solar-countdown"></span>
       <div class="hero-current-grid">
         <div>
           <div class="current-reading-meta"><span>当前天气</span><time id="local-time"></time></div>
@@ -63,9 +66,26 @@
 </main>
 <nav class="floating-weather-actions" aria-label="天气快捷操作">
   <button id="back-today" type="button" hidden><span id="now-direction" aria-hidden="true"></span><span>今天</span></button>
+  <button id="choose-skin" type="button" aria-label="切换皮肤" title="切换皮肤" aria-haspopup="dialog" aria-controls="skin-picker">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 3a9 9 0 1 0 0 18c1.6 0 2.2-1.5 1.4-2.6-1.1-1.6-.2-3.4 1.7-3.4H17c2.6 0 4-1.8 4-4 0-4-4.1-8-9-8Z"/>
+      <g fill="currentColor" stroke="none"><circle cx="7" cy="12" r="1.4"/><circle cx="10" cy="8" r="1.4"/><circle cx="15" cy="8.5" r="1.4"/></g>
+    </svg>
+  </button>
   <button id="refresh" type="button" aria-label="刷新天气" title="刷新天气">
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M20 12a8 8 0 1 0-2 5.3"/></svg>
   </button>
 </nav>
+<dialog id="skin-picker" aria-labelledby="skin-title">
+  <form method="dialog">
+    <h2 id="skin-title">选择皮肤</h2>
+    <button value="close" aria-label="关闭">×</button>
+    <button value="native">原生天空 <small>默认</small></button>
+    <button value="jade">青山入画</button>
+    <button value="iris">暮色星河</button>
+    <button value="sea">海风日记</button>
+    <button value="obsidian">极简黑曜</button>
+  </form>
+</dialog>
 </body>
 </html>

@@ -920,7 +920,7 @@ function compositeSvg(h,width,mini=false,nowTime=null,startHour=0,visibleHours=h
   const coldest = temperatureStops[0][0];
   const hottest = temperatureStops[temperatureStops.length-1][0];
   const gradientStops = temperatureStops.map(([degrees,color]) =>
-    `<stop offset="${(degrees-coldest)/(hottest-coldest)}" stop-color="${color}"/>`
+    `<stop offset="${(degrees-coldest)/(hottest-coldest)}" color="${color}" stop-color="${color}"/>`
   ).join('');
   const air = layers.has('temperature') ? hourlyCurve(h.temperature_2m,tx,ty,base) : null;
   const feels = layers.has('feels') ? hourlyCurve(h.apparent_temperature || [],tx,ty) : null;
