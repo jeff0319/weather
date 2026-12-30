@@ -6,22 +6,28 @@
   <meta name="theme-color" content="#0c1828">
   <title>晴间 · Weather Canvas</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230c1828'/%3E%3Ccircle cx='12.5' cy='12.5' r='5' fill='%23ffd36b'/%3E%3Cpath d='M11 23.5h11.5a4 4 0 0 0 .5-7.97 5.5 5.5 0 0 0-10.72-1.26A3.75 3.75 0 0 0 11 23.5z' fill='%23eaf5ff'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/style.css?v=193">
-  <link rel="stylesheet" href="/skins.css?v=3">
+  <link rel="stylesheet" href="/style.css?v=194">
+  <link rel="stylesheet" href="/skins.css?v=4">
   <script defer src="/composite.js?v=179"></script>
   <script defer src="/vendor/astronomy-2.1.19.min.js"></script>
   <script defer src="/atmosphere.js?v=9"></script>
-  <script defer src="/skins.js?v=1"></script>
-  <script defer src="/sky.js?v=53"></script>
+  <script defer src="/skins.js?v=2"></script>
+  <script defer src="/sky.js?v=54"></script>
   <script defer src="/insights.js?v=2"></script>
   <script defer src="/models.js?v=7"></script>
   <script defer src="/forecast.js?v=10"></script>
-  <script defer src="/app.js?v=71"></script>
+  <script defer src="/app.js?v=72"></script>
 </head>
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
 <main>
-  <section class="toolbar" aria-label="选择地点">
+  <section class="toolbar" aria-label="页面工具">
+    <button id="choose-skin" type="button" aria-label="切换皮肤与色系" title="切换皮肤与色系" aria-haspopup="dialog" aria-controls="skin-picker">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3a9 9 0 1 0 0 18c1.6 0 2.2-1.5 1.4-2.6-1.1-1.6-.2-3.4 1.7-3.4H17c2.6 0 4-1.8 4-4 0-4-4.1-8-9-8Z"/>
+        <g fill="currentColor" stroke="none"><circle cx="7" cy="12" r="1.4"/><circle cx="10" cy="8" r="1.4"/><circle cx="15" cy="8.5" r="1.4"/></g>
+      </svg>
+    </button>
     <button id="locate" type="button" aria-label="获取我的位置" title="获取我的位置">
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
         <circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>
@@ -66,26 +72,51 @@
 </main>
 <nav class="floating-weather-actions" aria-label="天气快捷操作">
   <button id="back-today" type="button" hidden><span id="now-direction" aria-hidden="true"></span><span>今天</span></button>
-  <button id="choose-skin" type="button" aria-label="切换皮肤" title="切换皮肤" aria-haspopup="dialog" aria-controls="skin-picker">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
-      <path d="M12 3a9 9 0 1 0 0 18c1.6 0 2.2-1.5 1.4-2.6-1.1-1.6-.2-3.4 1.7-3.4H17c2.6 0 4-1.8 4-4 0-4-4.1-8-9-8Z"/>
-      <g fill="currentColor" stroke="none"><circle cx="7" cy="12" r="1.4"/><circle cx="10" cy="8" r="1.4"/><circle cx="15" cy="8.5" r="1.4"/></g>
-    </svg>
-  </button>
   <button id="refresh" type="button" aria-label="刷新天气" title="刷新天气">
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M20 12a8 8 0 1 0-2 5.3"/></svg>
   </button>
 </nav>
 <dialog id="skin-picker" aria-labelledby="skin-title">
-  <form method="dialog">
-    <h2 id="skin-title">选择皮肤</h2>
-    <button value="close" aria-label="关闭">×</button>
-    <button value="native">原生天空 <small>默认</small></button>
-    <button value="jade">青山入画</button>
-    <button value="iris">暮色星河</button>
-    <button value="sea">海风日记</button>
-    <button value="obsidian">极简黑曜</button>
-  </form>
+  <div class="skin-picker-panel">
+    <div class="skin-picker-head">
+      <h2 id="skin-title">选择皮肤</h2>
+      <button type="button" class="skin-picker-close" value="close" aria-label="关闭">×</button>
+    </div>
+    <div class="skin-list" role="group" aria-label="皮肤与色系">
+      <div class="skin-item" data-skin-item="native">
+        <button type="button" class="skin-choice" data-skin-value="native" aria-pressed="false">原生天空 <small>默认</small></button>
+      </div>
+      <div class="skin-item" data-skin-item="jade" data-active-tone="celadon">
+        <button type="button" class="skin-choice" data-skin-value="jade" aria-pressed="false">青山入画</button>
+        <div class="skin-tones" role="group" aria-label="青山入画色系" hidden>
+          <button type="button" class="tone-choice" data-skin-value="jade" data-tone-value="celadon" aria-pressed="false"><i class="tone-dot" aria-hidden="true"></i>青瓷奶霜</button>
+          <button type="button" class="tone-choice" data-skin-value="jade" data-tone-value="oat" aria-pressed="false"><i class="tone-dot" aria-hidden="true"></i>燕麦奶绿</button>
+          <button type="button" class="tone-choice" data-skin-value="jade" data-tone-value="apricot" aria-pressed="false"><i class="tone-dot" aria-hidden="true"></i>杏仁拿铁</button>
+        </div>
+      </div>
+      <div class="skin-item" data-skin-item="iris" data-active-tone="dusk">
+        <button type="button" class="skin-choice" data-skin-value="iris" aria-pressed="false">暮色星河</button>
+        <div class="skin-tones" role="group" aria-label="暮色星河色系" hidden>
+          <button type="button" class="tone-choice" data-skin-value="iris" data-tone-value="dusk" aria-pressed="false"><i class="tone-dot" aria-hidden="true"></i>暮紫</button>
+          <button type="button" class="tone-choice" data-skin-value="iris" data-tone-value="indigo" aria-pressed="false"><i class="tone-dot" aria-hidden="true"></i>靛夜</button>
+        </div>
+      </div>
+      <div class="skin-item" data-skin-item="sea" data-active-tone="clear">
+        <button type="button" class="skin-choice" data-skin-value="sea" aria-pressed="false">海风日记</button>
+        <div class="skin-tones" role="group" aria-label="海风日记色系" hidden>
+          <button type="button" class="tone-choice" data-skin-value="sea" data-tone-value="clear" aria-pressed="false"><i class="tone-dot" aria-hidden="true"></i>晴海蓝</button>
+          <button type="button" class="tone-choice" data-skin-value="sea" data-tone-value="salt" aria-pressed="false"><i class="tone-dot" aria-hidden="true"></i>海盐奶油</button>
+        </div>
+      </div>
+      <div class="skin-item" data-skin-item="obsidian" data-active-tone="amber">
+        <button type="button" class="skin-choice" data-skin-value="obsidian" aria-pressed="false">极简黑曜</button>
+        <div class="skin-tones" role="group" aria-label="极简黑曜色系" hidden>
+          <button type="button" class="tone-choice" data-skin-value="obsidian" data-tone-value="amber" aria-pressed="false"><i class="tone-dot" aria-hidden="true"></i>琥珀金</button>
+          <button type="button" class="tone-choice" data-skin-value="obsidian" data-tone-value="silver" aria-pressed="false"><i class="tone-dot" aria-hidden="true"></i>月光银</button>
+        </div>
+      </div>
+    </div>
+  </div>
 </dialog>
 </body>
 </html>

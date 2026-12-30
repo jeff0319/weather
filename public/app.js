@@ -456,6 +456,8 @@ $('locate').onclick = () => {
   }, { timeout: 12000, maximumAge: 300000 });
 };
 
+$('choose-skin')?.addEventListener('click', closeLocationSearch);
+
 const sunRays = Array.from({ length: 8 }, (_, k) => {
   const a = k * Math.PI / 4;
   const c = Math.cos(a), s = Math.sin(a);

@@ -961,6 +961,7 @@ function updateSky(current, location, forecast) {
   const celestialContext = celestialCanvas.getContext('2d');
   if (!ctx || !celestialContext) return;
   let skin = document.documentElement.dataset.skin;
+  let tone = document.documentElement.dataset.tone;
   const countdown = document.getElementById('solar-countdown');
   let scenery, frameLeft;
   const themeMeta = document.querySelector('meta[name="theme-color"]');
@@ -1059,7 +1060,7 @@ function updateSky(current, location, forecast) {
         (1 - .85 * haze) * (.25 + .75 * smoothSkyFade(sunAltitude, -8, -1));
       const moonlight = clarity * astronomy.illumination.fraction * Math.max(0, Math.sin(astronomy.moon.altitude));
       palette = skyPalette(weather, sunAltitude, moonlight, dawn, twilight);
-      if (skin) palette = skinPalette(skin, palette, weather, sunAltitude);
+      if (skin) palette = skinPalette(skin, palette, weather, sunAltitude, tone);
       countdown.textContent = skin === 'obsidian' ? nextSolarLabel(twilightEvents, now) : '';
       document.body.classList.toggle('light-sky', (skin === 'jade' || skin === 'sea') && palette.daylight > .35);
       document.body.dataset.sky = sunAltitude < -3 ? 'night' : mode;
@@ -1131,7 +1132,7 @@ function updateSky(current, location, forecast) {
     const offset = skin ? frameLeft : (skyWidth - width) / 2;
     const sun = bodies.find(body => body.solar);
     const reflection = sun?.light.opacity ? sun.center.x + offset : null;
-    scenery = skin ? skinLandscape(skin, weather, palette, skyWidth, reflection) : null;
+    scenery = skin ? skinLandscape(skin, weather, palette, skyWidth, reflection, tone) : null;
     rays = weather.clearing && sun && sunlight > .14 && cover > .06
       ? clearingRays(skyWidth, height, sun.center.x + offset,
           sun.center.y, sunlight * (1 - haze)) : null;
@@ -1265,6 +1266,7 @@ function updateSky(current, location, forecast) {
   heroObserver.observe(celestialFrame);
   canvas.refreshSkin = () => {
     skin = document.documentElement.dataset.skin;
+    tone = document.documentElement.dataset.tone;
     palette = null;
     resizeCelestial();
     if (!staticSky()) paint(performance.now());

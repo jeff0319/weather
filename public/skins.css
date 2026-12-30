@@ -1,7 +1,6 @@
-/* Palette menu is available even before the first forecast has loaded. */
-.floating-weather-actions #choose-skin { width: 36px; padding: 0; border-radius: 50%; }
+/* Skin & tone picker (available even before the first forecast has loaded). */
 #skin-picker {
-  width: min(340px, calc(100vw - 32px));
+  width: min(352px, calc(100vw - 32px));
   padding: 0;
   background: #152236;
   color: #f6faff;
@@ -19,39 +18,81 @@
 }
 #skin-picker::backdrop { background: #08132480; backdrop-filter: blur(5px); }
 [data-skin=obsidian] #skin-picker::backdrop { background: #000000a6; }
-#skin-picker form {
+
+#skin-picker .skin-picker-panel {
   display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 6px;
+  gap: 10px;
   padding: 14px;
 }
+#skin-picker .skin-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 #skin-picker h2 { font-size: 17px; margin: 0 6px; }
-#skin-picker button {
+#skin-picker .skin-picker-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: #e0edff08;
+  color: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+#skin-picker .skin-picker-close:hover { background: #ffffff18; }
+
+#skin-picker .skin-list {
+  display: grid;
+  gap: 7px;
+}
+#skin-picker .skin-item {
+  border-radius: 13px;
+  background: #e0edff08;
+  border: 1px solid transparent;
+  transition: border-color .16s ease, background .16s ease;
+}
+#skin-picker .skin-item:hover { background: #ffffff12; }
+#skin-picker .skin-item.is-active {
+  border-color: #a8e7dc90;
+  background: #befff014;
+}
+[data-skin] #skin-picker .skin-item.is-active {
+  border-color: color-mix(in srgb, var(--accent) 68%, #fff);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+#skin-picker .skin-choice {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
   padding: 8px;
   color: inherit;
   font-size: 14px;
-  background: #e0edff08;
-  border: 1px solid transparent;
+  background: transparent;
+  border: 0;
   text-align: left;
+  cursor: pointer;
 }
-#skin-picker [value=close] { font-size: 22px; padding: 0 10px; line-height: 34px; }
-#skin-picker button[aria-pressed] { grid-column: 1 / -1; }
-#skin-picker button:hover { background: #ffffff15; }
-#skin-picker [aria-pressed=true] { border-color: #a8e7dc90; background: #befff018; }
-#skin-picker [aria-pressed=true]::after { content: '✓'; margin-left: auto; color: #aef6d7; }
-[data-skin] #skin-picker [aria-pressed=true] {
-  border-color: color-mix(in srgb, var(--accent) 68%, #fff);
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
+#skin-picker .skin-choice[aria-pressed=true]::after {
+  content: '✓';
+  margin-left: auto;
+  padding-right: 4px;
+  color: #aef6d7;
 }
-[data-skin] #skin-picker [aria-pressed=true]::after {
+[data-skin] #skin-picker .skin-choice[aria-pressed=true]::after {
   color: color-mix(in srgb, var(--accent) 60%, #fff);
 }
 #skin-picker small { color: #becfdf; font-weight: 400; }
-#skin-picker button[aria-pressed]::before {
+
+#skin-picker .skin-choice::before {
   content: '';
   flex: none;
   width: 60px;
@@ -60,28 +101,129 @@
   box-shadow: inset 0 0 0 1px #fff2;
   background: var(--preview);
 }
-#skin-picker [value=native] { --preview: radial-gradient(circle at 62% 40%, white 8%, #ffd67573 12%, transparent 35%), linear-gradient(#205998,#a2d6f8); }
-#skin-picker [value=jade] { --preview: linear-gradient(140deg,transparent 63%,#48807c 64%),linear-gradient(26deg,#87a496 36%, transparent 37%),radial-gradient(circle at 57% 43%,#ef9153 11%, transparent 12%),linear-gradient(#b0d7d3,#fff2d1); }
-#skin-picker [value=iris] { --preview: linear-gradient(32deg,#151636 32%,transparent 33%),linear-gradient(145deg,transparent 60%,#483c6e 61%),radial-gradient(circle at 56% 42%,#ffe9c5 10%, transparent 11%),linear-gradient(#1e1952,#946cb4,#ffaf7e); }
-#skin-picker [value=sea] { --preview: linear-gradient(0deg,#1585aa,#5cbecb 34%,transparent 35%),radial-gradient(circle at 38% 52%,#fff9ba 12%, transparent 13%),linear-gradient(#74c9fc,#ffe8c5); }
-#skin-picker [value=obsidian] { --preview: radial-gradient(circle at 76% 58%,#ffba66 6%,transparent 8%),radial-gradient(circle at 50% 78%,#161410 37%,#f1b869 38%,black 40%); }
+#skin-picker [data-skin-item=native] {
+  --preview: radial-gradient(circle at 62% 40%, white 8%, #ffd67573 12%, transparent 35%), linear-gradient(#205998,#a2d6f8);
+}
+#skin-picker [data-skin-item=jade] {
+  --preview: linear-gradient(140deg,transparent 63%,#447871 64%),linear-gradient(26deg,#88a69a 36%, transparent 37%),radial-gradient(circle at 57% 43%,#ef9153 11%, transparent 12%),linear-gradient(#c6ded6,#faf5df);
+}
+#skin-picker [data-skin-item=jade][data-active-tone=oat] {
+  --preview: linear-gradient(140deg,transparent 63%,#61796c 64%),linear-gradient(26deg,#93a596 36%, transparent 37%),radial-gradient(circle at 57% 43%,#eb9a5a 11%, transparent 12%),linear-gradient(#d4e0d7,#faf3e0);
+}
+#skin-picker [data-skin-item=jade][data-active-tone=apricot] {
+  --preview: linear-gradient(140deg,transparent 63%,#836c5b 64%),linear-gradient(26deg,#b29d89 36%, transparent 37%),radial-gradient(circle at 57% 43%,#e89457 11%, transparent 12%),linear-gradient(#e4ddd4,#fdf4e3);
+}
+#skin-picker [data-skin-item=iris] {
+  --preview: linear-gradient(32deg,#151636 32%,transparent 33%),linear-gradient(145deg,transparent 60%,#483c6e 61%),radial-gradient(circle at 56% 42%,#ffe9c5 10%, transparent 11%),linear-gradient(#1e1952,#946cb4,#ffaf7e);
+}
+#skin-picker [data-skin-item=iris][data-active-tone=indigo] {
+  --preview: linear-gradient(32deg,#101a34 32%,transparent 33%),linear-gradient(145deg,transparent 60%,#2d3f69 61%),radial-gradient(circle at 56% 42%,#e8f2ff 10%, transparent 11%),linear-gradient(#142248,#4e6ca0,#d9a59c);
+}
+#skin-picker [data-skin-item=sea] {
+  --preview: linear-gradient(0deg,#1585aa,#5cbecb 34%,transparent 35%),radial-gradient(circle at 38% 52%,#fff9ba 12%, transparent 13%),linear-gradient(#74c9fc,#ffe8c5);
+}
+#skin-picker [data-skin-item=sea][data-active-tone=salt] {
+  --preview: linear-gradient(0deg,#3d7188,#8ab4c0 34%,transparent 35%),radial-gradient(circle at 38% 52%,#fff6d2 12%, transparent 13%),linear-gradient(#bcd6e3,#f7f1e5);
+}
+#skin-picker [data-skin-item=obsidian] {
+  --preview: radial-gradient(circle at 76% 58%,#ffba66 6%,transparent 8%),radial-gradient(circle at 50% 78%,#161410 37%,#f1b869 38%,black 40%);
+}
+#skin-picker [data-skin-item=obsidian][data-active-tone=silver] {
+  --preview: radial-gradient(circle at 76% 58%,#dbe4f0 6%,transparent 8%),radial-gradient(circle at 50% 78%,#121417 37%,#c7d3e3 38%,black 40%);
+}
 
+/* Inline sub-tone chips inside the active skin row */
+#skin-picker .skin-tones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 10px 10px 12px;
+}
+#skin-picker .skin-tones[hidden] { display: none; }
+#skin-picker .tone-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid #ffffff26;
+  background: #ffffff0c;
+  color: #edf4fc;
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease;
+}
+#skin-picker .tone-choice:hover { background: #ffffff1c; }
+#skin-picker .tone-choice[aria-pressed=true] {
+  background: #ffffff24;
+  border-color: #ffffffa8;
+  color: #fff;
+  font-weight: 550;
+}
+[data-skin] #skin-picker .tone-choice[aria-pressed=true] {
+  border-color: color-mix(in srgb, var(--accent) 55%, #fff);
+  background: color-mix(in srgb, var(--accent) 30%, #ffffff16);
+}
+#skin-picker .tone-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #00000028, 0 0 0 1px #ffffff38;
+  background: var(--dot, #ccc);
+}
+#skin-picker .tone-choice[data-tone-value=celadon] { --dot: linear-gradient(135deg, #c6ded6, #3e7c71); }
+#skin-picker .tone-choice[data-tone-value=oat] { --dot: linear-gradient(135deg, #f3efe6, #5c7c6d); }
+#skin-picker .tone-choice[data-tone-value=apricot] { --dot: linear-gradient(135deg, #f6efe7, #b4744c); }
+#skin-picker .tone-choice[data-tone-value=dusk] { --dot: linear-gradient(135deg, #946cb4, #bca1ff); }
+#skin-picker .tone-choice[data-tone-value=indigo] { --dot: linear-gradient(135deg, #3c5a99, #8db7ff); }
+#skin-picker .tone-choice[data-tone-value=clear] { --dot: linear-gradient(135deg, #74c9fc, #116f99); }
+#skin-picker .tone-choice[data-tone-value=salt] { --dot: linear-gradient(135deg, #f4f1ea, #386f8a); }
+#skin-picker .tone-choice[data-tone-value=amber] { --dot: linear-gradient(135deg, #ffbd70, #8a5b24); }
+#skin-picker .tone-choice[data-tone-value=silver] { --dot: linear-gradient(135deg, #e2e8f0, #768599); }
+
+/* Skin & tone tokens:
+   --page: viewport base, --paper: main card, --fold: light collapsible bar surface,
+   --ink / --sub: primary / secondary text on light cards, --accent: highlight,
+   --plot: chart background, --detail: dark overlay / compare / picker surface. */
 [data-skin=jade] {
-  --page: #e8eee5; --paper: #fbfcf4; --ink: #143c3c; --sub: #385955;
-  --accent: #276e64; --plot: #e0ece5; --detail: #163936;
+  --page: #eef2ea; --paper: #fcfdf9; --fold: #f2f5ee; --ink: #223935; --sub: #546c67;
+  --accent: #3e7c71; --plot: #e7efe9; --detail: #1d3a36;
+}
+[data-skin=jade][data-tone=oat] {
+  --page: #f3efe6; --paper: #fdfbf6; --fold: #f5f1e7; --ink: #2e3d36; --sub: #647168;
+  --accent: #5c7c6d; --plot: #edece2; --detail: #2b3a33;
+}
+[data-skin=jade][data-tone=apricot] {
+  --page: #f6efe7; --paper: #fffcf7; --fold: #f7f0e6; --ink: #41332b; --sub: #7a685c;
+  --accent: #b4744c; --plot: #f3eadf; --detail: #3d2e26;
 }
 [data-skin=sea] {
-  --page: #deeff7; --paper: #f9fdff; --ink: #0b3654; --sub: #31566c;
-  --accent: #116f99; --plot: #d3ecf7; --detail: #13334f;
+  --page: #e4f1f8; --paper: #fbfdff; --fold: #eef6fa; --ink: #113955; --sub: #3e6076;
+  --accent: #18759e; --plot: #dcedf7; --detail: #153652;
+}
+[data-skin=sea][data-tone=salt] {
+  --page: #edf2f2; --paper: #fcfbf8; --fold: #f2f4f2; --ink: #223b4a; --sub: #566e7b;
+  --accent: #386f8a; --plot: #e6eef1; --detail: #203745;
 }
 [data-skin=iris] {
   --page: #11152c; --paper: #22203e; --ink: #fff9fa; --sub: #e0def5;
   --accent: #bca1ff; --plot: #302950; --detail: #22203e;
 }
+[data-skin=iris][data-tone=indigo] {
+  --page: #0d1629; --paper: #19243d; --ink: #f5f8ff; --sub: #cfdcf2;
+  --accent: #90b8ff; --plot: #21304f; --detail: #19243d;
+}
 [data-skin=obsidian] {
   --page: #000; --paper: #070707; --ink: #f6f6f7; --sub: #c2c3c5;
   --accent: #ffbd70; --plot: #000; --detail: #101010;
 }
+[data-skin=obsidian][data-tone=silver] {
+  --page: #000; --paper: #08090b; --ink: #f5f7fa; --sub: #b8c0cc;
+  --accent: #c9d6e8; --plot: #000; --detail: #12151a;
+}
+
 html[data-skin], [data-skin] body { background: var(--page); }
 [data-skin] :is(button,summary,select,a,input):focus-visible { outline-color: var(--accent); }
 [data-skin] #sky {
@@ -125,8 +267,8 @@ html[data-skin], [data-skin] body { background: var(--page); }
   padding: 2px 7px;
   border-radius: 999px;
   background: #000000a6;
-  border: 1px solid #ffbd7030;
-  color: #ffcc91;
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  color: color-mix(in srgb, var(--accent) 88%, #fff);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
@@ -192,10 +334,10 @@ html[data-skin], [data-skin] body { background: var(--page); }
 .light-sky .hero #feels .wind-unit-toggle { text-decoration-color: color-mix(in srgb, var(--ink) 45%, transparent); }
 .light-sky .hero #feels .wind-unit-toggle:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .light-sky .hero .city-title #today-range,
-.light-sky .toolbar :is(#locate,#toggle-search),
-:is([data-skin=jade],[data-skin=sea]) body:not([data-sky]) .toolbar :is(#locate,#toggle-search) {
+.light-sky .toolbar :is(#choose-skin,#locate,#toggle-search),
+:is([data-skin=jade],[data-skin=sea]) body:not([data-sky]) .toolbar :is(#choose-skin,#locate,#toggle-search) {
   background: #ffffff9e;
-  border-color: #11343f38;
+  border-color: color-mix(in srgb, var(--ink) 20%, transparent);
   color: var(--ink);
   box-shadow: none;
 }
@@ -212,6 +354,10 @@ html[data-skin], [data-skin] body { background: var(--page); }
 [data-skin] .floating-weather-actions,
 [data-skin] .composite .composite-layer-options,
 [data-skin] .metric-options {
+  --primary: #f6faff;
+  --secondary: #cde0f2;
+  --caption: #aac2d9;
+  color: #f6faff;
   background: color-mix(in srgb, var(--detail) 95%, transparent);
   border-color: color-mix(in srgb, var(--accent) 26%, #ffffff26);
   box-shadow: inset 0 1px 0 #ffffff1c, 0 10px 26px #00000048;
@@ -245,8 +391,8 @@ html[data-skin], [data-skin] body { background: var(--page); }
 /* Landscape skins keep the hero focused on scenery; AQI and active precipitation live inline in #feels. */
 [data-skin] .hero #today-stats { display: none; }
 
-/* The native detail panels and model colors are designed for dark backgrounds.
-   Scope the light inks to the standard trend view, leaving these surfaces dark. */
+/* The native model comparison and overlay panels stay dark for model palette contrast;
+   the standard trend card adopts each skin's paper/fold surfaces. */
 [data-skin] .composite {
   background: var(--paper);
   box-shadow: inset 0 0 0 1px var(--surface-line), 0 5px 16px #1022310a;
@@ -295,9 +441,134 @@ html[data-skin], [data-skin] body { background: var(--page); }
   background: color-mix(in srgb, var(--ink) 20%, transparent);
   color: var(--ink);
 }
+
+/* Dark skins keep collapsible sections & short-rain panels on their dark surface. */
 [data-skin] .composite .day-actions > details { background: var(--detail); }
 [data-skin] .composite .day-actions > details > summary { color: #f5f8ff; }
 [data-skin] .composite .rain-outlook { background: var(--detail); border-radius: 10px; padding: 8px; }
+
+/* Light skins (jade / sea) use matching light-cream fold surfaces with high-contrast dark ink. */
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .day-actions > details {
+  --primary: var(--ink);
+  --secondary: var(--sub);
+  --caption: var(--sub);
+  --glass: color-mix(in srgb, var(--ink) 6%, transparent);
+  --edge: color-mix(in srgb, var(--ink) 16%, transparent);
+  background: var(--fold);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .day-actions > details > summary {
+  color: var(--ink);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .day-actions > details > summary svg {
+  stroke: var(--accent);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .day-actions > details > summary::after,
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .week-day summary::after {
+  border-color: var(--sub);
+}
+@media (hover: hover) {
+  :is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .day-actions > details > summary:hover,
+  :is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .week-day summary:hover,
+  :is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .hourly-timeline-row:hover {
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+  }
+  :is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .hourly-timeline-row:hover .hourly-timeline-track b {
+    background: color-mix(in srgb, var(--ink) 10%, var(--paper));
+  }
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .day-list .week-day {
+  border-bottom-color: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .week-day[data-today] summary::before {
+  background: var(--accent);
+  box-shadow: none;
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .week-day[data-today] summary time {
+  color: var(--accent);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .week-day[data-today] summary time small {
+  color: color-mix(in srgb, var(--accent) 72%, var(--sub));
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) :is(.week-day summary .weekend-date, .week-day summary .weekend-date small, .hourly-timeline-slot h4.weekend-date, .hourly-timeline-slot h4.weekend-date small) {
+  color: var(--accent);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .week-condition svg {
+  filter: drop-shadow(0 1px 1px color-mix(in srgb, var(--ink) 28%, transparent));
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .week-value {
+  color: var(--ink);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .week-track::before {
+  background: color-mix(in srgb, var(--ink) 13%, transparent);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .week-current {
+  box-shadow: 0 0 0 1.5px var(--fold);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .week-day .week-jump {
+  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+  color: var(--accent);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .hourly-timeline {
+  color: var(--ink);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .hourly-timeline-rows {
+  scrollbar-color: color-mix(in srgb, var(--ink) 24%, transparent) transparent;
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .hourly-timeline-rows::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .hourly-timeline-slot::before {
+  border-color: color-mix(in srgb, var(--ink) 18%, transparent);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .hourly-timeline-slot h4 {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ink) 7%, transparent), transparent);
+  color: var(--ink);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .hourly-timeline-track::before {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ink) 10%, transparent), color-mix(in srgb, var(--ink) 24%, transparent));
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .hourly-timeline-track.is-continued::before {
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ink) 14%, transparent) 14%, color-mix(in srgb, var(--ink) 24%, transparent));
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .hourly-timeline-track b {
+  background: color-mix(in srgb, var(--ink) 6%, var(--paper));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent);
+  color: color-mix(in srgb, var(--reading-color, var(--ink)) 50%, var(--ink));
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .rain-outlook {
+  --primary: var(--ink);
+  --secondary: var(--sub);
+  --caption: var(--sub);
+  --rain-text: #0f6e9c;
+  background: var(--fold);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .short-rain-units [data-kind=snow],
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .short-rain-reading [data-kind=snow] {
+  color: #546494;
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .short-rain-units [data-kind=total],
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .short-rain-reading [data-kind=total],
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .short-rain-reading {
+  color: var(--sub);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .short-rain-bars {
+  border-bottom-color: color-mix(in srgb, var(--ink) 16%, transparent);
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .short-rain-bars i {
+  background: #1484b8;
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .short-rain-bars [data-kind=snow] {
+  background: #6c7ba8;
+}
+:is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .short-rain-bars [data-kind=total] {
+  background: color-mix(in srgb, var(--ink) 44%, transparent);
+}
+
 [data-skin] .composite .composite-hour-card {
   background: color-mix(in srgb, var(--detail) 95%, transparent);
   border-color: color-mix(in srgb, var(--accent) 26%, #ffffff28);
@@ -357,8 +628,8 @@ html[data-skin], [data-skin] body { background: var(--page); }
 }
 [data-skin=obsidian] .composite:not(:has(.is-comparing)) .composite-window {
   border-color: var(--accent);
-  background: linear-gradient(#ffbd701c, #ffffff06 48%, #ffbd7014);
-  box-shadow: 0 0 0 1000px #00000099, inset 0 0 0 1px #ffbd7033;
+  background: linear-gradient(color-mix(in srgb, var(--accent) 12%, transparent), #ffffff06 48%, color-mix(in srgb, var(--accent) 9%, transparent));
+  box-shadow: 0 0 0 1000px #00000099, inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 [data-skin=obsidian] .composite .composite-window [data-edge]::after {
   background: var(--accent);
@@ -378,6 +649,10 @@ html[data-skin], [data-skin] body { background: var(--page); }
   & path[stroke="#70baff"] { stroke: #94b8db; }
   & path[stroke="#d5adff"] { stroke: #cfa8f0; }
   & :is(#main-midnight,#mini-midnight) stop { stop-color: #6c7178; }
+}
+[data-skin=obsidian][data-tone=silver] .composite:not(:has(.is-comparing)) :is(.composite-scroll,.composite-mini) {
+  & path[stroke="#ff7975"] { stroke: #bcc9db; }
+  & [data-wind-dir] { fill: #bcc9db; }
 }
 
 :is([data-skin=jade],[data-skin=sea]) .composite:not(:has(.is-comparing)) .composite-chart-frame {

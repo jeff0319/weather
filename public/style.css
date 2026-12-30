@@ -146,7 +146,7 @@ main {
   width: 100%;
   max-width: 540px;
   margin-inline: auto;
-  --location-controls-width: 78px;
+  --location-controls-width: 120px;
   padding-inline: max(14px, env(safe-area-inset-left)) max(14px, env(safe-area-inset-right));
 }
 
@@ -167,7 +167,7 @@ main {
   -webkit-mask-image: linear-gradient(#000 0%, #000c 24%, #0007 65%, transparent);
 }
 
-/* Location controls & status notices */
+/* Location & skin controls & status notices */
 main > .toolbar {
   position: absolute;
   z-index: 5;
@@ -175,12 +175,13 @@ main > .toolbar {
   right: max(14px, env(safe-area-inset-right));
   width: var(--location-controls-width);
   display: grid;
-  grid-template-columns: 36px 36px;
+  grid-template-columns: repeat(3, 36px);
   align-items: center;
   gap: 6px;
   margin: 0;
 }
 
+.toolbar #choose-skin,
 .toolbar #locate,
 .toolbar #toggle-search {
   position: relative;
@@ -368,14 +369,14 @@ main > .toolbar {
 .weather-notices {
   position: absolute;
   z-index: 4;
-  top: calc(34px + env(safe-area-inset-top));
-  left: calc(50% - 24px);
-  transform: translate(-50%, -50%);
+  top: calc(56px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
   display: grid;
   justify-items: center;
   gap: 5px;
   width: max-content;
-  max-width: min(300px, calc(100% - 124px));
+  max-width: min(300px, calc(100% - 28px));
   pointer-events: none;
 }
 
