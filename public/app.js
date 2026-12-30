@@ -523,12 +523,15 @@ function renderAir() {
   if (!row) return;
   row.querySelectorAll('.aqi-badge, .air-note').forEach(el => el.remove());
   row.querySelector('strong').textContent = num(aqi);
+  const aqiColors = ['#a2f4c7', '#ffe085', '#ffae75', '#ff8986', '#e6abff', '#ff9cb5'];
+  const aqiColor = Number.isFinite(aqi)
+    ? aqiColors[[50, 100, 150, 200, 300, Infinity].findIndex(limit => aqi <= limit)]
+    : null;
   if (Number.isFinite(aqi)) {
     const grade = document.createElement('span');
     grade.className = 'aqi-badge';
     grade.textContent = aqiLabel(aqi);
-    const colors = ['#a2f4c7', '#ffe085', '#ffae75', '#ff8986', '#e6abff', '#ff9cb5'];
-    grade.style.color = colors[[50, 100, 150, 200, 300, Infinity].findIndex(limit => aqi <= limit)];
+    grade.style.color = aqiColor;
     row.append(grade);
   }
   const source = $('air-source');
@@ -544,6 +547,25 @@ function renderAir() {
   note.className = 'air-note';
   note.textContent = measured ? `${cleanTime.slice(11, 16)}${cleanTime ? ' · ' : ''}${air.city || ''}` : '估算';
   row.append(note);
+
+  const inlineAqi = $('feels')?.querySelector('.feels-aqi');
+  if (inlineAqi) {
+    if (Number.isFinite(aqi)) {
+      const valueEl = document.createElement('strong');
+      valueEl.textContent = num(aqi);
+      const gradeEl = document.createElement('span');
+      gradeEl.className = 'aqi-badge';
+      gradeEl.textContent = aqiLabel(aqi);
+      gradeEl.style.color = aqiColor;
+      inlineAqi.replaceChildren('AQI', valueEl, gradeEl);
+      inlineAqi.title = source.textContent + ' · ' + detail;
+      inlineAqi.hidden = false;
+    } else {
+      inlineAqi.replaceChildren();
+      inlineAqi.title = '';
+      inlineAqi.hidden = true;
+    }
+  }
 }
 
 function render(view = null) {
@@ -587,10 +609,21 @@ function render(view = null) {
   $('temperature').textContent = fmt(c.temperature_2m, 0, '°');
   $('condition').textContent = label;
 
+  const hour = Math.max(0, (nextHour < 0 ? data.hourly.time.length : nextHour) - 1);
+  const pressure = c.pressure_msl ?? data.hourly.pressure_msl?.[hour];
+  const probability = data.hourly.precipitation_probability?.[nextHour];
+  const precipitation = [['降水', fmt(probability, 0, '%')]];
+  if (currentRain > 0) precipitation.push(['雨', `${num(currentRain, currentRain < .05 ? 2 : 1)} mm`]);
+  if (c.snowfall > 0) precipitation.push(['雪', `${num(c.snowfall, c.snowfall < .05 ? 2 : 1)} cm`]);
+
   const feelsEl = $('feels');
   const s1 = document.createElement('span');
   s1.textContent = `体感 ${fmt(c.apparent_temperature, 0, '°')}`;
+  const inlineAqi = document.createElement('span');
+  inlineAqi.className = 'feels-aqi';
+  inlineAqi.hidden = true;
   const s2 = document.createElement('span');
+  s2.className = 'feels-wind';
   const windBtn = document.createElement('button');
   windBtn.type = 'button';
   windBtn.className = 'wind-unit-toggle';
@@ -607,14 +640,23 @@ function render(view = null) {
     $('composite')._refreshWindUnit?.();
   };
   s2.append(windBtn);
-  feelsEl.replaceChildren(s1, s2);
-
-  const hour = Math.max(0, (nextHour < 0 ? data.hourly.time.length : nextHour) - 1);
-  const pressure = c.pressure_msl ?? data.hourly.pressure_msl?.[hour];
-  const probability = data.hourly.precipitation_probability?.[nextHour];
-  const precipitation = [['降水', fmt(probability, 0, '%')]];
-  if (currentRain > 0) precipitation.push(['雨', `${num(currentRain, currentRain < .05 ? 2 : 1)} mm`]);
-  if (c.snowfall > 0) precipitation.push(['雪', `${num(c.snowfall, c.snowfall < .05 ? 2 : 1)} cm`]);
+  const feelsChildren = [s1, inlineAqi, s2];
+  const showSkinPrecip = currentRain > 0 || c.snowfall > 0 || (Number.isFinite(probability) && probability >= 20);
+  if (showSkinPrecip) {
+    const precipSpan = document.createElement('span');
+    precipSpan.className = 'feels-precip';
+    precipSpan.title = '本小时降水概率与当前雨雪量';
+    for (const [metricLabel, value] of precipitation) {
+      if (metricLabel === '降水' && !Number.isFinite(probability)) continue;
+      const item = document.createElement('span');
+      const strong = document.createElement('strong');
+      strong.textContent = value;
+      item.append(metricLabel + ' ', strong);
+      precipSpan.append(item);
+    }
+    if (precipSpan.childElementCount) feelsChildren.push(precipSpan);
+  }
+  feelsEl.replaceChildren(...feelsChildren);
 
   const stats = $('today-stats');
   stats.replaceChildren();

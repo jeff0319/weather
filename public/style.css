@@ -628,6 +628,10 @@ main > .toolbar {
   white-space: normal;
 }
 
+.hero #feels :is(.feels-aqi, .feels-precip) {
+  display: none;
+}
+
 .hero #feels .wind-unit-toggle {
   display: inline;
   padding: 1px 5px;
