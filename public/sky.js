@@ -963,7 +963,7 @@ function updateSky(current, location, forecast) {
   let skin = document.documentElement.dataset.skin;
   let tone = document.documentElement.dataset.tone;
   const countdown = document.getElementById('solar-countdown');
-  let scenery, frameLeft;
+  let scenery, frameLeft, reflection, mistStrip, moonHalo;
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const particles = Array.from({ length: 260 }, (_, idx) => ({
@@ -987,11 +987,14 @@ function updateSky(current, location, forecast) {
     canvas._cloudCache = { key: cloudKey, clouds };
   }
   let frame, minuteTimer, width, height, last = 0, stopped = false, pausedUntil = 0;
-  let scrolledPastHero = false;
+  let scrolledPastHero = window.scrollY > 360;
+  const ambientMotion = () => !scrolledPastHero && (skin === 'jade' ||
+    (skin === 'sea' && (wind > 0 || reflection)) || (skin === 'iris' && palette?.stars > .02));
   const staticSky = () => motion.matches ||
-    (!wet && (!clouds.length || !drift) && !(skin === 'sea' && wind > 0));
+    (!wet && (!clouds.length || !drift) && !ambientMotion());
   const frameInterval = () => {
     if (wet || storm) return scrolledPastHero ? 66 : 33;
+    if (!clouds.length || !drift) return skin === 'sea' ? 80 : 125;
     return scrolledPastHero ? 140 : 66;
   };
   const starBuckets = Array.from({ length: starTints.length * 4 }, () => []);
@@ -1062,7 +1065,7 @@ function updateSky(current, location, forecast) {
       palette = skyPalette(weather, sunAltitude, moonlight, dawn, twilight);
       if (skin) palette = skinPalette(skin, palette, weather, sunAltitude, tone);
       countdown.textContent = skin === 'obsidian' ? nextSolarLabel(twilightEvents, now) : '';
-      document.body.classList.toggle('light-sky', (skin === 'jade' || skin === 'sea') && palette.daylight > .35);
+      document.body.classList.toggle('light-sky', useDarkSkyText(skin, palette, twilight));
       document.body.dataset.sky = sunAltitude < -3 ? 'night' : mode;
       document.body.style.setProperty('--sky-day', palette.daylight);
       document.body.style.setProperty('--sky-opacity', 1 - palette.daylight * (snow ? .33 : .15));
@@ -1092,6 +1095,13 @@ function updateSky(current, location, forecast) {
         const twinkle = animateTwinkle ? .88 + .12 * Math.sin(tSec * 1.15 + star.phase) : 1;
         const alpha = palette.stars * star.z * .88 * extinction * twinkle;
         if (alpha < .025) continue;
+        if (skin === 'iris' && star.z > .84 && animateTwinkle) {
+          ctx.globalAlpha = alpha * (.72 + .28 * Math.sin(tSec * (1 + star.z) + star.phase));
+          ctx.fillStyle = '#fff7e8';
+          ctx.fillRect(star.x * width, star.y * horizon, 1.55, 1.55);
+          ctx.globalAlpha = 1;
+          continue;
+        }
         const level = Math.min(3, Math.floor(alpha * 4));
         starBuckets[star.tintIdx * 4 + level].push(star);
       }
@@ -1121,9 +1131,9 @@ function updateSky(current, location, forecast) {
 
   let rays;
   function drawSunAndMoon(astronomy) {
-    const ctx = celestialContext, width = celestialWidth, height = celestialHeight;
+    const disc = celestialContext, width = celestialWidth, height = celestialHeight;
     if (!width || !height) return;
-    ctx.clearRect(-sideMargin, 0, celestialCanvas.width / celestialScale, celestialCanvas.height / celestialScale);
+    disc.clearRect(-sideMargin, 0, celestialCanvas.width / celestialScale, celestialCanvas.height / celestialScale);
     const top = skin ? Math.max(height - 122, height - 21 - width * .66) : 28;
     const bodies = skyLayout(astronomy, width, height, clarity, visibility, sunlight, top);
     // Landscape skins reserve the left of the hero for local weather. Translate
@@ -1131,7 +1141,13 @@ function updateSky(current, location, forecast) {
     const skyWidth = canvas.clientWidth;
     const offset = skin ? frameLeft : (skyWidth - width) / 2;
     const sun = bodies.find(body => body.solar);
-    const reflection = sun?.light.opacity ? sun.center.x + offset : null;
+    const moon = bodies.find(body => !body.solar);
+    const source = sun?.light.opacity ? sun : moon;
+    reflection = skin === 'sea' && !wet && source?.light.opacity && source.light.glow
+      ? {x: source.center.x + offset, solar: source.solar, strength: source.light.opacity * source.light.glow}
+      : null;
+    if (skin === 'jade' && !mistStrip) mistStrip = valleyMist(tone);
+    moonHalo = skin === 'iris' ? irisMoonHalo(ctx, moon, offset) : null;
     scenery = skin ? skinLandscape(skin, weather, palette, skyWidth, reflection, tone) : null;
     rays = weather.clearing && sun && sunlight > .14 && cover > .06
       ? clearingRays(skyWidth, height, sun.center.x + offset,
@@ -1147,20 +1163,51 @@ function updateSky(current, location, forecast) {
         if (map && !stopped) resizeCelestial();
       });
     }
-    drawSkyTracks(ctx, bodies, width, height, document.body.classList.contains('light-sky'));
-    drawLensFlare(ctx, bodies, width, height);
-    drawSkyBodies(ctx, astronomy, bodies, height);
+    disc.save();
+    if (skin === 'obsidian') {
+      disc.shadowColor = tone === 'silver' ? '#c6e3ffb0' : '#ffba62ad';
+      disc.shadowBlur = 4 * celestialScale;
+    }
+    drawSkyTracks(disc, bodies, width, height, document.body.classList.contains('light-sky'));
+    disc.restore();
+    if (skin === 'obsidian') {
+      for (const {center, light, radius} of bodies) {
+        if (!light.opacity) continue;
+        const r = radius * 2.6;
+        const halo = disc.createRadialGradient(center.x,center.y,0,center.x,center.y,r);
+        halo.addColorStop(0, tone === 'silver' ? '#c6e3ff55' : '#ffba6255');
+        halo.addColorStop(1, 'transparent');
+        disc.save();
+        disc.globalAlpha = light.opacity * light.glow;
+        disc.fillStyle = halo;
+        disc.fillRect(center.x-r, center.y-r, 2*r, 2*r);
+        disc.restore();
+      }
+    }
+    drawLensFlare(disc, bodies, width, height);
+    drawSkyBodies(disc, astronomy, bodies, height);
   }
 
   function paint(time) {
     const t = time / 1000;
     ctx.clearRect(0, 0, width, height);
     drawCelestialSky(t);
-    for (const bank of clouds) bank.draw(ctx, width, height, t, drift * Math.min(7, .6 + .55 * wind));
+    let transmission = 1;
+    for (const bank of clouds) {
+      transmission *= 1 - bank.draw(ctx, width, height, t, drift * Math.min(7, .6 + .55 * wind), moonHalo);
+    }
+    if (moonHalo) {
+      ctx.save();
+      ctx.globalAlpha = .42 * transmission * moonHalo.strength;
+      ctx.fillStyle = moonHalo.glow;
+      ctx.fillRect(moonHalo.x - 68, moonHalo.y - 68, 136, 136);
+      ctx.restore();
+    }
     if (rays) ctx.drawImage(rays, 0, 0, width, celestialHeight);
     if (scenery) ctx.drawImage(scenery, 0, celestialHeight - 191, width, 260);
-    if (skin === 'sea' && scenery && wind > 0 && !scrolledPastHero) {
-      drawSeaRipples(ctx, width, celestialHeight - 21, t, wind, drift, palette.daylight);
+    if (mistStrip) drawValleyMist(ctx, mistStrip, width, celestialHeight - 21, t, weather, palette.daylight);
+    if (skin === 'sea' && scenery && (wind > 0 || reflection) && !scrolledPastHero) {
+      drawSeaRipples(ctx, width, celestialHeight - 21, t, wind, drift, palette.daylight, reflection);
     }
     if (storm && !motion.matches) {
       // Brief, localized illumination inside the cloud deck.
@@ -1226,6 +1273,7 @@ function updateSky(current, location, forecast) {
     if (time >= pausedUntil && time - last >= frameInterval()) {
       paint(time);
       last = time;
+      if (staticSky()) return scheduleMinute();
     }
     frame = requestAnimationFrame(animate);
   }
@@ -1245,18 +1293,24 @@ function updateSky(current, location, forecast) {
   }
 
   const updateScrollThrottle = () => {
+    const wasStatic = staticSky();
     scrolledPastHero = window.scrollY > 360;
+    if (wasStatic !== staticSky()) updatePlayback();
   };
-  updateScrollThrottle();
+  function scheduleMinute() {
+    minuteTimer = setTimeout(updatePlayback, 60000 - Date.now() % 60000);
+  }
 
   function updatePlayback() {
     cancelAnimationFrame(frame);
     clearTimeout(minuteTimer);
     if (document.hidden) return;
+    // A minute tick can bring out the first stars or start a reflection.
     if (staticSky()) {
       paint(1000);
-      minuteTimer = setTimeout(updatePlayback, 60000 - Date.now() % 60000);
-    } else frame = requestAnimationFrame(animate);
+      if (staticSky()) return scheduleMinute();
+    }
+    frame = requestAnimationFrame(animate);
   }
 
   const heroObserver = new ResizeObserver(() => {
@@ -1265,6 +1319,7 @@ function updateSky(current, location, forecast) {
   });
   heroObserver.observe(celestialFrame);
   canvas.refreshSkin = () => {
+    mistStrip = null;
     skin = document.documentElement.dataset.skin;
     tone = document.documentElement.dataset.tone;
     palette = null;

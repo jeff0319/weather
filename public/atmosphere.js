@@ -36,9 +36,11 @@ function skyWeather(current, hourly) {
   const dim = irradiance === null ? shade : shade + ((1 - irradiance) - shade) * weight * .68;
   const wind = Math.max(0, current.wind_speed_10m ?? 0);
   // Precipitation at an hourly timestamp covers the preceding hour.
-  const clearing = !wet && i >= 0 && [0, 1, 2].some(back =>
+  const lastRain = wet || i < 0 ? undefined : [0, 1, 2].find(back =>
     hourly.rain?.[i-back] > 0 || hourly.showers?.[i-back] > 0 ||
     (hourly.precipitation?.[i-back] > 0 && !(hourly.snowfall?.[i-back] > 0)));
+  const clearing = lastRain !== undefined;
+  const rainMist = clearing ? 1 - smoothSkyFade(lastRain + t, 0, 3) : 0;
   const bearing = hourly.wind_direction_10m?.[i];
   const drift = Number.isFinite(bearing) ? -Math.sin(bearing * Math.PI / 180) : -.45;
   // Current rain is in mm and snowfall in cm. Scale their visual intensities separately.
@@ -46,7 +48,7 @@ function skyWeather(current, hourly) {
   const amount = Math.max(liquid / 1.8, (current.snowfall ?? 0) / .5);
   const strength = amount > 0 ? .15 + .85 * Math.min(1, Math.sqrt(amount)) :
     storm || [65, 75, 82, 86].includes(code) ? 1 : [51, 61, 71].includes(code) ? .25 : .55;
-  return { mode, storm, rain, snow, wet, clearing, cover, low, mid, high, visibility, haze, clarity, sunlight, dim, wind, drift, strength };
+  return { mode, storm, rain, snow, wet, clearing, rainMist, cover, low, mid, high, visibility, haze, clarity, sunlight, dim, wind, drift, strength };
 }
 
 function skyPalette(weather, altitude, moonlight, dawn, twilight) {
@@ -223,11 +225,16 @@ function cloudBank(amount, high, seed) {
     }
     ctx.putImageData(image, 0, 0);
   }
-  function draw(target, width, height, seconds, wind) {
+  function draw(target, width, height, seconds, wind, sample) {
     const span = Math.max(570, Math.min(960, width * 1.45)) * (high ? 1.18 : 1);
     const offset = ((seconds * wind * (high ? .32 : 1.12)) % span + span) % span;
     const drawH = Math.min(height, high ? 360 : 475);
     for (let x = offset - span; x < width; x += span) target.drawImage(layer, x, -12, span, drawH);
+    if (!sample) return 0;
+    // Sample the same moving alpha field for moonlight, without GPU readback.
+    const x = Math.floor(((sample.x - offset + span) % span) * w / span);
+    const y = Math.floor((sample.y + 12) * h / drawH);
+    return y >= 0 && y < h ? pixels[(y * w + x) * 4 + 3] / 255 : 0;
   }
   return { light, draw };
 }

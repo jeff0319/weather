@@ -16,8 +16,24 @@
   background: #0d0d0f;
   border-color: #ffffff24;
 }
-#skin-picker::backdrop { background: #08132480; backdrop-filter: blur(5px); }
-[data-skin=obsidian] #skin-picker::backdrop { background: #000000a6; }
+#skin-picker::backdrop { background: linear-gradient(transparent 220px, #08132452 65%); }
+@media (max-width: 767px), (max-height: 740px) {
+  #skin-picker {
+    width: min(460px, 100%);
+    max-width: 100%;
+    max-height: max(160px, calc(100dvh - var(--preview-height, 230px)));
+    margin: auto auto 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: 22px 22px 0 0;
+    overscroll-behavior: contain;
+    overflow-y: auto;
+  }
+  #skin-picker .skin-picker-panel .skin-list { gap: 4px; }
+  #skin-picker .skin-item .skin-choice { padding: 6px 9px; }
+  #skin-picker .skin-item .skin-choice::before { height: 32px; width: 52px; }
+  #skin-picker .skin-item .tone-choice { min-height: 32px; }
+  body:has(#skin-picker[open]) { overflow: hidden; }
+}
 
 #skin-picker .skin-picker-panel {
   display: grid;
@@ -308,16 +324,14 @@ html[data-skin], [data-skin] body { background: var(--page); }
 [data-skin] .hero #feels :is(.feels-aqi, .feels-precip) strong,
 [data-skin] .hero #feels .feels-aqi .aqi-badge { font-weight: 600; }
 [data-skin] .hero .current-reading-meta :is(span,time) { color: inherit; }
-.light-sky .hero { --primary: var(--ink); --secondary: var(--sub); --caption: var(--sub); text-shadow: 0 1px 4px #ffffffcc; }
-.light-sky .hero::before {
-  background: radial-gradient(closest-side at 28% 54%, #fffdf4b8 0%, #fffdf45e 52%, transparent 100%);
-}
+.light-sky .hero { --primary: var(--ink); --secondary: var(--ink); --caption: var(--ink); text-shadow: 0 1px 2px #ffffff66; }
+.light-sky .hero::before { background: none; }
 .light-sky .hero .location-marker { color: var(--accent); }
 .light-sky .hero #feels {
   background: transparent;
   color: var(--ink);
   font-weight: 500;
-  text-shadow: 0 1px 3px #fffffffa, 0 0 10px #ffffffee, 0 0 4px #ffffffcc;
+  text-shadow: 0 1px 2px #ffffff7a;
 }
 .light-sky .hero #feels .feels-aqi .aqi-badge[style*="#a2f4c7"],
 .light-sky .hero #feels .feels-aqi .aqi-badge[style*="162, 244, 199"] { color: #167a4b !important; }
@@ -388,8 +402,60 @@ html[data-skin], [data-skin] body { background: var(--page); }
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 48%, #ffffff22);
 }
 
-/* Landscape skins keep the hero focused on scenery; AQI and active precipitation live inline in #feels. */
-[data-skin] .hero #today-stats { display: none; }
+/* Keep the native stats visible. Landscape skins reuse the same live readings. */
+#toggle-stats, [data-skin] .current-reading-meta > span,
+[data-skin] .hero #today-stats:not(.is-expanded) { display: none; }
+[data-skin] #toggle-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 4px;
+  margin: -7px -4px;
+  background: transparent;
+  color: inherit;
+  text-shadow: inherit;
+  font-weight: 550;
+}
+#toggle-stats[aria-expanded=true] svg { transform: rotate(180deg); }
+[data-skin] .hero #today-stats.is-expanded {
+  grid-area: 4 / 1;
+  grid-template-columns: 1.45fr 1fr 1fr;
+  max-width: none;
+  padding: 12px 15px;
+  gap: 8px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, transparent);
+  background: color-mix(in srgb, var(--detail) 96%, transparent);
+  text-shadow: none;
+  --primary: #f7faff;
+  --caption: #cedee9;
+}
+[data-skin] .hero #today-stats::before { display: none; }
+[data-skin] .hero #today-stats .stat { font-size: 12px; }
+[data-skin] .hero #today-stats .stat strong { font-size: 13px; }
+[data-skin] .hero #today-stats .stat-precipitation:has(.stat:only-child) {
+  grid-area: 2 / 2;
+  display: flex;
+}
+[data-skin] .hero #today-stats:has(.stat-precipitation .stat:only-child) [data-metric="PM2.5"] {
+  grid-column: 1;
+}
+[data-skin] .hero #today-stats .stat-aqi {
+  grid-row: auto;
+  padding-top: 7px;
+  border-top: 1px solid #ffffff1a;
+}
+@media (max-width: 355px) {
+  [data-skin] .hero #today-stats.is-expanded { padding: 10px; gap: 6px 4px; }
+  [data-skin] .hero #today-stats .stat strong { font-size: 12px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-skin] .hero, [data-skin] .hero :is(#condition,#feels,#region,#coordinates,#address-detail),
+  [data-skin] .toolbar > button, #skin-picker, [data-skin] .composite {
+    transition: color .3s ease, text-shadow .3s ease, background-color .3s ease;
+  }
+  #toggle-stats svg { transition: transform .2s ease; }
+}
 
 /* The native model comparison and overlay panels stay dark for model palette contrast;
    the standard trend card adopts each skin's paper/fold surfaces. */

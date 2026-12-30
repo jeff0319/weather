@@ -4,27 +4,39 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync('public/skins.js', 'utf8');
 const html = fs.readFileSync('public/index.html', 'utf8');
-const options = [...html.matchAll(/<button value="(\w+)">/g)].map(m => m[1]);
+const options = [...html.matchAll(/class="skin-choice" data-skin-value="(\w+)"/g)].map(m => m[1]);
 assert.deepEqual(options, ['native', 'jade', 'iris', 'sea', 'obsidian']);
 
 function boot(preference, blocked = false) {
-  const buttons = options.map(value => ({
-    value, setAttribute(key, state) { this[key] = state; }
+  const button = (skinValue, toneValue) => ({
+    dataset:{skinValue,toneValue},
+    setAttribute(key,state) { this[key] = state; },
+    getAttribute(key) { return this[key]; },
+    addEventListener(key,listener) { this[key] = listener; }
+  });
+  const buttons = options.map(name => button(name));
+  const tones = [...html.matchAll(/data-skin-value="(\w+)" data-tone-value="(\w+)"/g)].map(m=>button(m[1],m[2]));
+  const items = options.map(skinItem => ({
+    dataset:{skinItem}, classList:{toggle(){}}, querySelector(){return this;}
   }));
-  const form = {}, sky = {}, root = {dataset:{}};
-  const picker = {querySelectorAll: () => buttons, querySelector: () => form};
+  const close = button(), sky = {}, root = {dataset:{}};
+  const picker = {
+    querySelectorAll: selector => ({'.skin-item':items,'.skin-choice':buttons,'.tone-choice':tones})[selector],
+    querySelector: () => close, close() {this.open=false;}
+  };
   const elements = {'skin-picker':picker, 'choose-skin':{}, sky};
   const document = {documentElement:root, getElementById: id => elements[id]};
+  const storage = new Map([['weather-skin',preference]]);
   const localStorage = {
-    getItem() { if (blocked) throw Error('blocked'); return preference; },
-    setItem(key, value) { if (blocked) throw Error('blocked'); preference = value; },
-    removeItem() { preference = null; }
+    getItem(key) { if (blocked) throw Error('blocked'); return storage.get(key); },
+    setItem(key, value) { if (blocked) throw Error('blocked'); storage.set(key,value); },
+    removeItem(key) { storage.delete(key); }
   };
   const ctx = vm.createContext({document,localStorage});
   vm.runInContext(source,ctx);
-  const selected = () => buttons.filter(b=>b['aria-pressed']==='true').map(b=>b.value);
-  const pick = value => form.onsubmit({submitter:{value}});
-  return {ctx,root,selected,pick,sky,stored:()=>preference};
+  const selected = () => buttons.filter(b=>b['aria-pressed']==='true').map(b=>b.dataset.skinValue);
+  const pick = value => (value==='close' ? close : buttons.find(b=>b.dataset.skinValue===value)).click();
+  return {ctx,root,selected,pick,sky,tones,stored:()=>storage.get('weather-skin') ?? null};
 }
 
 const {ctx,root,selected,pick,sky,stored} = boot();
@@ -44,6 +56,12 @@ pick('native');
 assert.equal(stored(),null);
 assert.deepEqual(changes,[...options.slice(1),undefined]);
 assert.deepEqual(boot('invalid').selected(),['native']);
+const preview = boot('jade');
+assert.equal(preview.tones.length,9);
+preview.tones.find(b=>b.dataset.toneValue==='apricot').click();
+preview.pick('sea');
+preview.pick('jade');
+assert.equal(preview.root.dataset.tone,'apricot');
 const privateTab = boot('sea',true);
 assert.deepEqual(privateTab.selected(),['native']);
 privateTab.pick('jade');
@@ -68,6 +86,9 @@ for (const skin of options.slice(1)) {
     return result;
   };
   const day = colors(45,clear), night = colors(-18,clear), rain = colors(45,rainy);
+  assert.equal(ctx.useDarkSkyText(skin,day,0),['jade','sea'].includes(skin));
+  assert.equal(ctx.useDarkSkyText(skin,night,0),false);
+  assert.equal(ctx.useDarkSkyText(skin,colors(-2,clear),.8),false);
   assert.notDeepEqual(day.horizon,night.horizon);
   assert.notDeepEqual(day.horizon,rain.horizon);
   assert.ok(night.stars > day.stars);

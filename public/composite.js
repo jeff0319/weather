@@ -1999,6 +1999,13 @@ function hourCardPlacement(chart, height, top, bottom) {
   return {side:useTop ? 'above' : 'below', available:Math.max(0,useTop ? above : below), gap};
 }
 
+// Anchor presets at the current local hour. At the end of short forecasts
+// fill the spare space with history instead of leaving an empty right edge.
+function trendStart(now, span, length, comparing) {
+  const history = comparing || span >= 168 ? 0 : Math.floor(span / 6);
+  return Math.max(0, Math.min(length - span, now - history));
+}
+
 function renderComposite(forecast,location=forecast,view=null){
   const root=document.getElementById('composite'),h=forecast.hourly,n=h.time.length;
   const layers = new Set(Object.keys(chartLayers).filter(key => key !== 'gust'));
@@ -2106,6 +2113,7 @@ function renderComposite(forecast,location=forecast,view=null){
   const nowDirection = document.getElementById('now-direction');
   const markerPosition=()=>.5+(currentHourPosition(h.time,chartTime()) ?? now);
   let currentMarker=markerPosition();
+  const presetStart = hours => trendStart(Math.floor(currentMarker - .5), hours, n, Boolean(comparison.members));
   const todayStart = Math.max(0,h.time.findIndex(time=>time.startsWith(today)));
   let chartFrame = null;
   function syncScrollEdges() {
@@ -2327,7 +2335,11 @@ function renderComposite(forecast,location=forecast,view=null){
       if (renderedWidth===scroll.clientWidth) drawMain();
     });
   }, {passive:true});
-  root.querySelectorAll('[data-hours]').forEach(button=>button.onclick=()=>{span=Math.min(Number(button.dataset.hours),n);root.querySelectorAll('[data-hours]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));draw(false);});
+  root.querySelectorAll('[data-hours]').forEach(button => button.onclick = () => {
+    const hours = Math.min(Number(button.dataset.hours), n);
+    const start = presetStart(hours);
+    setWindow(start, start + hours);
+  });
   root.querySelector('[data-now]').onclick=()=>{ clearCursor(); go(todayStart,true); };
   let pendingInspectHour = null;
   let touchInstructions = '轻点查看小时天气 · 双指缩放';
@@ -2995,6 +3007,7 @@ function renderComposite(forecast,location=forecast,view=null){
     layerPicker.open || comparison.picker.open || root.querySelector('.metric-picker[open]'));
   const activeMetric = panel => panel.querySelector('[data-value][aria-pressed=true]')?.dataset.value;
   root._viewState = () => ({
+    comparing: Boolean(comparison.members),
     span, layers: [...layers], scrollY: window.scrollY,
     start: h.time[Math.floor(position)], fraction: position - Math.floor(position),
     weekOpen: weekDetails.open, weekMetric: activeMetric(weekPanel),
@@ -3013,9 +3026,10 @@ function renderComposite(forecast,location=forecast,view=null){
     // Match local timestamps rather than indices when the forecast crosses midnight.
     span = Math.min(view.span, n);
     position = Math.min(n - span, Math.max(0, h.time.indexOf(view.start) + view.fraction));
+    if (comparison.members && !view.comparing && position <= currentMarker) position = presetStart(span);
     root.querySelectorAll('[data-hours]').forEach(button =>
       button.setAttribute('aria-pressed', String(Number(button.dataset.hours) === span)));
-  } else position = Math.max(0, Math.min(n - span, currentMarker - span / 3));
+  } else position = presetStart(span);
   if (scroll.clientWidth) draw();
   document.fonts?.ready.then(() => {
     if (!scroll.isConnected || !mainChart) return;

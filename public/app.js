@@ -227,6 +227,19 @@ function saveWeatherSnapshot(loc, forecast, air) {
 
 const REFRESH_INTERVAL = 15 * 60 * 1000;
 let lastWeatherCheck = 0, activeLoadController = null;
+let locateAttempt = 0, failedPlace = null;
+
+function setRetryPlace(target) {
+  failedPlace = target;
+  const label = target ? `重试获取${target.name}天气` : '刷新天气';
+  $('refresh').title = label;
+  $('refresh').setAttribute('aria-label', label);
+}
+
+function refreshWeather() {
+  const target = failedPlace || place;
+  return load(target, false, target === place);
+}
 
 function deferRefresh() {
   return document.hidden || !navigator.onLine || !$('search').hidden ||
@@ -239,6 +252,15 @@ function refreshIfDue() {
 }
 
 async function load(next = place, background = false, keepView = false) {
+  if (!background) {
+    // A location chosen while the browser is finding GPS takes precedence.
+    locateAttempt++;
+    if ($('locate').disabled) {
+      $('locate').disabled = false;
+      status('', false, 'locate-status');
+    }
+    if (failedPlace) setRetryPlace(null);
+  }
   lastWeatherCheck = Date.now();
   const id = ++requestId;
   activeLoadController?.abort();
@@ -319,7 +341,10 @@ async function load(next = place, background = false, keepView = false) {
       lastWeatherCheck = Date.now() - REFRESH_INTERVAL + 3 * 60000;
       const updated = $('updated');
       updated.textContent = updated.textContent.split(' · ')[0] + ' · 更新失败，稍后重试';
-    } else status(`${e.message || '获取天气失败'}。可点击刷新重试。`, true);
+    } else {
+      if (next !== place) setRetryPlace(next);
+      status(`${e.message || '获取天气失败'}。点击刷新重试${next.name}天气。`, true);
+    }
   } finally {
     if (id === requestId) {
       $('refresh').disabled = false;
@@ -419,7 +444,11 @@ $('search').addEventListener('keydown', e => {
   }
 });
 
-$('refresh').onclick = () => load();
+$('refresh').onclick = refreshWeather;
+$('toggle-stats').onclick = () => {
+  const expanded = $('today-stats').classList.toggle('is-expanded');
+  $('toggle-stats').setAttribute('aria-expanded', String(expanded));
+};
 
 const floatingActions = document.querySelector('.floating-weather-actions');
 let scrollRest;
@@ -442,12 +471,15 @@ $('locate').onclick = () => {
   if (window.isSecureContext === false) return locateStatus('需 HTTPS 才能定位', true);
   if (!navigator.geolocation) return locateStatus('无法定位', true);
   locateStatus('定位中…');
+  const attempt = ++locateAttempt;
   button.disabled = true;
   navigator.geolocation.getCurrentPosition(p => {
+    if (attempt !== locateAttempt) return;
     button.disabled = false;
     locateStatus('');
     load({ name: '我的位置', autoLocated: true, latitude: p.coords.latitude, longitude: p.coords.longitude });
   }, err => {
+    if (attempt !== locateAttempt) return;
     button.disabled = false;
     const message = err?.code === 1 ? '未授予位置权限'
       : err?.code === 3 ? '定位超时，请重试'

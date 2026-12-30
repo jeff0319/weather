@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const source = fs.readFileSync('public/app.js', 'utf8');
 const view = { span: 24, hourOpen: true };
 const elements = {
-  updated: {textContent: '更新于 10:00'}, search: {hidden:true}, locate:{}, refresh:{},
+  updated: {textContent: '更新于 10:00'}, search: {hidden:true}, locate:{}, refresh:{setAttribute(){}},
   weather: {classList:{add(){},remove(){}}}, composite: {_viewState:()=>view, _interacting:()=>false}
 };
 
@@ -79,5 +79,33 @@ const settle = () => new Promise(resolve=>setImmediate(resolve));
   assert.equal(ctx.place.name,'Berlin');
   assert.equal(ctx.data.name,'Berlin');
   assert.equal(renders.length,2);
+  await ctx.refreshWeather();
+  assert.equal(renders.at(-1),view,'Manual refresh preserves the same view as automatic refresh');
+  const target = {name:'酒泉',latitude:39.73,longitude:98.5};
+  readWeather=()=>{throw Error('timeout')};
+  await ctx.load(target);
+  assert.equal(ctx.place.name,'Berlin');
+  assert.match(elements.refresh.title,/酒泉/);
+  readWeather=()=>forecast('酒泉');
+  await ctx.refreshWeather();
+  assert.match(requests.at(-1),/lat=39.73&lon=98.5/);
+  assert.equal(ctx.place.name,'酒泉');
+  assert.equal(renders.at(-1),null,'Do not carry another city’s view into a retry');
+  assert.equal(elements.refresh.title,'刷新天气');
+
+  let located, denied;
+  ctx.closeLocationSearch=()=>{};
+  ctx.window={isSecureContext:true};
+  ctx.navigator.geolocation={getCurrentPosition(ok,fail){located=ok;denied=fail;}};
+  vm.runInContext(source.slice(source.indexOf("$('locate').onclick"),source.indexOf("$('choose-skin')")),ctx);
+  elements.locate.onclick();
+  assert.equal(elements.locate.disabled,true);
+  await ctx.load(place);
+  assert.equal(elements.locate.disabled,false);
+  const count=requests.length;
+  located({coords:{latitude:32,longitude:118}});
+  denied({code:1});
+  assert.equal(requests.length,count,'A late GPS fix cannot override a newer selection');
+  assert.equal(ctx.place.name,place.name);
   console.log('Refresh timing, offline and interaction deferral, retry and stale city responses passed');
 })().catch(error=>{console.error(error); process.exitCode=1});

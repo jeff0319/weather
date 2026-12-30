@@ -24,6 +24,30 @@ function resolveSkinTone(skin, tone) {
   const tonesKey = 'weather-skin-tones';
 
   let savedTones = {};
+  let previousSky;
+  function fadeSky() {
+    const sky = document.getElementById('sky');
+    if (!sky?.refreshSkin || !sky.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // Snapshot just the visible landscape, never the chart or the entire document.
+    previousSky?.remove();
+    const layer = document.createElement('canvas');
+    layer.width = sky.clientWidth;
+    layer.height = Math.min(470, sky.clientHeight);
+    layer.setAttribute('aria-hidden', 'true');
+    layer.style.cssText = 'position:fixed;inset:0 0 auto;pointer-events:none;mask-image:linear-gradient(#000 200px,transparent)';
+    layer.style.background = sky.style.background;
+    layer.getContext('2d')?.drawImage(sky, 0, 0, layer.width, sky.clientHeight);
+    sky.after(layer);
+    previousSky = layer;
+    layer.animate([{opacity:1}, {opacity:0}], {duration:300, easing:'ease-out'}).onfinish = () => {
+      layer.remove();
+      if (previousSky === layer) previousSky = null;
+    };
+  }
+  function sizePreview() {
+    const hero = document.querySelector('.hero');
+    if (hero) picker.style.setProperty('--preview-height', Math.ceil(hero.getBoundingClientRect().bottom + 8) + 'px');
+  }
   try {
     const raw = JSON.parse(localStorage.getItem(tonesKey) || '{}');
     if (raw && typeof raw === 'object') savedTones = raw;
@@ -44,6 +68,7 @@ function resolveSkinTone(skin, tone) {
     const skinBtn = skinButtons.find(button => button.dataset.skinValue === skinValue) || skinButtons[0];
     const skin = skinBtn.dataset.skinValue;
     const tone = resolveSkinTone(skin, toneValue ?? savedTones[skin]);
+    if (persist && (document.documentElement.dataset.skin !== skin || document.documentElement.dataset.tone !== tone)) fadeSky();
 
     for (const item of items) {
       const itemSkin = item.dataset.skinItem;
@@ -73,6 +98,7 @@ function resolveSkinTone(skin, tone) {
 
     if (persist) saveState(skin, tone);
     document.getElementById('sky')?.refreshSkin?.();
+    if (picker.open) sizePreview();
   }
 
   let savedSkin;
@@ -80,6 +106,7 @@ function resolveSkinTone(skin, tone) {
   applySelection(savedSkin, undefined, false);
 
   open.onclick = () => {
+    sizePreview();
     picker.showModal();
   };
   picker.onclick = e => { if (e.target === picker) picker.close(); };
@@ -102,6 +129,16 @@ function resolveSkinTone(skin, tone) {
     });
   }
 })();
+
+// Estimate the brightness behind the text from the tinted sky, including
+// twilight's darker upper band. Avoid reading pixels back from the canvas.
+function useDarkSkyText(skin, palette, twilight) {
+  if (skin !== 'jade' && skin !== 'sea') return false;
+  const brightness = ([r,g,b]) => .213*r + .715*g + .072*b;
+  const sky = .55 * brightness(palette.top) + .45 * brightness(palette.middle);
+  const wash = Math.pow(twilight, .8);
+  return sky * (1 - wash) + 96 * wash > 147;
+}
 
 // Sky palette lookup per skin & tone.
 const SKIN_SKY_PALETTES = {
@@ -191,7 +228,7 @@ function nextSolarLabel(events, now) {
 }
 
 // Use the existing cloud/rain clock. Only the highlights on open water move.
-function drawSeaRipples(ctx, width, horizon, t, wind, drift, daylight) {
+function drawSeaRipples(ctx, width, horizon, t, wind, drift, daylight, reflection) {
   const span = Math.min(640, width);
   const breeze = Math.min(1, wind / 9);
   ctx.save();
@@ -209,6 +246,67 @@ function drawSeaRipples(ctx, width, horizon, t, wind, drift, daylight) {
     ctx.lineTo(x + half, y);
   }
   ctx.stroke();
+  if (reflection) {
+    const center = reflection.x - (width - span) / 2;
+    ctx.strokeStyle = reflection.solar ? '#fff1bd' : '#daf2ff';
+    ctx.globalAlpha = reflection.strength * .68;
+    ctx.beginPath();
+    for (let i = 0; i < 35; i++) {
+      const phase = t * (1 + breeze + (i % 4) * .18) + i * 2.4;
+      const y = 2 + i * .75 + Math.sin(phase) * 1.3;
+      const x = center + Math.sin(i * 7.38 + i * i * .83 + phase * .24) * (3 + y * .62);
+      const half = (1 + .12 * y) * (1 + Math.sin(phase));
+      // Keep the light path off the headland and the sailboat.
+      if (x + half > span * .74 || (daylight > .42 && x > span * .43 && x < span * .51 && y < 19)) continue;
+      ctx.moveTo(x - half, y);
+      ctx.lineTo(x + half, y);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function irisMoonHalo(ctx, moon, offset) {
+  if (!moon?.light.opacity || !moon.light.glow) return null;
+  const x = moon.center.x + offset, y = moon.center.y;
+  const glow = ctx.createRadialGradient(x,y,0,x,y,68);
+  glow.addColorStop(0, '#dee9ff');
+  glow.addColorStop(.36, '#b4bfff72');
+  glow.addColorStop(1, '#9d9eff00');
+  return {x, y, glow, strength: moon.light.opacity * moon.light.glow};
+}
+
+// A narrow, reusable bank of mist. Only its position changes between frames.
+function valleyMist(tone) {
+  const strip = document.createElement('canvas');
+  strip.width = 384;
+  strip.height = 42;
+  const ctx = strip.getContext('2d');
+  const tint = LANDSCAPE_TONES.jade[resolveSkinTone('jade', tone)].mists[0].slice(0,7);
+  for (let i = 0; i < 9; i++) {
+    ctx.save();
+    ctx.translate(87 + i * 26, 20 + 6 * Math.sin(i * 4));
+    ctx.scale(58 + (i % 3) * 12, 8 + (i % 4) * 2);
+    const mist = ctx.createRadialGradient(0,0,0,0,0,1);
+    mist.addColorStop(0, tint + 'b0');
+    mist.addColorStop(1, tint + '00');
+    ctx.fillStyle = mist;
+    ctx.fillRect(-1,-1,2,2);
+    ctx.restore();
+  }
+  return strip;
+}
+
+function drawValleyMist(ctx, strip, width, horizon, t, weather, daylight) {
+  const span = Math.min(640, width);
+  const phase = t * (.05 + Math.min(weather.wind, 10) * .008);
+  const drift = Math.sin(phase) * span * .09;
+  const left = (width - span) / 2;
+  ctx.save();
+  ctx.globalAlpha = (.09 + .18 * daylight) * (1 + weather.rainMist + .45 * weather.haze);
+  ctx.drawImage(strip, left + span * .14 + drift, horizon - 18, span * .76, 27);
+  ctx.globalAlpha *= .72;
+  ctx.drawImage(strip, left + span * .34 - drift * .6, horizon - 1, span * .62, 22);
   ctx.restore();
 }
 
@@ -277,7 +375,7 @@ function skinLandscape(skin, weather, palette, width, reflection, tone) {
   // Its waterline at y=170 aligns with the celestial horizon, 21px above the stats.
   const span = 412 * Math.max(1, width / 640);
   const margin = (span - 412) / 2;
-  const sunX = reflection === null ? null : reflection * span / width - margin;
+  const sunX = reflection?.solar ? reflection.x * span / width - margin : null;
   const layer = document.createElement('canvas');
   layer.width = Math.min(2400, Math.round(2 * span));
   layer.height = 520;
@@ -367,7 +465,9 @@ function skinLandscape(skin, weather, palette, width, reflection, tone) {
       nightTint = jt.nightTint;
       birds(jt.bird);
       ridge([[0, 136], [88, 174], [151, 167], [211, 131], [282, 171], [360, 142], [414, 103]], 15, ...jt.ridges[0]);
+      ctx.globalAlpha = .62 + .38 * (wet ? 1 : weather.rainMist);
       mist(277, 166, 205, 32, jt.mists[0]);
+      ctx.globalAlpha = 1;
       ridge([[0, 175], [67, 186], [163, 169], [203, 152], [266, 183], [301, 181], [350, 158], [414, 121]], 13, ...jt.ridges[1]);
       mist(246, 183, 154, 17, jt.mists[1]);
       ridge([[0, 188], [68, 203], [147, 209], [205, 190], [270, 194], [322, 170], [371, 164], [414, 150]], 11, ...jt.ridges[2]);

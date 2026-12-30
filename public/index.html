@@ -7,16 +7,16 @@
   <title>晴间 · Weather Canvas</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230c1828'/%3E%3Ccircle cx='12.5' cy='12.5' r='5' fill='%23ffd36b'/%3E%3Cpath d='M11 23.5h11.5a4 4 0 0 0 .5-7.97 5.5 5.5 0 0 0-10.72-1.26A3.75 3.75 0 0 0 11 23.5z' fill='%23eaf5ff'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css?v=194">
-  <link rel="stylesheet" href="/skins.css?v=4">
-  <script defer src="/composite.js?v=179"></script>
+  <link rel="stylesheet" href="/skins.css?v=5">
+  <script defer src="/composite.js?v=180"></script>
   <script defer src="/vendor/astronomy-2.1.19.min.js"></script>
-  <script defer src="/atmosphere.js?v=9"></script>
-  <script defer src="/skins.js?v=2"></script>
-  <script defer src="/sky.js?v=54"></script>
+  <script defer src="/atmosphere.js?v=10"></script>
+  <script defer src="/skins.js?v=3"></script>
+  <script defer src="/sky.js?v=55"></script>
   <script defer src="/insights.js?v=2"></script>
   <script defer src="/models.js?v=7"></script>
-  <script defer src="/forecast.js?v=10"></script>
-  <script defer src="/app.js?v=72"></script>
+  <script defer src="/forecast.js?v=11"></script>
+  <script defer src="/app.js?v=73"></script>
 </head>
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
@@ -55,7 +55,11 @@
       <span id="solar-countdown"></span>
       <div class="hero-current-grid">
         <div>
-          <div class="current-reading-meta"><span>当前天气</span><time id="local-time"></time></div>
+          <div class="current-reading-meta">
+            <span>当前天气</span>
+            <button id="toggle-stats" type="button" aria-expanded="false" aria-controls="today-stats">当前天气<svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <time id="local-time"></time>
+          </div>
           <div class="current"><span id="temperature"></span><span id="condition"></span></div>
           <p id="feels"></p>
         </div>

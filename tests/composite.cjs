@@ -3,6 +3,12 @@ const ctx=vm.createContext({Date,Astronomy:require('../public/vendor/astronomy-2
 vm.runInContext(fs.readFileSync('public/sky.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('public/atmosphere.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('public/composite.js','utf8'),ctx);
+assert.equal(ctx.trendStart(89,24,260,false),85);
+assert.equal(ctx.trendStart(89,72,260,false),77);
+assert.equal(ctx.trendStart(89,168,240,false),72);
+assert.equal(ctx.trendStart(89,24,260,true),89);
+assert.equal(ctx.trendStart(2,24,260,false),0);
+assert.equal(ctx.trendStart(239,72,240,true),168);
 const nanjing = new ctx.Astronomy.Observer(32.06,118.78,0);
 const winterNoon = ctx.skyBodies(new Date('2026-12-19T04:00Z'),32.06,118.78).noon;
 const winterSun = ctx.skyPosition(winterNoon,nanjing,'Sun');

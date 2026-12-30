@@ -103,6 +103,7 @@ function startGlobal() {
 
   // Locating supersedes the open search, even if a result arrives after the GPS fix.
   let located;
+  context.locateAttempt = 0;
   elements.locate = {};
   context.window = {isSecureContext:true};
   context.navigator = {geolocation:{getCurrentPosition(ok) { located = ok; }}};

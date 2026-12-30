@@ -221,6 +221,48 @@ function comparisonDetail(series, i) {
     <div class="compare-hour-summary">${summary}</div><div class="compare-values">${rows}</div>`;
 }
 
+// Compare simultaneous readings only. This describes spread, not forecast skill.
+function spreadBrief(series, times, now) {
+  const {stats, metric} = series;
+  let peak = null, index;
+  for (let i = now + 1; i <= now + 24 && i < times.length; i++) {
+    const s = stats[i];
+    if (!s || s.count < 2) continue;
+    const gap = s.high - s.low;
+    if (peak === null || gap > peak) {
+      peak = gap;
+      index = i;
+    }
+  }
+  if (peak === null) return '';
+  const time = times[index];
+  const day = time.slice(0,10) === times[now].slice(0,10) ? '今天' : '明天';
+  const name = comparisonFields[metric];
+  const gap = comparisonNumber(peak, metric);
+  const difference = gap === '0.0' ? '基本一致' : `相差 ${gap} ${comparisonUnit(metric)}`;
+  return `${day} ${time.slice(11,16)}，${stats[index].count} 项${name}预报${difference}。`;
+}
+
+// Highlight the first six-hour period with a split on any precipitation.
+// Each hourly total describes the interval ending at its timestamp.
+function precipitationSplit(members, times, now) {
+  for (let start = now; start < now + 24 && start + 6 < times.length; start += 6) {
+    let wet = 0, valid = 0;
+    for (const member of members) {
+      const totals = member.precip.slice(start + 1, start + 7);
+      if (totals.length !== 6 || !totals.every(Number.isFinite)) continue;
+      valid++;
+      if (totals.some(amount => amount > 0)) wet++;
+    }
+    if (!wet || wet === valid) continue;
+    const clock = i => (times[i].slice(0,10) === times[now].slice(0,10) ? '' : '明天 ') + times[i].slice(11,16);
+    const end = times[start].slice(0,10) === times[start+6].slice(0,10) ? times[start+6].slice(11,16) : clock(start+6);
+    const period = start === now ? '未来 6 小时' : clock(start) + '–' + end;
+    return `${period}，${valid} 项预报中有 ${wet} 项预计有降水。`;
+  }
+  return '';
+}
+
 function comparisonBrief(series, times, now) {
   const {members}=series;
   const endTimes=[], votes=[];
@@ -236,9 +278,10 @@ function comparisonBrief(series, times, now) {
     while (m.rain[last+1]>0 && last<now+24) last++;
     if (m.rain[last+1]===0) endTimes.push(times[last]);
   }
-  if (votes.length<2) return '';
+  const spread = spreadBrief(series, times, now);
+  if (votes.length<2) return precipitationSplit(members, times, now) + spread;
   const count=votes.filter(Boolean).length;
-  if (!count) return `${votes.length} 项预报均无雨。`;
+  if (!count) return (precipitationSplit(members, times, now) || `${votes.length} 项预报均无雨。`) + spread;
   let text=count===votes.length ? `${count} 项预报均有雨` :
     `${votes.length} 项预报中有 ${count} 项报雨`;
   if (endTimes.length>=2 && endTimes.length===count && endTimes.every(t=>t>=times[latestStart])) {
@@ -247,7 +290,7 @@ function comparisonBrief(series, times, now) {
     const lo=clock(endTimes[0]), hi=clock(endTimes.at(-1));
     text+='，预计 '+lo+(lo===hi?' 前后':' 至 '+hi+' 之间')+'雨停';
   }
-  return text+'。';
+  return text+'。'+spread;
 }
 
 // Use straight segments for each bound and member. Identical interpolation
