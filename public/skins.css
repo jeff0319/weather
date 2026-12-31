@@ -252,9 +252,7 @@ html[data-skin], [data-skin] body { background: var(--page); }
   padding-bottom: 0;
   text-shadow: 0 1px 5px #07112499;
 }
-[data-skin] .hero::before {
-  background: radial-gradient(closest-side at 28% 54%, #07082152 0%, #07082124 52%, transparent 100%);
-}
+[data-skin] .hero::before { background: none; }
 [data-skin] .city-title { grid-row: 1; }
 [data-skin] .hero-location { grid-row: 2; }
 [data-skin] .hero-current-grid { display: contents; }
@@ -325,7 +323,6 @@ html[data-skin], [data-skin] body { background: var(--page); }
 [data-skin] .hero #feels .feels-aqi .aqi-badge { font-weight: 600; }
 [data-skin] .hero .current-reading-meta :is(span,time) { color: inherit; }
 .light-sky .hero { --primary: var(--ink); --secondary: var(--ink); --caption: var(--ink); text-shadow: 0 1px 2px #ffffff66; }
-.light-sky .hero::before { background: none; }
 .light-sky .hero .location-marker { color: var(--accent); }
 .light-sky .hero #feels {
   background: transparent;
